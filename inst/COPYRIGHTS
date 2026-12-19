@@ -1,0 +1,14 @@
+gelman.bda itself is released under the MIT license; see the LICENSE file.
+Copyright (c) 2026 gelman.bda authors.
+
+The tutorials accompany a third-party work:
+
+----------------------------------------------------------------------------
+Bayesian Data Analysis (3rd edition, 2013)
+  Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin
+  https://sites.stat.columbia.edu/gelman/book/
+  License: No license stated. The authors offer a free PDF for non-commercial purposes.
+
+  The tutorials restate the book's ideas in their own words. They copy no
+  text, code, or figures from it, beyond short quotations, each in
+  quotation marks and attributed.
