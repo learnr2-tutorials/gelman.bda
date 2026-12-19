@@ -63,5 +63,6 @@ the package name.
     learnr2::run_tutorial(name = "probability-and-inference",
                          package = "gelman.bda")
 
-The tutorials are being written, one per chapter, in the book’s order.
-Each is listed here when it is added.
+The tutorials are being written, one per chapter, in the book's order. Each is listed here when it is added.
+
+- *Probability and Inference* ("probability-and-inference"). Chapter 1: Bayes' rule on the book's hemophilia and "radom" spelling examples, ending with how much the context must favor "random" before it beats "radom" (2.08 times as common). Then probabilities from NFL point spreads with the book's normal model, which, tested on the seven later seasons it never saw, underpredicts wins for favorites of 3 to 10 points at every spread. <!-- 1 -->

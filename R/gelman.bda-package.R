@@ -11,6 +11,7 @@
 #'
 #' @section Tutorials:
 #' \itemize{
+#'   \item \strong{Probability and Inference} (probability-and-inference): Chapter 1 --- Bayes' rule, prior sensitivity, football point spreads, a normal model checked on new data
 #' }
 #'
 #' @section Running Tutorials:

@@ -73,8 +73,7 @@ Each chapter's tutorial:
 
 ## What this package sets
 
-- **Reference tutorial:** `inst/tutorials/probability-and-inference/`, once written. Copy its
-  patterns.
+- **Reference tutorial:** `inst/tutorials/probability-and-inference/`. Copy its patterns.
 - **Students arrive** having done the tutorials of [**ismay.moderndive**](https://github.com/learnr2-tutorials/ismay.moderndive) and [**think.stats**](https://github.com/learnr2-tutorials/think.stats), or the equivalent, together with calculus and probability at the level the book's first chapter assumes.
 - **Computation is base R and the tidyverse.** Exact draws from conjugate
   posteriors (`rbeta()`, `rgamma()`, `rnorm()`), grid approximation, posterior
@@ -101,6 +100,43 @@ Each chapter's tutorial:
   the first tutorial that uses it; a later tutorial downloads it from there and
   copies it in at render, as `think.stats` does (guide §6, *Data handling*).
 - **The book's exercises** are not ours (guide §7, *Not its exercises*).
+
+## Patterns from the reference tutorial
+
+- **Book link.** The Introduction's first sentence: "This tutorial covers Chapter
+  N: Title from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/),
+  third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson,
+  Aki Vehtari, and Donald B. Rubin." The chapter is named, not linked. The Summary
+  repeats it in the past tense. There is no acknowledgment paragraph.
+- **Book data as CSV.** A table in the book becomes a small CSV with its page
+  recorded in `data/README.txt`. A file from the book's data page is converted to
+  CSV, keeping all its rows, with the URL, the download date and the conversion
+  code in `data/README.txt`; the exercises choose the book's subset, and the
+  unused rows can serve as an out-of-sample check.
+- **Shared files so far.** `probability-and-inference/data/football.csv` (2,240
+  games, ten seasons, with a `season` column). A later tutorial copies it in (see
+  *Shared data*).
+- **A model with no data file** is typed in the answer chunk as a tibble.
+- **Posteriors on a grid** are computed by normalizing over the parameter's values,
+  with `mutate(..., .by = )` when there are several models. Normal-model
+  probabilities are written to match the prompt (`1 - pnorm(-x, mean = 0, sd = 14)`).
+- **Intervals** with `reframe(level = c(0.50, 0.95), lower = quantile(...), upper = ...)`.
+- **Seeds.** `set.seed(1)` in every chunk with randomness, `geom_jitter()`
+  included.
+- **Plots.** Title Case titles; captions cite "Bayesian Data Analysis, 3rd
+  edition, Section N" or the data file's source.
+- **Prior sensitivity** (scaling a prior over a grid and plotting the posteriors)
+  makes a good topic ending.
+
+## Discoveries already made
+
+A later tutorial must end its topics on findings not listed here. Add each
+tutorial's findings when it is pushed.
+
+- **Chapter 1.** The context must make "random" 2.08 times as common as usual
+  before it beats "radom". The book's normal model for point spreads, tested on the
+  seven later seasons, underpredicts wins for favorites of 3 to 10 points at every
+  spread.
 
 ## Departures from the guide
 
