@@ -171,7 +171,7 @@
 <div class="section level2">
 <h2 id="what-this-package-sets">What this package sets<a class="anchor" aria-label="anchor" href="#what-this-package-sets"></a></h2>
 <ul><li>
-<strong>Reference tutorial:</strong> <code>inst/tutorials/probability-and-inference/</code>, once written. Copy its patterns.</li>
+<strong>Reference tutorial:</strong> <code>inst/tutorials/probability-and-inference/</code>. Copy its patterns.</li>
 <li>
 <strong>Students arrive</strong> having done the tutorials of <a href="https://github.com/learnr2-tutorials/ismay.moderndive" class="external-link"><strong>ismay.moderndive</strong></a> and <a href="https://github.com/learnr2-tutorials/think.stats" class="external-link"><strong>think.stats</strong></a>, or the equivalent, together with calculus and probability at the level the book’s first chapter assumes.</li>
 <li>
@@ -190,6 +190,33 @@
 <strong>Shared data.</strong> A file that several tutorials use ships once, in the <code>data/</code> of the first tutorial that uses it; a later tutorial downloads it from there and copies it in at render, as <code>think.stats</code> does (guide §6, <em>Data handling</em>).</li>
 <li>
 <strong>The book’s exercises</strong> are not ours (guide §7, <em>Not its exercises</em>).</li>
+</ul></div>
+<div class="section level2">
+<h2 id="patterns-from-the-reference-tutorial">Patterns from the reference tutorial<a class="anchor" aria-label="anchor" href="#patterns-from-the-reference-tutorial"></a></h2>
+<ul><li>
+<strong>Book link.</strong> The Introduction’s first sentence: “This tutorial covers Chapter N: Title from <a href="https://sites.stat.columbia.edu/gelman/book/" class="external-link"><em>Bayesian Data Analysis</em></a>, third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin.” The chapter is named, not linked. The Summary repeats it in the past tense. There is no acknowledgment paragraph.</li>
+<li>
+<strong>Book data as CSV.</strong> A table in the book becomes a small CSV with its page recorded in <code>data/README.txt</code>. A file from the book’s data page is converted to CSV, keeping all its rows, with the URL, the download date and the conversion code in <code>data/README.txt</code>; the exercises choose the book’s subset, and the unused rows can serve as an out-of-sample check.</li>
+<li>
+<strong>Shared files so far.</strong> <code>probability-and-inference/data/football.csv</code> (2,240 games, ten seasons, with a <code>season</code> column). A later tutorial copies it in (see <em>Shared data</em>).</li>
+<li>
+<strong>A model with no data file</strong> is typed in the answer chunk as a tibble.</li>
+<li>
+<strong>Posteriors on a grid</strong> are computed by normalizing over the parameter’s values, with <code>mutate(..., .by = )</code> when there are several models. Normal-model probabilities are written to match the prompt (<code>1 - pnorm(-x, mean = 0, sd = 14)</code>).</li>
+<li>
+<strong>Intervals</strong> with <code>reframe(level = c(0.50, 0.95), lower = quantile(...), upper = ...)</code>.</li>
+<li>
+<strong>Seeds.</strong> <code>set.seed(1)</code> in every chunk with randomness, <code>geom_jitter()</code> included.</li>
+<li>
+<strong>Plots.</strong> Title Case titles; captions cite “Bayesian Data Analysis, 3rd edition, Section N” or the data file’s source.</li>
+<li>
+<strong>Prior sensitivity</strong> (scaling a prior over a grid and plotting the posteriors) makes a good topic ending.</li>
+</ul></div>
+<div class="section level2">
+<h2 id="discoveries-already-made">Discoveries already made<a class="anchor" aria-label="anchor" href="#discoveries-already-made"></a></h2>
+<p>A later tutorial must end its topics on findings not listed here. Add each tutorial’s findings when it is pushed.</p>
+<ul><li>
+<strong>Chapter 1.</strong> The context must make “random” 2.08 times as common as usual before it beats “radom”. The book’s normal model for point spreads, tested on the seven later seasons, underpredicts wins for favorites of 3 to 10 points at every spread.</li>
 </ul></div>
 <div class="section level2">
 <h2 id="departures-from-the-guide">Departures from the guide<a class="anchor" aria-label="anchor" href="#departures-from-the-guide"></a></h2>

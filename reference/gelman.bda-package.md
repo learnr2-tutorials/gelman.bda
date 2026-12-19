@@ -17,6 +17,10 @@ evidence of each step.
 
 ## Tutorials
 
+- **Probability and Inference** (probability-and-inference): Chapter 1 —
+  Bayes' rule, prior sensitivity, football point spreads, a normal model
+  checked on new data
+
 ## Running Tutorials
 
 To run a tutorial, use:
