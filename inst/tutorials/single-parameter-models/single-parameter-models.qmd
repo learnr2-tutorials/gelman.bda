@@ -1,0 +1,1168 @@
+---
+title: "Single-Parameter Models"
+subtitle: "The share of girls born after placenta previa, and the rate of fatal airline accidents per mile flown."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 2
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 2: Single-Parameter Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how a beta prior and binomial data combine into a beta posterior, how to summarize a posterior and any function of its parameter with simulation draws, how much prior information it takes to move a posterior, and how a gamma prior and Poisson counts measured against an exposure give a posterior for a rate.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `single-parameter-models`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Single-Parameter Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named single-parameter-models. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Single-Parameter Models\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+The chapter studies four models that each have a single parameter: the binomial, the normal, the Poisson, and the exponential. With one parameter, the whole posterior is one curve, and each of the four has a family of conjugate priors that gives that curve in closed form.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+```
+
+###
+
+R's built-in **[stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/00Index.html)** package draws random values from, and gives densities and quantiles for, every distribution in this chapter: the beta, binomial, gamma, Poisson, and negative binomial. For models too large for exact draws, the book's authors use [Stan](https://mc-stan.org/), and the **[posterior](https://mc-stan.org/posterior/)** package summarizes the draws that any sampler produces.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `single-parameter-models` repo. Download `airlines.csv` into it from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/single-parameter-models/data/airlines.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the single-parameter-models repo. Download airlines.csv into it from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/single-parameter-models/data/airlines.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+airlines.csv
+```
+
+###
+
+`airlines.csv` holds the numbers of the book's Table 2.2: fatal accidents and passenger deaths on scheduled airline flights around the world in each year from 1976 to 1985, with the deaths per 100 million passenger miles. The book takes them from the *Statistical Abstract of the United States*.
+
+## Placenta previa
+
+Placenta previa is a rare complication in which the placenta sits low in the uterus, blocking a normal delivery. An early study in Germany counted 437 girls among 980 births to mothers with the condition. Is $\theta$, the share of girls among such births, below 0.485, its value among births in general?
+
+### Exercise 1
+
+With a uniform prior on $\theta$, the posterior after $y$ girls in $n$ births is a Beta($y + 1$, $n - y + 1$) distribution, here Beta(438, 544).
+
+Add a chunk that sets the seed to 1 and makes a tibble, `draws`, with one column, `theta`, holding 10,000 draws from the Beta(438, 544) distribution. Print `draws`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placenta-previa-1
+#| echo: false
+learnr2::question(
+  "With a uniform prior on theta, the posterior after y girls in n births is a Beta(y + 1, n - y + 1) distribution, here Beta(438, 544). Add a chunk that sets the seed to 1 and makes a tibble, draws, with one column, theta, holding 10,000 draws from the Beta(438, 544) distribution. Print draws. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placenta-previa-1-answer
+#| echo: true
+set.seed(1)
+draws <- tibble(theta = rbeta(10000, 438, 544))
+
+draws
+```
+
+###
+
+A uniform prior multiplies the binomial likelihood by a constant, so the posterior is proportional to $\theta^{y}(1-\theta)^{n-y}$, which is the shape of a beta density. Each of the 10,000 rows is one plausible value of $\theta$, and every summary in this topic is a summary of these numbers.
+
+### Exercise 2
+
+Replace the line that prints `draws` with a histogram of `theta`, with bins 0.002 wide. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: placenta-previa-2
+#| echo: false
+learnr2::question(
+  "Replace the line that prints draws with a histogram of theta, with bins 0.002 wide. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placenta-previa-2-answer
+#| echo: true
+#| fig-alt: "Histogram of 10,000 posterior draws of theta, from about 0.39 to 0.50 on the x-axis. The draws form a symmetric bell centered near 0.446."
+set.seed(1)
+draws <- tibble(theta = rbeta(10000, 438, 544))
+
+draws |>
+  ggplot(aes(x = theta)) +
+  geom_histogram(binwidth = 0.002)
+```
+
+###
+
+The draws form a symmetric bell between about 0.40 and 0.50, well away from 0 and 1. With 980 births and a posterior so far from the edges, a normal curve with the same mean and standard deviation would describe it almost exactly.
+
+### Exercise 3
+
+Replace the histogram with the mean, the standard deviation, and the median of `theta`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placenta-previa-3
+#| echo: false
+learnr2::question(
+  "Replace the histogram with the mean, the standard deviation, and the median of theta. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placenta-previa-3-answer
+#| echo: true
+set.seed(1)
+draws <- tibble(theta = rbeta(10000, 438, 544))
+
+draws |>
+  summarize(mean = mean(theta),
+            sd = sd(theta),
+            median = median(theta))
+```
+
+###
+
+A Beta($\alpha$, $\beta$) distribution has mean $\alpha / (\alpha + \beta)$, here $438 / 982 = 0.446$, with a standard deviation of 0.016, and the draws reproduce both. The uniform prior's posterior mean, $(y + 1)/(n + 2)$, lies between the prior mean of 0.5 and the share of girls in the data, $437 / 980$, and with 980 births it is almost exactly the data's share.
+
+### Exercise 4
+
+Replace the summary with the central 50% and 95% intervals of `theta`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placenta-previa-4
+#| echo: false
+learnr2::question(
+  "Replace the summary with the central 50% and 95% intervals of theta. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placenta-previa-4-answer
+#| echo: true
+set.seed(1)
+draws <- tibble(theta = rbeta(10000, 438, 544))
+
+draws |>
+  reframe(level = c(0.50, 0.95),
+          lower = quantile(theta, (1 - level) / 2),
+          upper = quantile(theta, (1 + level) / 2))
+```
+
+###
+
+A central 95% interval leaves 2.5% of the posterior below it and 2.5% above, and this one, from 0.415 to 0.477, lies entirely below 0.485. The book's exact beta quantiles give the same interval to three decimal places.
+
+### Exercise 5
+
+Replace the intervals with the proportion of draws of `theta` below 0.485. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placenta-previa-5
+#| echo: false
+learnr2::question(
+  "Replace the intervals with the proportion of draws of theta below 0.485. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placenta-previa-5-answer
+#| echo: true
+set.seed(1)
+draws <- tibble(theta = rbeta(10000, 438, 544))
+
+draws |>
+  summarize(below = mean(theta < 0.485))
+```
+
+###
+
+The posterior probability that girls are rarer after placenta previa than among births in general is 0.991, close to the exact value of 0.993 from the beta distribution. That single number, a probability about $\theta$ given $y$, is the Bayesian answer to the study's question.
+
+### Exercise 6
+
+When making `draws`, add two columns computed from `theta`: `logit_theta`, the log of $\theta / (1 - \theta)$, and `sex_ratio`, the number of boys per girl, $(1 - \theta) / \theta$. Replace the proportion with printing `draws`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placenta-previa-6
+#| echo: false
+learnr2::question(
+  "When making draws, add two columns computed from theta: logit_theta, the log of theta / (1 - theta), and sex_ratio, the number of boys per girl, (1 - theta) / theta. Replace the proportion with printing draws. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placenta-previa-6-answer
+#| echo: true
+set.seed(1)
+draws <- tibble(theta = rbeta(10000, 438, 544)) |>
+  mutate(logit_theta = log(theta / (1 - theta)),
+         sex_ratio = (1 - theta) / theta)
+
+draws
+```
+
+###
+
+Applying a function to each draw of $\theta$ gives draws from the posterior of that function, with no new mathematics. The logit stretches $\theta$ from the interval between 0 and 1 onto the whole real line, where a normal approximation works better, which matters most for small samples or proportions near 0 or 1.
+
+### Exercise 7
+
+Replace the printing with the median and the central 95% interval of `sex_ratio`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placenta-previa-7
+#| echo: false
+learnr2::question(
+  "Replace the printing with the median and the central 95% interval of sex_ratio. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placenta-previa-7-answer
+#| echo: true
+set.seed(1)
+draws <- tibble(theta = rbeta(10000, 438, 544)) |>
+  mutate(logit_theta = log(theta / (1 - theta)),
+         sex_ratio = (1 - theta) / theta)
+
+draws |>
+  summarize(median = median(sex_ratio),
+            lower = quantile(sex_ratio, 0.025),
+            upper = quantile(sex_ratio, 0.975))
+```
+
+###
+
+The posterior median is 1.24 boys per girl, with a 95% interval from 1.09 to 1.41, all of it above the ratio of about 1.06 among births in general. Gelman and Weakliem's [Of Beauty, Sex and Power](https://doi.org/10.1511/2009.79.310), which the book cites, shows how far estimates of sex ratios from small samples can stray.
+
+### Exercise 8
+
+A conjugate prior is convenient, not required. The book also tries a prior that peaks at 0.485 but stays flat far from it, to allow for a true value far from the usual one.
+
+Start a new chunk that makes a tibble with a column, `theta`, from 0 to 1 in steps of 0.001, and a column, `prior`: 0.5 below 0.385 and above 0.585, rising in straight lines to a peak of 5.5 at 0.485. Show the prior's area, the sum of `prior` times the step of 0.001, and its mean, the sum of `theta` times `prior` divided by the sum of `prior`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placenta-previa-8
+#| echo: false
+learnr2::question(
+  "A conjugate prior is convenient, not required. The book also tries a prior that peaks at 0.485 but stays flat far from it, to allow for a true value far from the usual one. Start a new chunk that makes a tibble with a column, theta, from 0 to 1 in steps of 0.001, and a column, prior: 0.5 below 0.385 and above 0.585, rising in straight lines to a peak of 5.5 at 0.485. Show the prior's area, the sum of prior times the step of 0.001, and its mean, the sum of theta times prior divided by the sum of prior. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placenta-previa-8-answer
+#| echo: true
+tibble(theta = seq(0, 1, by = 0.001)) |>
+  mutate(prior = if_else(abs(theta - 0.485) < 0.1,
+                         5.5 - 50 * abs(theta - 0.485),
+                         0.5)) |>
+  summarize(area = sum(prior * 0.001),
+            mean = sum(theta * prior) / sum(prior))
+```
+
+###
+
+An area of 1 makes this a proper density, and its mean of 0.493 matches the book's. The two flat stretches hold 40% of the prior probability, so the prior takes seriously the chance that $\theta$ is far from 0.485.
+
+### Exercise 9
+
+Replace the summary. Add two columns: `likelihood`, the binomial probability of 437 girls in 980 births at each value of `theta`, and `posterior`, the prior times the likelihood divided by the sum of those products. Then keep the row with the highest posterior. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placenta-previa-9
+#| echo: false
+learnr2::question(
+  "Replace the summary. Add two columns: likelihood, the binomial probability of 437 girls in 980 births at each value of theta, and posterior, the prior times the likelihood divided by the sum of those products. Then keep the row with the highest posterior. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placenta-previa-9-answer
+#| echo: true
+tibble(theta = seq(0, 1, by = 0.001)) |>
+  mutate(prior = if_else(abs(theta - 0.485) < 0.1,
+                         5.5 - 50 * abs(theta - 0.485),
+                         0.5),
+         likelihood = dbinom(437, 980, theta),
+         posterior = prior * likelihood / sum(prior * likelihood)) |>
+  slice_max(posterior)
+```
+
+###
+
+This posterior peaks at 0.449, a little above the uniform prior's posterior mode of $437 / 980 = 0.446$, because the prior climbs steeply toward 0.485 in just that region. Dividing by the sum turns the products into probabilities over the 1,001 grid points, the same normalization the Probability and Inference tutorial used for its small tables.
+
+### Exercise 10
+
+Replace the last step. Set the seed to 1 at the top of the chunk, sample 10,000 values of `theta` from the grid, with replacement, using `posterior` as the weights, and show the median and the central 95% interval of the sampled values. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placenta-previa-10
+#| echo: false
+learnr2::question(
+  "Replace the last step. Set the seed to 1 at the top of the chunk, sample 10,000 values of theta from the grid, with replacement, using posterior as the weights, and show the median and the central 95% interval of the sampled values. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placenta-previa-10-answer
+#| echo: true
+set.seed(1)
+tibble(theta = seq(0, 1, by = 0.001)) |>
+  mutate(prior = if_else(abs(theta - 0.485) < 0.1,
+                         5.5 - 50 * abs(theta - 0.485),
+                         0.5),
+         likelihood = dbinom(437, 980, theta),
+         posterior = prior * likelihood / sum(prior * likelihood)) |>
+  slice_sample(n = 10000, weight_by = posterior, replace = TRUE) |>
+  summarize(median = median(theta),
+            lower = quantile(theta, 0.025),
+            upper = quantile(theta, 0.975))
+```
+
+###
+
+The median of 0.449 and the interval from 0.419 to 0.480 barely differ from the conjugate results, because 980 births outweigh this prior. A grid works for any prior on one parameter, as long as its steps are fine enough: this 95% interval spans about 60 grid points.
+
+### Exercise 11
+
+A Beta($\alpha$, $\beta$) prior acts like $\alpha - 1$ girls and $\beta - 1$ boys seen before the study. Its mean, $\alpha / (\alpha + \beta)$, sets where it centers, its size, $\alpha + \beta$, sets how much it counts, and the posterior is Beta($\alpha + 437$, $\beta + 543$).
+
+Start a new chunk that makes a tibble with a column, `prior_size`, holding 2, 5, 10, 20, 100, and 200. Add columns `alpha` and `beta` for a beta prior with mean 0.485 and that size. Then add the posterior median and the lower and upper ends of the central 95% interval, computed from the quantile function of the beta distribution. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placenta-previa-11
+#| echo: false
+learnr2::question(
+  "A Beta(alpha, beta) prior acts like alpha - 1 girls and beta - 1 boys seen before the study. Its mean, alpha / (alpha + beta), sets where it centers, its size, alpha + beta, sets how much it counts, and the posterior is Beta(alpha + 437, beta + 543). Start a new chunk that makes a tibble with a column, prior_size, holding 2, 5, 10, 20, 100, and 200. Add columns alpha and beta for a beta prior with mean 0.485 and that size. Then add the posterior median and the lower and upper ends of the central 95% interval, computed from the quantile function of the beta distribution. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placenta-previa-11-answer
+#| echo: true
+tibble(prior_size = c(2, 5, 10, 20, 100, 200)) |>
+  mutate(alpha = 0.485 * prior_size,
+         beta = 0.515 * prior_size,
+         median = qbeta(0.5, alpha + 437, beta + 543),
+         lower = qbeta(0.025, alpha + 437, beta + 543),
+         upper = qbeta(0.975, alpha + 437, beta + 543))
+```
+
+###
+
+These rows reproduce the book's Table 2.1: a prior worth 200 births moves the median only from 0.446 to 0.453, and its interval, ending at 0.481, still leaves out 0.485. The exact quantiles need no draws, because the posterior is a known beta distribution.
+
+### Exercise 12
+
+Replace the sizes with every whole number from 2 to 5,000. Keep only the rows whose upper end is at least 0.485, and then only the row with the smallest prior size. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: placenta-previa-12
+#| echo: false
+learnr2::question(
+  "Replace the sizes with every whole number from 2 to 5,000. Keep only the rows whose upper end is at least 0.485, and then only the row with the smallest prior size. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placenta-previa-12-answer
+#| echo: true
+tibble(prior_size = 2:5000) |>
+  mutate(alpha = 0.485 * prior_size,
+         beta = 0.515 * prior_size,
+         median = qbeta(0.5, alpha + 437, beta + 543),
+         lower = qbeta(0.025, alpha + 437, beta + 543),
+         upper = qbeta(0.975, alpha + 437, beta + 543)) |>
+  filter(upper >= 0.485) |>
+  slice_min(prior_size)
+```
+
+###
+
+Only a prior worth 553 births, more than half as many as the study's 980, pulls the 95% interval up to 0.485. A prior that strong is no longer a mild assumption: it is a second study, and one that disagrees with the first.
+
+### Exercise 13
+
+Replace the last two steps with a plot against `prior_size`, on a log scale: the posterior median as a line, the 95% interval as a shaded band, and a dashed horizontal line at 0.485. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: placenta-previa-13
+#| echo: false
+learnr2::question(
+  "Replace the last two steps with a plot against prior_size, on a log scale: the posterior median as a line, the 95% interval as a shaded band, and a dashed horizontal line at 0.485. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placenta-previa-13-answer
+#| echo: true
+#| fig-alt: "Line chart of the posterior median of theta, with a shaded 95% interval band, against the prior size from 2 to 5,000 on a log scale, and a dashed horizontal line at 0.485. The band stays flat near 0.415 to 0.477 for small priors and rises toward the dashed line only once the prior size reaches the hundreds."
+tibble(prior_size = 2:5000) |>
+  mutate(alpha = 0.485 * prior_size,
+         beta = 0.515 * prior_size,
+         median = qbeta(0.5, alpha + 437, beta + 543),
+         lower = qbeta(0.025, alpha + 437, beta + 543),
+         upper = qbeta(0.975, alpha + 437, beta + 543)) |>
+  ggplot(aes(x = prior_size)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.3) +
+  geom_line(aes(y = median)) +
+  geom_hline(yintercept = 0.485, linetype = "dashed") +
+  scale_x_log10()
+```
+
+###
+
+The band is flat for any prior worth fewer than about 20 births, and it climbs toward the dashed line only as the prior grows into the hundreds. Even at 5,000 prior births, five times the data, the median has reached only 0.479.
+
+### Exercise 14
+
+Improve the plot. Show `theta` as percentages and the prior size with commas, and add a dotted vertical line at 553. Add a title, axis labels, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: placenta-previa-14
+#| echo: false
+learnr2::question(
+  "Improve the plot. Show theta as percentages and the prior size with commas, and add a dotted vertical line at 553. Add a title, axis labels, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: placenta-previa-14-answer
+#| echo: true
+#| fig-alt: "Line chart of the posterior median share of girls after placenta previa, with a shaded 95% interval, against the size of a beta prior centered at 48.5%, from 2 to 5,000 births on a log scale, with a dashed line at 48.5% and a dotted line at 553. The interval reaches 48.5% only once the prior counts as much as 553 births."
+tibble(prior_size = 2:5000) |>
+  mutate(alpha = 0.485 * prior_size,
+         beta = 0.515 * prior_size,
+         median = qbeta(0.5, alpha + 437, beta + 543),
+         lower = qbeta(0.025, alpha + 437, beta + 543),
+         upper = qbeta(0.975, alpha + 437, beta + 543)) |>
+  ggplot(aes(x = prior_size)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.3) +
+  geom_line(aes(y = median)) +
+  geom_hline(yintercept = 0.485, linetype = "dashed") +
+  geom_vline(xintercept = 553, linetype = "dotted") +
+  scale_x_log10(labels = scales::label_comma()) +
+  scale_y_continuous(labels = scales::label_percent()) +
+  theme_minimal() +
+  labs(title = "Posterior Share of Girls After Placenta Previa, by Prior Size",
+       subtitle = "A prior centered at 48.5% must count as much as 553 births\nbefore the 95% interval reaches it",
+       x = "Size of the beta prior, in births (log scale)",
+       y = "Share of girls",
+       caption = "Line: posterior median; band: central 95% interval; 437 girls in 980 births\nSource: Bayesian Data Analysis, 3rd edition, Section 2.4")
+```
+
+###
+
+The posterior is a compromise between prior and data, each weighted by how much information it holds, here $\alpha + \beta$ prior births against 980 real ones. For a normal mean with known variance, the chapter shows the same compromise exactly: the posterior mean weights the prior mean by the prior precision, $1/\tau_0^2$, and the sample mean by the data precision, $n/\sigma^2$.
+
+### Exercise 15
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Analyze girl births after placenta previa
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: placenta-previa-15
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Analyze girl births after placenta previa In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+3c81f0e (HEAD -> main, origin/main) Analyze girl births after placenta previa
+9a27d4b Create analysis.qmd
+1e5b6c2 Initial commit
+```
+
+###
+
+Thomas Bayes, in an essay published in 1763, and Pierre-Simon Laplace each worked out the posterior of a binomial proportion under a uniform prior. Laplace applied it to the 241,945 girls and 251,527 boys born in Paris from 1745 to 1770, and found the probability that girls were at least half of all births to be about $1.15 \times 10^{-42}$.
+
+## Airline accidents
+
+Counts of events, such as deaths from a disease or accidents in a year, are often modeled as Poisson. When the counts come from units of different sizes, each count's mean is a rate, $\theta$, times a known exposure, $x_i$, so that $y_i \sim \text{Poisson}(x_i \theta)$.
+
+### Exercise 1
+
+Start a new chunk that reads `data/airlines.csv` into a tibble named `airlines`, keeping the message about column types out of the rendered page, and prints `airlines`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: airline-accidents-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/airlines.csv into a tibble named airlines, keeping the message about column types out of the rendered page, and prints airlines. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: airline-accidents-1-answer
+#| echo: true
+airlines <- read_csv("data/airlines.csv", show_col_types = FALSE)
+
+airlines
+```
+
+###
+
+Each row is one year. `death_rate` counts the passenger deaths for every 100 million passenger miles flown, rounded to two decimal places, so the table records the miles flown only indirectly.
+
+### Exercise 2
+
+Replace the printing with the mean and the variance of `fatal_accidents` and of `passenger_deaths`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: airline-accidents-2
+#| echo: false
+learnr2::question(
+  "Replace the printing with the mean and the variance of fatal_accidents and of passenger_deaths. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: airline-accidents-2-answer
+#| echo: true
+airlines <- read_csv("data/airlines.csv", show_col_types = FALSE)
+
+airlines |>
+  summarize(accidents_mean = mean(fatal_accidents),
+            accidents_var = var(fatal_accidents),
+            deaths_mean = mean(passenger_deaths),
+            deaths_var = var(passenger_deaths))
+```
+
+###
+
+A Poisson count has a variance equal to its mean, and fatal accidents come close, with a mean of 23.8 and a variance of 22.2. Passenger deaths have a variance of 63,700, about 92 times their mean of 692, because they arrive in clusters, a crash at a time, so the rest of this topic models accidents.
+
+### Exercise 3
+
+When reading the data, add a column, `miles`, the billions of passenger miles flown: passenger deaths divided by the death rate, which gives hundreds of millions of miles, divided by 10. Replace the summary with printing `airlines`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: airline-accidents-3
+#| echo: false
+learnr2::question(
+  "When reading the data, add a column, miles, the billions of passenger miles flown: passenger deaths divided by the death rate, which gives hundreds of millions of miles, divided by 10. Replace the summary with printing airlines. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: airline-accidents-3-answer
+#| echo: true
+airlines <- read_csv("data/airlines.csv", show_col_types = FALSE) |>
+  mutate(miles = passenger_deaths / death_rate / 10)
+
+airlines
+```
+
+###
+
+Miles flown nearly doubled, from 386 billion in 1976 to 711 billion in 1985, and they are each year's exposure, $x_i$. The 1984 death rate of 0.03 could have been anything from 0.025 to 0.035 before rounding, so that year's miles could be anywhere from 637 to 892 billion.
+
+### Exercise 4
+
+Delete the line that prints `airlines`, so that the chunk only reads the data. Start a new chunk that shows the number of years, the total of `fatal_accidents`, and the total of `miles`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: airline-accidents-4
+#| echo: false
+learnr2::question(
+  "Delete the line that prints airlines, so that the chunk only reads the data. Start a new chunk that shows the number of years, the total of fatal_accidents, and the total of miles. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: airline-accidents-4-answer
+#| echo: true
+airlines |>
+  summarize(years = n(),
+            accidents = sum(fatal_accidents),
+            miles = sum(miles))
+```
+
+###
+
+With exposure, the likelihood is proportional to $\theta^{\sum y_i} e^{-\theta \sum x_i}$, so the data enter only through their totals, 238 accidents in 5,716 billion miles: these are sufficient statistics. A Gamma($\alpha$, $\beta$) prior has the same form in $\theta$, so the posterior is Gamma($\alpha + \sum y_i$, $\beta + \sum x_i$), and the prior counts like $\alpha - 1$ accidents in $\beta$ units of exposure.
+
+### Exercise 5
+
+A uniform prior on $\theta$ is the limit of a Gamma(1, $\beta$) prior as $\beta$ shrinks to 0. Ignoring the miles, each year is one unit of exposure, so the posterior for the expected number of accidents in a year is Gamma(1 + 238, 10), or Gamma(239, 10), with 10 as the rate.
+
+Replace the code in that chunk. Set the seed to 1, make a tibble with one column, `per_year`, holding 10,000 draws from the Gamma(239, 10) distribution, and show the 2.5%, 50%, and 97.5% quantiles of the draws, one row for each. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: airline-accidents-5
+#| echo: false
+learnr2::question(
+  "A uniform prior on theta is the limit of a Gamma(1, beta) prior as beta shrinks to 0. Ignoring the miles, each year is one unit of exposure, so the posterior for the expected number of accidents in a year is Gamma(1 + 238, 10), or Gamma(239, 10), with 10 as the rate. Replace the code in that chunk. Set the seed to 1, make a tibble with one column, per_year, holding 10,000 draws from the Gamma(239, 10) distribution, and show the 2.5%, 50%, and 97.5% quantiles of the draws, one row for each. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: airline-accidents-5-answer
+#| echo: true
+set.seed(1)
+tibble(per_year = rgamma(10000, shape = 239, rate = 10)) |>
+  reframe(prob = c(0.025, 0.5, 0.975),
+          per_year = quantile(per_year, prob))
+```
+
+###
+
+The posterior median is 23.9 accidents a year, with a 95% interval from 20.9 to 27.0. A uniform prior on $\theta$ is improper, since its integral is infinite, but a single observed count is enough to make this posterior proper.
+
+### Exercise 6
+
+With the miles as exposure, the posterior for the rate of accidents per billion miles is Gamma(239, 5716).
+
+Add a column, `per_mile`, holding 10,000 draws from the Gamma(239, 5716) distribution, with 5716 as the rate, and show the same three quantiles of both columns. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: airline-accidents-6
+#| echo: false
+learnr2::question(
+  "With the miles as exposure, the posterior for the rate of accidents per billion miles is Gamma(239, 5716). Add a column, per_mile, holding 10,000 draws from the Gamma(239, 5716) distribution, with 5716 as the rate, and show the same three quantiles of both columns. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: airline-accidents-6-answer
+#| echo: true
+set.seed(1)
+tibble(per_year = rgamma(10000, shape = 239, rate = 10),
+       per_mile = rgamma(10000, shape = 239, rate = 5716)) |>
+  reframe(prob = c(0.025, 0.5, 0.975),
+          across(c(per_year, per_mile), \(x) quantile(x, prob)))
+```
+
+###
+
+With exposure, the posterior median is 0.0418 fatal accidents per billion passenger miles, with a 95% interval from 0.0367 to 0.0474. The chapter's kidney cancer example shows why exposure matters: the counties with the highest death rates and those with the lowest were mostly small ones, where one or two deaths swing the rate wildly.
+
+### Exercise 7
+
+The book gives the miles flown in 1986 as 800 billion.
+
+Add two columns: `y_per_year`, one Poisson draw for each draw of `per_year`, and `y_per_mile`, one Poisson draw with a mean of 800 times each draw of `per_mile`. Show the same three quantiles of the two new columns instead. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: airline-accidents-7
+#| echo: false
+learnr2::question(
+  "The book gives the miles flown in 1986 as 800 billion. Add two columns: y_per_year, one Poisson draw for each draw of per_year, and y_per_mile, one Poisson draw with a mean of 800 times each draw of per_mile. Show the same three quantiles of the two new columns instead. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: airline-accidents-7-answer
+#| echo: true
+set.seed(1)
+tibble(per_year = rgamma(10000, shape = 239, rate = 10),
+       per_mile = rgamma(10000, shape = 239, rate = 5716)) |>
+  mutate(y_per_year = rpois(10000, per_year),
+         y_per_mile = rpois(10000, 800 * per_mile)) |>
+  reframe(prob = c(0.025, 0.5, 0.975),
+          across(c(y_per_year, y_per_mile), \(x) quantile(x, prob)))
+```
+
+###
+
+A draw of $\theta$ from the posterior followed by a draw of $\tilde{y}$ given $\theta$ is a draw from the posterior predictive distribution, which for a Poisson count with a gamma posterior is a negative binomial. Ignoring miles, the model predicts 15 to 35 accidents in 1986, while the exposure model, expecting more flying to bring more crashes, predicts 22 to 46.
+
+### Exercise 8
+
+In 1986 there were 22 fatal accidents. Replace the quantiles with the proportion of draws of each new column that are at most 22. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: airline-accidents-8
+#| echo: false
+learnr2::question(
+  "In 1986 there were 22 fatal accidents. Replace the quantiles with the proportion of draws of each new column that are at most 22. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: airline-accidents-8-answer
+#| echo: true
+set.seed(1)
+tibble(per_year = rgamma(10000, shape = 239, rate = 10),
+       per_mile = rgamma(10000, shape = 239, rate = 5716)) |>
+  mutate(y_per_year = rpois(10000, per_year),
+         y_per_mile = rpois(10000, 800 * per_mile)) |>
+  summarize(across(c(y_per_year, y_per_mile), \(x) mean(x <= 22)))
+```
+
+###
+
+The model that ignores miles gives 22 or fewer accidents a probability of 0.402, near the middle of its predictions, while the exposure model gives it only 0.033. The exposure model expected accidents to grow with the miles flown, and in 1986 they did not.
+
+### Exercise 9
+
+Replace the code in that chunk so that it adds a column, `rate`, the fatal accidents per billion miles in each year, and shows only `year` and `rate`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: airline-accidents-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk so that it adds a column, rate, the fatal accidents per billion miles in each year, and shows only year and rate. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: airline-accidents-9-answer
+#| echo: true
+airlines |>
+  mutate(rate = fatal_accidents / miles) |>
+  select(year, rate)
+```
+
+###
+
+The rate fell by half, from 0.0621 accidents per billion miles in 1976 to 0.0310 in 1985, so no single $\theta$ describes the whole decade. The lowest rate, 0.0215 in 1984, also carries the rounding error in that year's miles.
+
+### Exercise 10
+
+Replace the code in that chunk. Starting from `airlines`, add a row for 1986, with 22 fatal accidents and 800 billion miles. Set the seed to 1 and pair every year with each of 10,000 draws of $\theta$ from the Gamma(239, 5716) posterior. Draw one Poisson count for each pair, with a mean of `miles` times $\theta$. For each year, show its fatal accidents and the 2.5% and 97.5% quantiles of its draws. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: airline-accidents-10
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk. Starting from airlines, add a row for 1986, with 22 fatal accidents and 800 billion miles. Set the seed to 1 and pair every year with each of 10,000 draws of theta from the Gamma(239, 5716) posterior. Draw one Poisson count for each pair, with a mean of miles times theta. For each year, show its fatal accidents and the 2.5% and 97.5% quantiles of its draws. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: airline-accidents-10-answer
+#| echo: true
+set.seed(1)
+airlines |>
+  add_row(year = 1986, fatal_accidents = 22, miles = 800) |>
+  cross_join(tibble(theta = rgamma(10000, shape = 239, rate = 5716))) |>
+  mutate(y = rpois(n(), miles * theta)) |>
+  summarize(lower = quantile(y, 0.025),
+            upper = quantile(y, 0.975),
+            .by = c(year, fatal_accidents))
+```
+
+###
+
+Each year's predictive interval grows with its miles, from 9 to 25 accidents in 1976 to 22 to 46 in 1986. The actual counts sit near the top of their intervals in the early years and near or below the bottom in the later ones, with 1984's 16 accidents below its interval of 20 to 43.
+
+### Exercise 11
+
+Replace the printed table with a plot of it: for each year, a vertical line from the 2.5% to the 97.5% quantile, and a point at the actual number of fatal accidents. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: airline-accidents-11
+#| echo: false
+learnr2::question(
+  "Replace the printed table with a plot of it: for each year, a vertical line from the 2.5% to the 97.5% quantile, and a point at the actual number of fatal accidents. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: airline-accidents-11-answer
+#| echo: true
+#| fig-alt: "Plot of 95% predictive intervals for fatal airline accidents, one vertical line for each year from 1976 to 1986, with a point at the actual count. The intervals rise from about 9 to 25 in 1976 to 22 to 46 in 1986, while the points stay between 16 and 31, near the tops of the early intervals and near the bottoms of the later ones."
+set.seed(1)
+airlines |>
+  add_row(year = 1986, fatal_accidents = 22, miles = 800) |>
+  cross_join(tibble(theta = rgamma(10000, shape = 239, rate = 5716))) |>
+  mutate(y = rpois(n(), miles * theta)) |>
+  summarize(lower = quantile(y, 0.025),
+            upper = quantile(y, 0.975),
+            .by = c(year, fatal_accidents)) |>
+  ggplot(aes(x = year)) +
+  geom_linerange(aes(ymin = lower, ymax = upper)) +
+  geom_point(aes(y = fatal_accidents))
+```
+
+###
+
+The intervals climb steadily with the miles flown, while the points stay roughly level, so the two cross over the decade. A Poisson model with exposure assumes the risk per mile is the same in every year, and this plot shows that assumption failing.
+
+### Exercise 12
+
+Improve the plot. Label every year on the x-axis, and add a title, axis labels, a subtitle that states the main finding, and a caption that explains the intervals and gives the source. Give it a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: airline-accidents-12
+#| echo: false
+learnr2::question(
+  "Improve the plot. Label every year on the x-axis, and add a title, axis labels, a subtitle that states the main finding, and a caption that explains the intervals and gives the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: airline-accidents-12-answer
+#| echo: true
+#| fig-alt: "Plot of 95% predictive intervals for worldwide fatal airline accidents from a constant-rate Poisson model, one for each year from 1976 to 1986, with a point at the actual count. The intervals rise with the miles flown while the actual counts stay level, so the model underpredicts the early years and overpredicts the later ones."
+set.seed(1)
+airlines |>
+  add_row(year = 1986, fatal_accidents = 22, miles = 800) |>
+  cross_join(tibble(theta = rgamma(10000, shape = 239, rate = 5716))) |>
+  mutate(y = rpois(n(), miles * theta)) |>
+  summarize(lower = quantile(y, 0.025),
+            upper = quantile(y, 0.975),
+            .by = c(year, fatal_accidents)) |>
+  ggplot(aes(x = year)) +
+  geom_linerange(aes(ymin = lower, ymax = upper)) +
+  geom_point(aes(y = fatal_accidents)) +
+  scale_x_continuous(breaks = 1976:1986) +
+  theme_minimal() +
+  labs(title = "Fatal Airline Accidents Against a Constant Rate per Mile",
+       subtitle = "Miles flown doubled but fatal accidents did not, so a constant rate\nper mile underpredicts the early years and overpredicts the later ones",
+       x = "Year",
+       y = "Fatal accidents",
+       caption = "Lines: 95% predictive intervals from a Poisson model with miles as exposure; points: actual counts\nSource: Bayesian Data Analysis, 3rd edition, Table 2.2 and Exercise 2.13")
+```
+
+###
+
+The risk of a fatal accident per mile flown roughly halved over the decade, so a model with one rate per mile fits no single year well, and its prediction for 1986 runs high. A model whose rate changes with the year would need a second parameter, the kind of model the book takes up in its chapters on multiparameter and regression models.
+
+## Summary
+
+This tutorial covered Chapter 2: Single-Parameter Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how a beta prior and binomial data combine into a beta posterior, how to summarize a posterior and any function of its parameter with simulation draws, how much prior information it takes to move a posterior, and how a gamma prior and Poisson counts measured against an exposure give a posterior for a rate.
+
+For the danger of reading sex ratios from small samples, read Andrew Gelman and David Weakliem's "[Of Beauty, Sex and Power](https://doi.org/10.1511/2009.79.310)," in *American Scientist*. For the kidney cancer maps that the chapter uses to show how small populations produce extreme rates, read Andrew Gelman and Phillip Price's "[All Maps of Parameter Estimates Are Misleading](https://sites.stat.columbia.edu/gelman/research/published/allmaps.pdf)," in *Statistics in Medicine*.
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/single-parameter-models/blob/main/analysis.qmd
+```
+
+###
+
+Your first plot shows a prior that barely matters, and your second a model for the data that does not fit, and the book asks every analysis to check both. Conjugate priors made every posterior here exact, but the grid you used for the piecewise prior works for any prior on a single parameter.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/single-parameter-models/
+```
+
+###
+
+Rather than a prior that claims to know nothing, the book prefers a weakly informative one, which rules out absurd values without pretending to full knowledge. For the share of girls, a Beta(20, 20) prior does that, placing 80% of its probability between 0.4 and 0.6.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "single-parameter-models")
+```

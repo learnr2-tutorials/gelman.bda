@@ -1,5 +1,8 @@
 # gelman.bda (development version)
 
+* Added the tutorial for Chapter 2, *Single-Parameter Models* (`single-
+  parameter-models`), which ships the book's Table 2.2 of airline accidents.
+
 * Added the tutorial for Chapter 3, *Introduction to Multiparameter Models*
   (`multiparameter-models`), which ships the shared `light.csv` (Newcomb) and
   `bioassay.csv` data files.
