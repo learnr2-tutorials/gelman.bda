@@ -1,0 +1,1258 @@
+---
+title: "Hierarchical Models"
+subtitle: "Partial pooling for 71 rat tumor experiments and for coaching programs in eight schools."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 5
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 5: Hierarchical Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how a hierarchical model treats the parameters of related groups as draws from one population, how to compute the posterior of that population's parameters on a grid and then draw each group's parameter given them, and how the resulting partial pooling sits between analyzing each group alone and treating all groups as one.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `hierarchical-models`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Hierarchical Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named hierarchical-models. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Hierarchical Models\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+In a hierarchical model, each group $j$ has its own parameter $\theta_j$, and the $\theta_j$ are themselves modeled as draws from a population distribution whose parameters, the *hyperparameters* $\phi$, get a prior of their own. The data from every group then inform $\phi$, and through it each $\theta_j$, even though no $\theta_j$ is ever observed directly.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+```
+
+###
+
+Both models in this chapter are built from conjugate pieces, beta with binomial and normal with normal, so base R's beta and normal functions, a grid in **[dplyr](https://dplyr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)** are all you need. For hierarchical models without that structure, analysts usually turn to Markov chain samplers such as [Stan](https://mc-stan.org/), which R reaches through packages such as **[brms](https://paulbuerkner.com/brms/)** and **[rstanarm](https://mc-stan.org/rstanarm/)**.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `hierarchical-models` repo. Download `rats.csv` into it from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/hierarchical-models/data/rats.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the hierarchical-models repo. Download rats.csv into it from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/hierarchical-models/data/rats.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+rats.csv
+```
+
+###
+
+`rats.csv` comes from the [data page](https://sites.stat.columbia.edu/gelman/book/data/) of the book's web site, which holds the book's Table 5.1. The counts were first published by Robert Tarone in a 1982 article in *Biometrics* on using historical control groups.
+
+## Rat tumors
+
+Before a drug is tested in people, it is tested in laboratory rats, and every such study includes a control group of rats that receive none of the drug. The chapter's first example estimates the tumor rate in one control group by borrowing strength from 70 earlier control groups of the same strain.
+
+### Exercise 1
+
+Start a new chunk that reads `data/rats.csv` into a tibble named `rats`, keeping the message about column types out of the rendered page, and prints `rats`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rat-tumors-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/rats.csv into a tibble named rats, keeping the message about column types out of the rendered page, and prints rats. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rat-tumors-1-answer
+#| echo: true
+rats <- read_csv("data/rats.csv", show_col_types = FALSE)
+
+rats
+```
+
+###
+
+Each row is one experiment on female F344 rats: in experiment $j$, $y_j$ of the $n_j$ rats in the control group developed a tumor. Rows 1 to 70 are the historical experiments, and row 71 is the current one, with 4 tumors in 14 rats.
+
+### Exercise 2
+
+In that chunk, add a column, `rate`, equal to `y / n`, when reading the data. Replace the printing with a summary of the 70 historical experiments: their number, and the mean and standard deviation of `rate`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rat-tumors-2
+#| echo: false
+learnr2::question(
+  "In that chunk, add a column, rate, equal to y / n, when reading the data. Replace the printing with a summary of the 70 historical experiments: their number, and the mean and standard deviation of rate. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rat-tumors-2-answer
+#| echo: true
+rats <- read_csv("data/rats.csv", show_col_types = FALSE) |>
+  mutate(rate = y / n)
+
+rats |>
+  filter(experiment <= 70) |>
+  summarize(experiments = n(),
+            mean = mean(rate),
+            sd = sd(rate))
+```
+
+###
+
+If every group of 20 rats shared one tumor rate of 0.136, binomial chance alone would spread their raw rates with a standard deviation of about $\sqrt{0.136 \times 0.864 / 20} = 0.077$. The observed 0.103 is larger, a sign that the true rates $\theta_j$ differ from one experiment to the next.
+
+### Exercise 3
+
+A beta distribution with mean $m$ and standard deviation $s$ has $\alpha + \beta = m(1 - m)/s^2 - 1$, with $\alpha = m(\alpha + \beta)$ and $\beta = (1 - m)(\alpha + \beta)$. Replace the summary with code that computes the mean and standard deviation of `rate` for the 70 historical experiments, and from them `size`, $\alpha + \beta$, then `alpha` and `beta`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rat-tumors-3
+#| echo: false
+learnr2::question(
+  "A beta distribution with mean m and standard deviation s has alpha + beta = m(1 - m)/s^2 - 1, with alpha = m(alpha + beta) and beta = (1 - m)(alpha + beta). Replace the summary with code that computes the mean and standard deviation of rate for the 70 historical experiments, and from them size, alpha + beta, then alpha and beta. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rat-tumors-3-answer
+#| echo: true
+rats <- read_csv("data/rats.csv", show_col_types = FALSE) |>
+  mutate(rate = y / n)
+
+rats |>
+  filter(experiment <= 70) |>
+  summarize(mean = mean(rate),
+            sd = sd(rate)) |>
+  mutate(size = mean * (1 - mean) / sd^2 - 1,
+         alpha = mean * size,
+         beta = (1 - mean) * size)
+```
+
+###
+
+Matching moments gives the book's rough estimate, Beta(1.4, 8.6). Used as a fixed prior for the current experiment, it gives $\theta_{71}$ a Beta(1.4 + 4, 8.6 + 10) = Beta(5.4, 18.6) posterior, with mean 0.223, well below the raw 4/14 = 0.286.
+
+### Exercise 4
+
+The book finds three faults with that shortcut: it uses the data twice, once to choose the prior and again to estimate each $\theta_j$, it treats a single guess at $(\alpha, \beta)$ as if it were known, and it rests on no probability model. The full hierarchical model gives $(\alpha, \beta)$ a prior and a posterior of their own, which the book computes on a grid of two transformed values: $\log(\alpha/\beta)$, the logit of the population mean $\alpha/(\alpha + \beta)$, and $\log(\alpha + \beta)$.
+
+Delete the summary lines, so that the chunk only reads the data. Start a new chunk that makes a tibble, `grid`, with one row for every combination of `x`, which is $\log(\alpha/\beta)$, from -2.3 to -1.3 in steps of 0.01, and `z`, which is $\log(\alpha + \beta)$, from 1 to 5 in steps of 0.04. Add the columns `alpha`, which is $e^z$ times the inverse logit of $x$, and `beta`, which is $e^z - \alpha$. Print `grid`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rat-tumors-4
+#| echo: false
+learnr2::question(
+  "Delete the summary lines, so that the chunk only reads the data. Start a new chunk that makes a tibble, grid, with one row for every combination of x, which is log(alpha / beta), from -2.3 to -1.3 in steps of 0.01, and z, which is log(alpha + beta), from 1 to 5 in steps of 0.04. Add the columns alpha, which is e^z times the inverse logit of x, and beta, which is e^z - alpha. Print grid. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rat-tumors-4-answer
+#| echo: true
+grid <- crossing(x = seq(-2.3, -1.3, by = 0.01),
+                 z = seq(1, 5, by = 0.04)) |>
+  mutate(alpha = exp(z) * plogis(x),
+         beta = exp(z) - alpha)
+
+grid
+```
+
+###
+
+The 101 values of each coordinate make 10,201 points. The book settled on this rectangle after a first grid, over $[-2.5, -1] \times [1.5, 3]$, cut off a large part of the posterior along $\log(\alpha + \beta)$.
+
+### Exercise 5
+
+Integrating each $\theta_j$ out of the model leaves the probability of experiment $j$'s data given $\alpha$ and $\beta$. Apart from a binomial coefficient that does not involve $\alpha$ or $\beta$, its log is $\log B(\alpha + y_j, \beta + n_j - y_j) - \log B(\alpha, \beta)$, where $B$ is the beta function.
+
+In that chunk, add a column, `log_lik`, holding at each point of the grid the sum of that expression over the 71 experiments. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rat-tumors-5
+#| echo: false
+learnr2::question(
+  "Integrating each theta_j out of the model leaves the probability of experiment j's data given alpha and beta. Apart from a binomial coefficient that does not involve alpha or beta, its log is log B(alpha + y_j, beta + n_j - y_j) - log B(alpha, beta), where B is the beta function. In that chunk, add a column, log_lik, holding at each point of the grid the sum of that expression over the 71 experiments. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rat-tumors-5-answer
+#| echo: true
+grid <- crossing(x = seq(-2.3, -1.3, by = 0.01),
+                 z = seq(1, 5, by = 0.04)) |>
+  mutate(alpha = exp(z) * plogis(x),
+         beta = exp(z) - alpha) |>
+  cross_join(rats) |>
+  summarize(log_lik = sum(lbeta(alpha + y, beta + n - y) - lbeta(alpha, beta)),
+            .by = c(x, z, alpha, beta))
+
+grid
+```
+
+###
+
+This is the book's equation (5.8) without its prior, since $B(a, b) = \Gamma(a)\Gamma(b)/\Gamma(a + b)$:
+
+$$
+p(\alpha, \beta \mid y) \propto p(\alpha, \beta) \prod_{j=1}^{J} \frac{\Gamma(\alpha + \beta)}{\Gamma(\alpha)\Gamma(\beta)} \frac{\Gamma(\alpha + y_j)\Gamma(\beta + n_j - y_j)}{\Gamma(\alpha + \beta + n_j)}
+$$
+
+### Exercise 6
+
+The book's hyperprior is uniform on $\alpha/(\alpha + \beta)$ and $(\alpha + \beta)^{-1/2}$. On the grid's two coordinates, that becomes $p(\log(\alpha/\beta), \log(\alpha + \beta)) \propto \alpha \beta (\alpha + \beta)^{-5/2}$.
+
+Add three columns: `log_post`, which is `log_lik` plus the log of that prior, `density`, which is `exp()` of `log_post` minus its maximum, and `posterior`, which is `density` divided by its sum. Replace the line that prints `grid` with the row of `grid` with the highest posterior. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rat-tumors-6
+#| echo: false
+learnr2::question(
+  "The book's hyperprior is uniform on alpha / (alpha + beta) and (alpha + beta)^(-1/2). On the grid's two coordinates, that becomes p(log(alpha / beta), log(alpha + beta)) proportional to alpha beta (alpha + beta)^(-5/2). Add three columns: log_post, which is log_lik plus the log of that prior, density, which is exp() of log_post minus its maximum, and posterior, which is density divided by its sum. Replace the line that prints grid with the row of grid with the highest posterior. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rat-tumors-6-answer
+#| echo: true
+grid <- crossing(x = seq(-2.3, -1.3, by = 0.01),
+                 z = seq(1, 5, by = 0.04)) |>
+  mutate(alpha = exp(z) * plogis(x),
+         beta = exp(z) - alpha) |>
+  cross_join(rats) |>
+  summarize(log_lik = sum(lbeta(alpha + y, beta + n - y) - lbeta(alpha, beta)),
+            .by = c(x, z, alpha, beta)) |>
+  mutate(log_post = log_lik + log(alpha) + log(beta) - 2.5 * log(alpha + beta),
+         density = exp(log_post - max(log_post)),
+         posterior = density / sum(density))
+
+grid |>
+  slice_max(posterior)
+```
+
+###
+
+The peak, at $(-1.79, 2.76)$, or $\alpha = 2.26$ and $\beta = 13.5$, is close to the book's reading of about $(-1.75, 2.8)$. A flat prior on these two coordinates would fail, because the likelihood never dies away as $\alpha + \beta$ grows toward the limit where every $\theta_j$ is equal, so the posterior would be improper.
+
+### Exercise 7
+
+Replace the highest row with three posterior means: of `alpha`, of `beta`, and of the population's mean tumor rate, `mean_rate`, which is $\alpha/(\alpha + \beta)$. Each is the sum, over the grid, of the quantity times `posterior`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rat-tumors-7
+#| echo: false
+learnr2::question(
+  "Replace the highest row with three posterior means: of alpha, of beta, and of the population's mean tumor rate, mean_rate, which is alpha / (alpha + beta). Each is the sum, over the grid, of the quantity times posterior. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rat-tumors-7-answer
+#| echo: true
+grid |>
+  summarize(alpha = sum(alpha * posterior),
+            beta = sum(beta * posterior),
+            mean_rate = sum(alpha / (alpha + beta) * posterior))
+```
+
+###
+
+These are the book's $\text{E}(\alpha \mid y) = 2.4$ and $\text{E}(\beta \mid y) = 14.3$, and the population's mean tumor rate is 0.144. Since $\alpha + \beta$ acts like a count of prior rats, the population distribution now weighs as much as about 17 rats, against 10 for the rough estimate, so it will pull harder on small experiments.
+
+### Exercise 8
+
+Delete the posterior means, so that the chunk only makes `grid`. Start a new chunk that draws from the grid. Set the seed to 1. Draw 1,000 rows of `grid`, with replacement, each with probability `posterior`. Add a uniform random jitter to each draw, between -0.005 and 0.005 to `x` and between -0.02 and 0.02 to `z`, half the grid's spacing, and compute `alpha` and `beta` again from the jittered values. Keep only `alpha` and `beta`. Save the result as `draws` and print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rat-tumors-8
+#| echo: false
+learnr2::question(
+  "Delete the posterior means, so that the chunk only makes grid. Start a new chunk that draws from the grid. Set the seed to 1. Draw 1,000 rows of grid, with replacement, each with probability posterior. Add a uniform random jitter to each draw, between -0.005 and 0.005 to x and between -0.02 and 0.02 to z, half the grid's spacing, and compute alpha and beta again from the jittered values. Keep only alpha and beta. Save the result as draws and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rat-tumors-8-answer
+#| echo: true
+set.seed(1)
+draws <- grid |>
+  slice_sample(n = 1000, weight_by = posterior, replace = TRUE) |>
+  mutate(x = x + runif(n(), -0.005, 0.005),
+         z = z + runif(n(), -0.02, 0.02),
+         alpha = exp(z) * plogis(x),
+         beta = exp(z) - alpha) |>
+  select(alpha, beta)
+
+draws
+```
+
+###
+
+Each row is one draw of the hyperparameters from $p(\alpha, \beta \mid y)$, the first step of the book's recipe for simulating a hierarchical model. The second step draws every $\theta_j$ given that row's values, from $\theta_j \mid \alpha, \beta, y \sim \text{Beta}(\alpha + y_j, \beta + n_j - y_j)$.
+
+### Exercise 9
+
+Replace the line that prints `draws` with code that pairs each of the 1,000 draws with each of the 71 experiments and adds a column, `theta`, drawn from $\text{Beta}(\alpha + y_j, \beta + n_j - y_j)$. Save the result as `thetas` and print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rat-tumors-9
+#| echo: false
+learnr2::question(
+  "Replace the line that prints draws with code that pairs each of the 1,000 draws with each of the 71 experiments and adds a column, theta, drawn from Beta(alpha + y_j, beta + n_j - y_j). Save the result as thetas and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rat-tumors-9-answer
+#| echo: true
+set.seed(1)
+draws <- grid |>
+  slice_sample(n = 1000, weight_by = posterior, replace = TRUE) |>
+  mutate(x = x + runif(n(), -0.005, 0.005),
+         z = z + runif(n(), -0.02, 0.02),
+         alpha = exp(z) * plogis(x),
+         beta = exp(z) - alpha) |>
+  select(alpha, beta)
+
+thetas <- draws |>
+  cross_join(rats) |>
+  mutate(theta = rbeta(n(), alpha + y, beta + n - y))
+
+thetas
+```
+
+###
+
+The 71,000 rows hold 1,000 draws from the joint posterior of all 73 parameters: $\alpha$, $\beta$, and the 71 $\theta_j$. The model has more parameters than the 71 experiments have data points, which the hierarchy makes harmless, because the $\theta_j$ are tied together through their common population.
+
+### Exercise 10
+
+Delete the line that prints `thetas`, so that the chunk only makes it. Start a new chunk that shows, for each experiment, keeping its `n` and raw `rate`, the median of `theta` and the bounds of its central 95% interval. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rat-tumors-10
+#| echo: false
+learnr2::question(
+  "Delete the line that prints thetas, so that the chunk only makes it. Start a new chunk that shows, for each experiment, keeping its n and raw rate, the median of theta and the bounds of its central 95% interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rat-tumors-10-answer
+#| echo: true
+thetas |>
+  summarize(median = median(theta),
+            lower = quantile(theta, 0.025),
+            upper = quantile(theta, 0.975),
+            .by = c(experiment, n, rate))
+```
+
+###
+
+The first 10 rows are experiments that saw no tumors at all, yet their posterior medians run from 0.0546 to 0.0582, and their 95% intervals reach past 0.15. A raw rate of exactly 0 is pulled up, because the other 70 experiments make a true rate of 0 implausible.
+
+### Exercise 11
+
+Add steps that keep only the experiments with a raw rate of at least 0.28, sort them by `n`, and add a column, `pull`, which is the raw rate minus the posterior median. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rat-tumors-11
+#| echo: false
+learnr2::question(
+  "Add steps that keep only the experiments with a raw rate of at least 0.28, sort them by n, and add a column, pull, which is the raw rate minus the posterior median. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rat-tumors-11-answer
+#| echo: true
+thetas |>
+  summarize(median = median(theta),
+            lower = quantile(theta, 0.025),
+            upper = quantile(theta, 0.975),
+            .by = c(experiment, n, rate)) |>
+  filter(rate >= 0.28) |>
+  arrange(n) |>
+  mutate(pull = rate - median)
+```
+
+###
+
+Raw rates of 0.300 in 20 rats and 0.308 in 52 rats end with posterior medians of 0.221 to 0.230 and of 0.266: the bigger experiment keeps more of its own rate. The current experiment, 4 tumors in 14 rats, falls from 0.286 to a median of 0.202, below the 0.217 median of the shortcut's Beta(5.4, 18.6), because the full model's population weighs as much as 17 rats rather than 10.
+
+### Exercise 12
+
+Replace the last three steps with a scatterplot of the posterior median against the raw rate, one point per experiment, with the size of each point showing `n`, and a dashed 45-degree line where the median would equal the raw rate. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: rat-tumors-12
+#| echo: false
+learnr2::question(
+  "Replace the last three steps with a scatterplot of the posterior median against the raw rate, one point per experiment, with the size of each point showing n, and a dashed 45-degree line where the median would equal the raw rate. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rat-tumors-12-answer
+#| echo: true
+#| fig-alt: "Scatterplot of the posterior median tumor rate, from about 0.05 to 0.28 on the y-axis, against the raw rate, from 0 to 0.375 on the x-axis, with points sized by the number of rats and a dashed 45-degree line. The points form a line flatter than the dashed one, above it at low raw rates and below it at high ones."
+thetas |>
+  summarize(median = median(theta),
+            lower = quantile(theta, 0.025),
+            upper = quantile(theta, 0.975),
+            .by = c(experiment, n, rate)) |>
+  ggplot(aes(x = rate, y = median)) +
+  geom_abline(linetype = "dashed") +
+  geom_point(aes(size = n), alpha = 0.5)
+```
+
+###
+
+The points form a line flatter than the dashed one, crossing it near 0.14, so every raw rate moves toward the middle. At the top, the large points for experiments of 46 to 52 rats sit closer to the dashed line than the small points beside them.
+
+### Exercise 13
+
+Improve the plot. Make both axes run from 0 to 0.4 on the same scale, so the dashed line is at 45 degrees, and show both as percentages. Add a dotted horizontal line at the population mean rate of 14.4%. Add a title, axis labels, a legend title, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: rat-tumors-13
+#| echo: false
+learnr2::question(
+  "Improve the plot. Make both axes run from 0 to 0.4 on the same scale, so the dashed line is at 45 degrees, and show both as percentages. Add a dotted horizontal line at the population mean rate of 14.4%. Add a title, axis labels, a legend title, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rat-tumors-13-answer
+#| echo: true
+#| fig-alt: "Scatterplot of the posterior median tumor rate against the raw tumor rate for 71 rat experiments, both from 0% to 40% on equal scales, with points sized by the number of rats, a dashed 45-degree line, and a dotted horizontal line at 14.4%. Every rate is pulled toward 14.4%, and the small experiments are pulled the farthest."
+thetas |>
+  summarize(median = median(theta),
+            lower = quantile(theta, 0.025),
+            upper = quantile(theta, 0.975),
+            .by = c(experiment, n, rate)) |>
+  ggplot(aes(x = rate, y = median)) +
+  geom_abline(linetype = "dashed") +
+  geom_hline(yintercept = 0.144, linetype = "dotted") +
+  geom_point(aes(size = n), alpha = 0.5) +
+  scale_x_continuous(labels = scales::label_percent(), limits = c(0, 0.4)) +
+  scale_y_continuous(labels = scales::label_percent(), limits = c(0, 0.4)) +
+  coord_equal() +
+  theme_minimal() +
+  labs(title = "Posterior and Raw Tumor Rates in 71 Rat Experiments",
+       subtitle = "Every rate is pulled toward the population mean of 14.4%,\nand the small experiments are pulled the farthest",
+       x = "Raw tumor rate",
+       y = "Posterior median tumor rate",
+       size = "Rats",
+       caption = "Dashed line: no pooling. Dotted line: population mean.\nSource: Bayesian Data Analysis web site, rats.asc (Tarone 1982)")
+```
+
+###
+
+Treating the 71 experiments as exchangeable, with nothing known to tell them apart except their sizes, is what lets each borrow strength from the rest. Had the book known that some experiments came from a different laboratory, the model would add that as another level, with variation within and between laboratories.
+
+### Exercise 14
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Fit the rat tumor hierarchical model
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: rat-tumors-14
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Fit the rat tumor hierarchical model In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+3c9f1e2 (HEAD -> main, origin/main) Fit the rat tumor hierarchical model
+7a1d5b8 Create analysis.qmd
+e04c6f3 Initial commit
+```
+
+###
+
+The book contrasts its full analysis with plugging in one estimate of $(\alpha, \beta)$, a method often called *empirical Bayes*. With 71 experiments the two give similar medians, but only the full analysis widens each interval to allow for the uncertainty in $(\alpha, \beta)$.
+
+## Eight schools
+
+Eight high schools each ran a randomized experiment on a short coaching program for the verbal part of the SAT. The chapter uses them to compare three ways of estimating eight related effects: each school on its own, all schools as one, and a hierarchical model between the two.
+
+### Exercise 1
+
+Download `schools.csv` into your `data` directory from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/hierarchical-models/data/schools.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: eight-schools-1
+#| echo: false
+learnr2::question(
+  "Download schools.csv into your data directory from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/hierarchical-models/data/schools.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+rats.csv  schools.csv
+```
+
+###
+
+`schools.csv` holds the eight rows of the book's Table 5.2, from a study for the Educational Testing Service that Donald Rubin analyzed in a [1981 article](https://doi.org/10.3102/10769986006004377). Each school's effect comes from its own regression of SAT-V scores on coaching, adjusted for the students' earlier PSAT scores.
+
+### Exercise 2
+
+Start a new chunk that reads `data/schools.csv` into a tibble named `schools`, keeping the message about column types out of the rendered page, and prints `schools`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: eight-schools-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/schools.csv into a tibble named schools, keeping the message about column types out of the rendered page, and prints schools. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: eight-schools-2-answer
+#| echo: true
+schools <- read_csv("data/schools.csv", show_col_types = FALSE)
+
+schools
+```
+
+###
+
+`y` is the estimated effect of coaching, $y_j$, in points on a test scored from 200 to 800, and `sigma` is its standard error, $\sigma_j$. Each school tested more than 30 students, so the book treats each $\sigma_j$ as known, and 8 points is about one more question answered correctly.
+
+### Exercise 3
+
+Under *complete pooling*, all eight schools share one effect. Replace the printing with three numbers: `pooled`, the average of `y` weighted by $1/\sigma_j^2$, `se`, its standard error, $(\sum_j 1/\sigma_j^2)^{-1/2}$, and `chi_sq`, $\sum_j (y_j - \text{pooled})^2/\sigma_j^2$. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: eight-schools-3
+#| echo: false
+learnr2::question(
+  "Under complete pooling, all eight schools share one effect. Replace the printing with three numbers: pooled, the average of y weighted by 1 / sigma_j^2, se, its standard error, (sum of 1 / sigma_j^2)^(-1/2), and chi_sq, the sum of (y_j - pooled)^2 / sigma_j^2. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: eight-schools-3-answer
+#| echo: true
+schools <- read_csv("data/schools.csv", show_col_types = FALSE)
+
+schools |>
+  summarize(pooled = sum(y / sigma^2) / sum(1 / sigma^2),
+            se = sqrt(1 / sum(1 / sigma^2)),
+            chi_sq = sum((y - pooled)^2 / sigma^2))
+```
+
+###
+
+The pooled effect is 7.69 with a standard error of 4.07, the book's 7.7 and 4.1, and a $\chi^2$ of 4.71 on 7 degrees of freedom gives a classical test no reason to think the schools differ. Under *no pooling*, school A's effect is 28 ± 15, so the probability that it exceeds 28 is one half, while complete pooling makes the probability one half that it is below 7.69.
+
+### Exercise 4
+
+In the hierarchical model, $\theta_j \sim \text{N}(\mu, \tau^2)$, where $\tau$ is the standard deviation of the true effects across schools. With a uniform prior on $\mu$, the posterior of $\mu$ given $\tau$ is normal, with mean $\hat{\mu}$ and variance $V_\mu$:
+
+$$
+\hat{\mu} = \frac{\sum_j y_j / (\sigma_j^2 + \tau^2)}{\sum_j 1 / (\sigma_j^2 + \tau^2)}, \qquad V_\mu^{-1} = \sum_j \frac{1}{\sigma_j^2 + \tau^2}
+$$
+
+Delete the summary lines, so that the chunk only reads the data. Start a new chunk that makes a tibble, `tau_grid`, with one row for each `tau` from 0.01 to 50 in steps of 0.01, and columns `mu_hat` and `V_mu` computed from the eight schools. Print `tau_grid`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: eight-schools-4
+#| echo: false
+learnr2::question(
+  "In the hierarchical model, theta_j is normal with mean mu and standard deviation tau, the standard deviation of the true effects across schools. With a uniform prior on mu, the posterior of mu given tau is normal, with mean mu_hat, the sum of y_j / (sigma_j^2 + tau^2) divided by the sum of 1 / (sigma_j^2 + tau^2), and variance V_mu, one over the sum of 1 / (sigma_j^2 + tau^2). Delete the summary lines, so that the chunk only reads the data. Start a new chunk that makes a tibble, tau_grid, with one row for each tau from 0.01 to 50 in steps of 0.01, and columns mu_hat and V_mu computed from the eight schools. Print tau_grid. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: eight-schools-4-answer
+#| echo: true
+tau_grid <- tibble(tau = seq(0.01, 50, by = 0.01)) |>
+  cross_join(schools) |>
+  summarize(mu_hat = sum(y / (sigma^2 + tau^2)) / sum(1 / (sigma^2 + tau^2)),
+            V_mu = 1 / sum(1 / (sigma^2 + tau^2)),
+            .by = tau)
+
+tau_grid
+```
+
+###
+
+Near $\tau = 0$, $\hat{\mu}$ and $V_\mu$ are the complete-pooling answers, 7.69 and $4.07^2 = 16.6$. As $\tau$ grows, the weights $1/(\sigma_j^2 + \tau^2)$ become more equal, and $\hat{\mu}$ drifts toward the plain average of the eight effects, 8.75.
+
+### Exercise 5
+
+With a uniform prior on $\tau$, the book's equation (5.21) gives its marginal posterior:
+
+$$
+p(\tau \mid y) \propto V_\mu^{1/2} \prod_{j=1}^{J} (\sigma_j^2 + \tau^2)^{-1/2} \exp\left(-\frac{(y_j - \hat{\mu})^2}{2(\sigma_j^2 + \tau^2)}\right)
+$$
+
+In that chunk, add a column, `log_post`: half the log of `V_mu`, plus the sum over schools of the log of the normal density of $y_j$ with mean $\hat{\mu}$ and standard deviation $\sqrt{\sigma_j^2 + \tau^2}$. Then add `density`, which is `exp()` of `log_post` minus its maximum, and `posterior`, which is `density` divided by its sum. Replace the line that prints `tau_grid` with the row with the highest posterior. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: eight-schools-5
+#| echo: false
+learnr2::question(
+  "With a uniform prior on tau, the book's equation (5.21) gives its marginal posterior. In that chunk, add a column, log_post: half the log of V_mu, plus the sum over schools of the log of the normal density of y_j with mean mu_hat and standard deviation sqrt(sigma_j^2 + tau^2). Then add density, which is exp() of log_post minus its maximum, and posterior, which is density divided by its sum. Replace the line that prints tau_grid with the row with the highest posterior. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: eight-schools-5-answer
+#| echo: true
+tau_grid <- tibble(tau = seq(0.01, 50, by = 0.01)) |>
+  cross_join(schools) |>
+  summarize(mu_hat = sum(y / (sigma^2 + tau^2)) / sum(1 / (sigma^2 + tau^2)),
+            V_mu = 1 / sum(1 / (sigma^2 + tau^2)),
+            log_post = 0.5 * log(V_mu) +
+              sum(dnorm(y, mu_hat, sqrt(sigma^2 + tau^2), log = TRUE)),
+            .by = tau) |>
+  mutate(density = exp(log_post - max(log_post)),
+         posterior = density / sum(density))
+
+tau_grid |>
+  slice_max(posterior)
+```
+
+###
+
+The posterior is highest at the smallest $\tau$ on the grid, so its mode is $\tau = 0$, which is complete pooling. The normal density's constant, $(2\pi)^{-1/2}$, changes every `log_post` by the same amount, so it drops out when you divide by the sum.
+
+### Exercise 6
+
+Delete the line that shows the highest row, so that the chunk only makes `tau_grid`. Start a new chunk with a line plot of `posterior` against `tau`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: eight-schools-6
+#| echo: false
+learnr2::question(
+  "Delete the line that shows the highest row, so that the chunk only makes tau_grid. Start a new chunk with a line plot of posterior against tau. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: eight-schools-6-answer
+#| echo: true
+#| fig-alt: "Line chart of the posterior probability of tau, on the y-axis, against tau from 0 to 50, on the x-axis. The curve is highest at 0, falls to less than half that height by about 10, and is nearly zero beyond 25."
+tau_grid |>
+  ggplot(aes(x = tau, y = posterior)) +
+  geom_line()
+```
+
+###
+
+The density at $\tau = 10$ is 0.401 times that at 0, and the curve has nearly vanished by 25. Zero is the single most likely value, yet the curve keeps real weight on values up to about 15, which a test that simply accepts $\tau = 0$ throws away.
+
+### Exercise 7
+
+Given $\tau$, and averaging over $\mu$, the posterior mean of school $j$'s effect is a precision-weighted average of its own estimate and $\hat{\mu}$:
+
+$$
+\text{E}(\theta_j \mid \tau, y) = \frac{y_j/\sigma_j^2 + \hat{\mu}/\tau^2}{1/\sigma_j^2 + 1/\tau^2}
+$$
+
+Replace the plot with one of $\text{E}(\theta_j \mid \tau, y)$ against `tau`, one line per school, in different colors. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: eight-schools-7
+#| echo: false
+learnr2::question(
+  "Given tau, and averaging over mu, the posterior mean of school j's effect is (y_j / sigma_j^2 + mu_hat / tau^2) / (1 / sigma_j^2 + 1 / tau^2). Replace the plot with one of that conditional mean against tau, one line per school, in different colors. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: eight-schools-7-answer
+#| echo: true
+#| fig-alt: "Line chart of the conditional posterior mean of each school's effect, on the y-axis from about -2 to 26, against tau from 0 to 50, with one colored line per school. All eight lines start together at about 7.7 when tau is 0 and fan out toward each school's own estimate as tau grows, with A highest and the line for C crossing those for F and E."
+tau_grid |>
+  cross_join(schools) |>
+  mutate(mean = (y / sigma^2 + mu_hat / tau^2) / (1 / sigma^2 + 1 / tau^2)) |>
+  ggplot(aes(x = tau, y = mean, color = school)) +
+  geom_line()
+```
+
+###
+
+At $\tau = 0$ every school gets the pooled 7.69, and as $\tau$ grows each line heads toward its own $y_j$, though for the likely values of $\tau$, below about 10, all eight stay between 3 and 15. C's line crosses F's and E's because its standard error of 16 is the largest but one, so at every $\tau$ its own estimate gets less weight than theirs do.
+
+### Exercise 8
+
+Replace the plot with code that draws from the posterior. Set the seed to 1. Draw 10,000 rows of `tau_grid`, with replacement, each with probability `posterior`. For each, draw `mu` from a normal distribution with mean `mu_hat` and variance `V_mu`. Keep only `tau` and `mu`. Save the result as `draws` and print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: eight-schools-8
+#| echo: false
+learnr2::question(
+  "Replace the plot with code that draws from the posterior. Set the seed to 1. Draw 10,000 rows of tau_grid, with replacement, each with probability posterior. For each, draw mu from a normal distribution with mean mu_hat and variance V_mu. Keep only tau and mu. Save the result as draws and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: eight-schools-8-answer
+#| echo: true
+set.seed(1)
+draws <- tau_grid |>
+  slice_sample(n = 10000, weight_by = posterior, replace = TRUE) |>
+  mutate(mu = rnorm(n(), mu_hat, sqrt(V_mu))) |>
+  select(tau, mu)
+
+draws
+```
+
+###
+
+The book draws in the order the posterior factors: $p(\theta, \mu, \tau \mid y) = p(\tau \mid y)\,p(\mu \mid \tau, y)\,p(\theta \mid \mu, \tau, y)$. The grid's spacing of 0.01 is so much finer than the spread of $\tau$ that its draws need no jitter.
+
+### Exercise 9
+
+Given $\mu$ and $\tau$, each school's effect is normal, $\theta_j \mid \mu, \tau, y \sim \text{N}(\hat{\theta}_j, V_j)$, with
+
+$$
+\hat{\theta}_j = \frac{y_j/\sigma_j^2 + \mu/\tau^2}{1/\sigma_j^2 + 1/\tau^2}, \qquad V_j = \frac{1}{1/\sigma_j^2 + 1/\tau^2}
+$$
+
+Replace the line that prints `draws` with code that numbers the draws in a column, `draw`, pairs each with each of the eight schools, and adds a column, `theta`, drawn from that normal distribution. Save the result as `thetas` and print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: eight-schools-9
+#| echo: false
+learnr2::question(
+  "Given mu and tau, each school's effect is normal, with mean theta_hat_j = (y_j / sigma_j^2 + mu / tau^2) / (1 / sigma_j^2 + 1 / tau^2) and variance V_j = 1 / (1 / sigma_j^2 + 1 / tau^2). Replace the line that prints draws with code that numbers the draws in a column, draw, pairs each with each of the eight schools, and adds a column, theta, drawn from that normal distribution. Save the result as thetas and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: eight-schools-9-answer
+#| echo: true
+set.seed(1)
+draws <- tau_grid |>
+  slice_sample(n = 10000, weight_by = posterior, replace = TRUE) |>
+  mutate(mu = rnorm(n(), mu_hat, sqrt(V_mu))) |>
+  select(tau, mu)
+
+thetas <- draws |>
+  mutate(draw = row_number()) |>
+  cross_join(schools) |>
+  mutate(theta = rnorm(n(),
+                       (y / sigma^2 + mu / tau^2) / (1 / sigma^2 + 1 / tau^2),
+                       sqrt(1 / (1 / sigma^2 + 1 / tau^2))))
+
+thetas
+```
+
+###
+
+In the first draw, $\tau = 10.2$, and school A's estimate of 28 becomes a $\theta$ of 14.5, much nearer that draw's $\mu$ of 10.5. In draws with small $\tau$, $V_j$ is tiny and every school's $\theta_j$ sits close to $\mu$.
+
+### Exercise 10
+
+Delete the line that prints `thetas`, so that the chunk only makes it. Start a new chunk that shows, for each school, the median of `theta` and the bounds of its central 50% and 95% intervals, with one row for each school and level. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: eight-schools-10
+#| echo: false
+learnr2::question(
+  "Delete the line that prints thetas, so that the chunk only makes it. Start a new chunk that shows, for each school, the median of theta and the bounds of its central 50% and 95% intervals, with one row for each school and level. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: eight-schools-10-answer
+#| echo: true
+thetas |>
+  reframe(level = c(0.50, 0.95),
+          median = median(theta),
+          lower = quantile(theta, (1 - level) / 2),
+          upper = quantile(theta, (1 + level) / 2),
+          .by = school)
+```
+
+###
+
+Every median lies between 5.59 for E and 10.4 for A, close to the pooled 7.69, yet A's 95% interval, from -2.03 to 31.3, is about twice as wide as the pooled interval of 7.69 ± 8. The hierarchical answer agrees with complete pooling about the center but keeps much of the uncertainty that pooling ignores.
+
+### Exercise 11
+
+Exactly one school has the most effective program. Replace the code in that chunk with code that finds, in each draw, the school with the largest `theta`, and then the proportion of draws in which each school is the largest. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: eight-schools-11
+#| echo: false
+learnr2::question(
+  "Exactly one school has the most effective program. Replace the code in that chunk with code that finds, in each draw, the school with the largest theta, and then the proportion of draws in which each school is the largest. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: eight-schools-11-answer
+#| echo: true
+thetas |>
+  slice_max(theta, by = draw) |>
+  count(school) |>
+  mutate(prob = n / sum(n))
+```
+
+###
+
+School A has the best program in 25.3% of the draws and G in 20.5%, while E, the lowest, still wins 4.94% of the time. A question about the largest of several parameters has no simple formula, but with draws it is one line of counting.
+
+### Exercise 12
+
+Compare those answers with no pooling, in which each $\theta_j$ is drawn independently from a normal distribution with mean $y_j$ and standard deviation $\sigma_j$. At the top of the chunk, set the seed to 1. Make 10,000 such draws for each school, numbered in a column `draw`, and stack them with `thetas`, with a column, `model`, of `"hierarchical"` or `"no pooling"`. Then compute the proportion of draws in which each school is the largest, separately for each model. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: eight-schools-12
+#| echo: false
+learnr2::question(
+  "Compare those answers with no pooling, in which each theta_j is drawn independently from a normal distribution with mean y_j and standard deviation sigma_j. At the top of the chunk, set the seed to 1. Make 10,000 such draws for each school, numbered in a column draw, and stack them with thetas, with a column, model, of \"hierarchical\" or \"no pooling\". Then compute the proportion of draws in which each school is the largest, separately for each model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: eight-schools-12-answer
+#| echo: true
+set.seed(1)
+bind_rows(hierarchical = thetas,
+          `no pooling` = tibble(draw = 1:10000) |>
+            cross_join(schools) |>
+            mutate(theta = rnorm(n(), y, sigma)),
+          .id = "model") |>
+  slice_max(theta, by = c(model, draw)) |>
+  count(model, school) |>
+  mutate(prob = n / sum(n), .by = model)
+```
+
+###
+
+With no pooling, A is best in 54.9% of draws, and G and H are nearly tied at 16.5% and 17.1%. The hierarchical model separates those two, 20.5% for G against 14.1% for H, because H's standard error of 18 lets its estimate of 12 be pulled further toward the middle than G's 18, with a standard error of 10.
+
+### Exercise 13
+
+Add a plot: a point for each school at its probability of being best, in one color for each model, and a dashed horizontal line at 1/8, the answer under complete pooling, where all eight effects are equal and each school is equally likely to count as best. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: eight-schools-13
+#| echo: false
+learnr2::question(
+  "Add a plot: a point for each school at its probability of being best, in one color for each model, and a dashed horizontal line at 1/8, the answer under complete pooling, where all eight effects are equal and each school is equally likely to count as best. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: eight-schools-13-answer
+#| echo: true
+#| fig-alt: "Dot plot of the probability that each school, A to H on the x-axis, has the best program, with one color for the hierarchical model and one for no pooling, and a dashed line at 0.125. The no-pooling points spread from near 0 to 0.55, while the hierarchical points stay between about 0.05 and 0.25, closer to the dashed line."
+set.seed(1)
+bind_rows(hierarchical = thetas,
+          `no pooling` = tibble(draw = 1:10000) |>
+            cross_join(schools) |>
+            mutate(theta = rnorm(n(), y, sigma)),
+          .id = "model") |>
+  slice_max(theta, by = c(model, draw)) |>
+  count(model, school) |>
+  mutate(prob = n / sum(n), .by = model) |>
+  ggplot(aes(x = school, y = prob, color = model)) +
+  geom_point(size = 3) +
+  geom_hline(yintercept = 1 / 8, linetype = "dashed")
+```
+
+###
+
+The hierarchical points range only from 4.94% to 25.3%, against 0.34% to 54.9% with no pooling, and most sit between their no-pooling point and the dashed line. G is the exception, rising from 16.5% to 20.5%, because pooling pulls the noisy estimates of A and H in further than G's precise one.
+
+### Exercise 14
+
+Improve the plot. Capitalize the model names, show the probabilities as percentages, and label the dashed line "Complete pooling". Add a title, axis labels, a legend title, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: eight-schools-14
+#| echo: false
+learnr2::question(
+  "Improve the plot. Capitalize the model names, show the probabilities as percentages, and label the dashed line \"Complete pooling\". Add a title, axis labels, a legend title, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: eight-schools-14-answer
+#| echo: true
+#| fig-alt: "Dot plot of the probability that each school, A to H, has the most effective coaching program, under the hierarchical model and under no pooling, with a dashed line labeled Complete pooling at 12.5%. The hierarchical model gives School A a 25% chance of being best, less than half the 55% from no pooling and twice the 12.5% from complete pooling."
+set.seed(1)
+bind_rows(hierarchical = thetas,
+          `no pooling` = tibble(draw = 1:10000) |>
+            cross_join(schools) |>
+            mutate(theta = rnorm(n(), y, sigma)),
+          .id = "model") |>
+  slice_max(theta, by = c(model, draw)) |>
+  count(model, school) |>
+  mutate(prob = n / sum(n), .by = model) |>
+  mutate(model = str_to_title(model)) |>
+  ggplot(aes(x = school, y = prob, color = model)) +
+  geom_point(size = 3) +
+  geom_hline(yintercept = 1 / 8, linetype = "dashed") +
+  annotate("text", x = 7.5, y = 1 / 8 + 0.02, label = "Complete pooling") +
+  scale_y_continuous(labels = scales::label_percent()) +
+  theme_minimal() +
+  labs(title = "Probability That Each School Has the Best Coaching Program",
+       subtitle = "The hierarchical model gives School A a 25% chance of being best,\nless than half the 55% from no pooling, and twice complete pooling's 12.5%",
+       x = "School",
+       y = "Probability of the largest effect",
+       color = "Model",
+       caption = "10,000 posterior draws per model\nSource: Bayesian Data Analysis, 3rd edition, Table 5.2")
+```
+
+###
+
+Neither extreme fits what the data say: separate estimates make A's program a near-even bet to be best, while pooling denies that any program differs from another. The hierarchical model lets the data choose how much to pool, through the posterior of $\tau$, and that is why its answer falls in between.
+
+## Summary
+
+This tutorial covered Chapter 5: Hierarchical Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how a hierarchical model treats the parameters of related groups as draws from one population, how to compute the posterior of that population's parameters on a grid and then draw each group's parameter given them, and how the resulting partial pooling sits between analyzing each group alone and treating all groups as one.
+
+For the original analysis of the eight schools, read Donald Rubin's "[Estimation in Parallel Randomized Experiments](https://doi.org/10.3102/10769986006004377)," in the *Journal of Educational Statistics*. For more on choosing a prior for $\tau$, the subject of the chapter's last section, read Andrew Gelman's "[Prior Distributions for Variance Parameters in Hierarchical Models](https://doi.org/10.1214/06-BA117A)," in *Bayesian Analysis*.
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/hierarchical-models/blob/main/analysis.qmd
+```
+
+###
+
+A uniform prior on $\tau$ worked well for eight schools, but the book shows that with only three schools it leaves a posterior with an implausibly long right tail. A half-Cauchy prior with scale 25, which still lets the data dominate, trims that tail, and a uniform prior on $\log \tau$ fails at any number of schools, because the data can never rule out $\tau = 0$.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/hierarchical-models/
+```
+
+###
+
+Meta-analysis, which combines the results of many studies of one question, is a hierarchical model with studies as the groups. In the chapter's example of 22 trials of beta-blockers after heart attacks, the effect in a new study is far less certain than the average effect, with about a 10% chance that the drug would raise the death rate there.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "hierarchical-models")
+```

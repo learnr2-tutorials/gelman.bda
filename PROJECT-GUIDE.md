@@ -118,7 +118,9 @@ Each chapter's tutorial:
   *Shared data*).
   `multiparameter-models/data/light.csv` (Newcomb's 66 measurements, column
   `deviation`) and `multiparameter-models/data/bioassay.csv` (`dose`, `animals`,
-  `deaths`).
+  `deaths`); `hierarchical-models/data/rats.csv` (71 experiments,
+  `experiment`, `y`, `n`; row 71 is the current 4/14) and
+  `hierarchical-models/data/schools.csv` (`school` A to H, `y`, `sigma`).
 - **A model with no data file** is typed in the answer chunk as a tibble.
 - **Posteriors on a grid** are computed by normalizing over the parameter's values,
   with `mutate(..., .by = )` when there are several models. Normal-model
@@ -151,6 +153,12 @@ tutorial's findings when it is pushed.
   doubled from 1976 to 1985 while fatal accidents stayed level, so a constant rate
   per mile underpredicts the early years, overpredicts the late ones, and gives
   1986's 22 accidents a predictive probability of 0.033.
+- **Chapter 5.** Rats: the population weighs as much as about 17 rats
+  (α + β = 16.7) and pulls the current 4/14 to a median of 0.202; every raw rate
+  is pulled toward 14.4%, small experiments farthest. Eight schools: School A's
+  chance of the best program is 25.3% hierarchical, 54.9% no pooling, 12.5%
+  complete pooling; partial pooling lifts G's chance from 16.5% to 20.5% while H's
+  falls from 17.1% to 14.1%.
 
 ## Departures from the guide
 
