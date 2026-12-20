@@ -12,6 +12,7 @@
 #' @section Tutorials:
 #' \itemize{
 #'   \item \strong{Probability and Inference} (probability-and-inference): Chapter 1 --- Bayes' rule, prior sensitivity, football point spreads, a normal model checked on new data
+#'   \item \strong{Introduction to Multiparameter Models} (multiparameter-models): Chapter 3 --- nuisance parameters, the normal model with unknown mean and variance, posterior predictive draws, grid approximation for logistic regression, the LD50
 #' }
 #'
 #' @section Running Tutorials:

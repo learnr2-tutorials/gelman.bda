@@ -1,5 +1,9 @@
 # gelman.bda (development version)
 
+* Added the tutorial for Chapter 3, *Introduction to Multiparameter Models*
+  (`multiparameter-models`), which ships the shared `light.csv` (Newcomb) and
+  `bioassay.csv` data files.
+
 * Added the tutorial for Chapter 1, *Probability and Inference* (`probability-
   and-inference`), the package's reference tutorial, which ships the book's
   football point-spread data in its `data/`.
