@@ -21,6 +21,11 @@ evidence of each step.
   Bayes' rule, prior sensitivity, football point spreads, a normal model
   checked on new data
 
+- **Introduction to Multiparameter Models** (multiparameter-models):
+  Chapter 3 — nuisance parameters, the normal model with unknown mean
+  and variance, posterior predictive draws, grid approximation for
+  logistic regression, the LD50
+
 ## Running Tutorials
 
 To run a tutorial, use:

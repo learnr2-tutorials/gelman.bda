@@ -145,6 +145,9 @@ Each chapter’s tutorial:
 - **Shared files so far.** `probability-and-inference/data/football.csv`
   (2,240 games, ten seasons, with a `season` column). A later tutorial
   copies it in (see *Shared data*).
+  `multiparameter-models/data/light.csv` (Newcomb’s 66 measurements,
+  column `deviation`) and `multiparameter-models/data/bioassay.csv`
+  (`dose`, `animals`, `deaths`).
 - **A model with no data file** is typed in the answer chunk as a
   tibble.
 - **Posteriors on a grid** are computed by normalizing over the
@@ -169,6 +172,12 @@ each tutorial’s findings when it is pushed.
   usual before it beats “radom”. The book’s normal model for point
   spreads, tested on the seven later seasons, underpredicts wins for
   favorites of 3 to 10 points at every spread.
+- **Chapter 3.** Newcomb: the normal model’s 50% predictive interval is
+  more than twice as wide as the middle half of the data, yet no draw
+  reaches -44; dropping the two low outliers halves the 95% interval for
+  μ, but the true value, 33.0, stays outside it. Bioassay: β’s 95%
+  interval spans a factor of eight, yet the LD50 is pinned between -0.26
+  and 0.10 log g/ml.
 
 ## Departures from the guide
 

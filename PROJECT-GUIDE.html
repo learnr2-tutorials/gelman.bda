@@ -198,7 +198,7 @@
 <li>
 <strong>Book data as CSV.</strong> A table in the book becomes a small CSV with its page recorded in <code>data/README.txt</code>. A file from the book’s data page is converted to CSV, keeping all its rows, with the URL, the download date and the conversion code in <code>data/README.txt</code>; the exercises choose the book’s subset, and the unused rows can serve as an out-of-sample check.</li>
 <li>
-<strong>Shared files so far.</strong> <code>probability-and-inference/data/football.csv</code> (2,240 games, ten seasons, with a <code>season</code> column). A later tutorial copies it in (see <em>Shared data</em>).</li>
+<strong>Shared files so far.</strong> <code>probability-and-inference/data/football.csv</code> (2,240 games, ten seasons, with a <code>season</code> column). A later tutorial copies it in (see <em>Shared data</em>). <code>multiparameter-models/data/light.csv</code> (Newcomb’s 66 measurements, column <code>deviation</code>) and <code>multiparameter-models/data/bioassay.csv</code> (<code>dose</code>, <code>animals</code>, <code>deaths</code>).</li>
 <li>
 <strong>A model with no data file</strong> is typed in the answer chunk as a tibble.</li>
 <li>
@@ -217,6 +217,8 @@
 <p>A later tutorial must end its topics on findings not listed here. Add each tutorial’s findings when it is pushed.</p>
 <ul><li>
 <strong>Chapter 1.</strong> The context must make “random” 2.08 times as common as usual before it beats “radom”. The book’s normal model for point spreads, tested on the seven later seasons, underpredicts wins for favorites of 3 to 10 points at every spread.</li>
+<li>
+<strong>Chapter 3.</strong> Newcomb: the normal model’s 50% predictive interval is more than twice as wide as the middle half of the data, yet no draw reaches -44; dropping the two low outliers halves the 95% interval for μ, but the true value, 33.0, stays outside it. Bioassay: β’s 95% interval spans a factor of eight, yet the LD50 is pinned between -0.26 and 0.10 log g/ml.</li>
 </ul></div>
 <div class="section level2">
 <h2 id="departures-from-the-guide">Departures from the guide<a class="anchor" aria-label="anchor" href="#departures-from-the-guide"></a></h2>
