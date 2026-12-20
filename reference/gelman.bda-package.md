@@ -21,6 +21,11 @@ evidence of each step.
   Bayes' rule, prior sensitivity, football point spreads, a normal model
   checked on new data
 
+- **Single-Parameter Models** (single-parameter-models): Chapter 2 —
+  beta-binomial posterior draws and intervals, transformations by
+  simulation, grid approximation, prior sensitivity, gamma-Poisson model
+  with exposure, posterior predictive draws
+
 - **Introduction to Multiparameter Models** (multiparameter-models):
   Chapter 3 — nuisance parameters, the normal model with unknown mean
   and variance, posterior predictive draws, grid approximation for

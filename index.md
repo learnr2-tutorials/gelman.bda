@@ -67,6 +67,15 @@ Each is listed here when it is added.
   spreads with the book’s normal model, which, tested on the seven later
   seasons it never saw, underpredicts wins for favorites of 3 to 10
   points at every spread.
+- *Single-Parameter Models* (“single-parameter-models”). Chapter 2: the
+  beta-binomial model for the share of girls born after placenta previa,
+  with posterior draws, intervals, the sex ratio by simulation, a grid
+  posterior for a nonconjugate prior, and prior sensitivity, showing
+  that a prior centered at 48.5% must count as much as 553 births before
+  the 95% interval reaches it. Then the gamma-Poisson model with
+  exposure for worldwide fatal airline accidents, 1976–1985, showing
+  that miles flown doubled while accidents did not, so a constant rate
+  per mile overpredicts later years and 1986.
 - *Introduction to Multiparameter Models* (“multiparameter-models”).
   Chapter 3: draws from the joint posterior of a normal mean and
   variance for Newcomb’s speed of light measurements, showing that

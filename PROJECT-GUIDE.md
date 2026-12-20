@@ -178,9 +178,24 @@ each tutorial’s findings when it is pushed.
   μ, but the true value, 33.0, stays outside it. Bioassay: β’s 95%
   interval spans a factor of eight, yet the LD50 is pinned between -0.26
   and 0.10 log g/ml.
+- **Chapter 2.** Placenta previa: a beta prior centred at 0.485 must
+  count as much as 553 births before the 95% interval reaches 0.485.
+  Airline accidents (Table 2.2,
+  `single-parameter-models/data/airlines.csv`): miles flown nearly
+  doubled from 1976 to 1985 while fatal accidents stayed level, so a
+  constant rate per mile underpredicts the early years, overpredicts the
+  late ones, and gives 1986’s 22 accidents a predictive probability of
+  0.033.
 
 ## Departures from the guide
 
-None yet. Record any departure here: name the rule, say what this
-package does instead, and why. Mark a known gap that is not yet fixed
-*not yet done*.
+Record any departure here: name the rule, say what this package does
+instead, and why. Mark a known gap that is not yet fixed *not yet done*.
+
+- **Data from a book exercise, in `single-parameter-models`** (guide §7,
+  *Not its exercises*). The chapter’s kidney cancer county data are
+  listed on the book’s data page but not served (`.../book/data/cancer/`
+  returns 404), so the second topic uses Table 2.2, the airline
+  accidents of the chapter’s Exercise 2.13. The kidney cancer lesson is
+  in a knowledge drop. A later chapter that wants the county data will
+  meet the same 404.
