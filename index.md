@@ -83,3 +83,11 @@ Each is listed here when it is added.
   true value far outside it; then a grid posterior for a logistic
   bioassay model, showing that the dose that kills half the animals is
   pinned down far more tightly than either parameter.
+- *Hierarchical Models* (“hierarchical-models”). Chapter 5: the
+  beta-binomial model for 71 rat tumor experiments, with the
+  hyperparameters’ posterior computed on a grid, ending with every raw
+  tumor rate pulled toward the population mean of 14.4%, the small
+  experiments the farthest. Then the normal hierarchical model for the
+  eight schools, ending with School A’s chance of having the best
+  coaching program: 25% under partial pooling, against 55% with no
+  pooling and 12.5% with complete pooling.

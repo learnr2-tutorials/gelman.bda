@@ -198,7 +198,7 @@
 <li>
 <strong>Book data as CSV.</strong> A table in the book becomes a small CSV with its page recorded in <code>data/README.txt</code>. A file from the book’s data page is converted to CSV, keeping all its rows, with the URL, the download date and the conversion code in <code>data/README.txt</code>; the exercises choose the book’s subset, and the unused rows can serve as an out-of-sample check.</li>
 <li>
-<strong>Shared files so far.</strong> <code>probability-and-inference/data/football.csv</code> (2,240 games, ten seasons, with a <code>season</code> column). A later tutorial copies it in (see <em>Shared data</em>). <code>multiparameter-models/data/light.csv</code> (Newcomb’s 66 measurements, column <code>deviation</code>) and <code>multiparameter-models/data/bioassay.csv</code> (<code>dose</code>, <code>animals</code>, <code>deaths</code>).</li>
+<strong>Shared files so far.</strong> <code>probability-and-inference/data/football.csv</code> (2,240 games, ten seasons, with a <code>season</code> column). A later tutorial copies it in (see <em>Shared data</em>). <code>multiparameter-models/data/light.csv</code> (Newcomb’s 66 measurements, column <code>deviation</code>) and <code>multiparameter-models/data/bioassay.csv</code> (<code>dose</code>, <code>animals</code>, <code>deaths</code>); <code>hierarchical-models/data/rats.csv</code> (71 experiments, <code>experiment</code>, <code>y</code>, <code>n</code>; row 71 is the current 4/14) and <code>hierarchical-models/data/schools.csv</code> (<code>school</code> A to H, <code>y</code>, <code>sigma</code>).</li>
 <li>
 <strong>A model with no data file</strong> is typed in the answer chunk as a tibble.</li>
 <li>
@@ -221,6 +221,8 @@
 <strong>Chapter 3.</strong> Newcomb: the normal model’s 50% predictive interval is more than twice as wide as the middle half of the data, yet no draw reaches -44; dropping the two low outliers halves the 95% interval for μ, but the true value, 33.0, stays outside it. Bioassay: β’s 95% interval spans a factor of eight, yet the LD50 is pinned between -0.26 and 0.10 log g/ml.</li>
 <li>
 <strong>Chapter 2.</strong> Placenta previa: a beta prior centred at 0.485 must count as much as 553 births before the 95% interval reaches 0.485. Airline accidents (Table 2.2, <code>single-parameter-models/data/airlines.csv</code>): miles flown nearly doubled from 1976 to 1985 while fatal accidents stayed level, so a constant rate per mile underpredicts the early years, overpredicts the late ones, and gives 1986’s 22 accidents a predictive probability of 0.033.</li>
+<li>
+<strong>Chapter 5.</strong> Rats: the population weighs as much as about 17 rats (α + β = 16.7) and pulls the current 4/14 to a median of 0.202; every raw rate is pulled toward 14.4%, small experiments farthest. Eight schools: School A’s chance of the best program is 25.3% hierarchical, 54.9% no pooling, 12.5% complete pooling; partial pooling lifts G’s chance from 16.5% to 20.5% while H’s falls from 17.1% to 14.1%.</li>
 </ul></div>
 <div class="section level2">
 <h2 id="departures-from-the-guide">Departures from the guide<a class="anchor" aria-label="anchor" href="#departures-from-the-guide"></a></h2>

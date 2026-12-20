@@ -31,6 +31,10 @@ evidence of each step.
   and variance, posterior predictive draws, grid approximation for
   logistic regression, the LD50
 
+- **Hierarchical Models** (hierarchical-models): Chapter 5 — rat tumors,
+  beta-binomial hyperparameters on a grid, shrinkage; eight schools,
+  posterior of tau, partial pooling, probability each school is best
+
 ## Running Tutorials
 
 To run a tutorial, use:
