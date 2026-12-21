@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">gelman.bda</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.0.0.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -53,7 +53,26 @@ AI, and submit evidence of each step.</p>
 <ul><li><p><strong>Probability and Inference</strong> (probability-and-inference): Chapter 1 — Bayes' rule, prior sensitivity, football point spreads, a normal model checked on new data</p></li>
 <li><p><strong>Single-Parameter Models</strong> (single-parameter-models): Chapter 2 — beta-binomial posterior draws and intervals, transformations by simulation, grid approximation, prior sensitivity, gamma-Poisson model with exposure, posterior predictive draws</p></li>
 <li><p><strong>Introduction to Multiparameter Models</strong> (multiparameter-models): Chapter 3 — nuisance parameters, the normal model with unknown mean and variance, posterior predictive draws, grid approximation for logistic regression, the LD50</p></li>
+<li><p><strong>Asymptotics and Connections to Non-Bayesian Approaches</strong> (asymptotics): Chapter 4 — quadratic normal approximation at the posterior mode, Fisher information, delta-method breakdown on LD50, boundary collapse, frequentist coverage of Wald and beta posterior binomial intervals</p></li>
 <li><p><strong>Hierarchical Models</strong> (hierarchical-models): Chapter 5 — rat tumors, beta-binomial hyperparameters on a grid, shrinkage; eight schools, posterior of tau, partial pooling, probability each school is best</p></li>
+<li><p><strong>Model Checking</strong> (model-checking): Chapter 6 — posterior predictive replications, test quantities and p-values, realized parameter-dependent discrepancies, binary switch-count checks, checking the eight-schools hierarchical model, hyperprior sensitivity</p></li>
+<li><p><strong>Evaluating, Comparing, and Expanding Models</strong> (evaluating-models): Chapter 7 — log pointwise predictive density, AIC, DIC, WAIC, leave-one-out cross-validation for presidential elections and the eight schools, Bayes factor sensitivity to diffuse prior scale</p></li>
+<li><p><strong>Modeling Accounting for Data Collection</strong> (data-collection): Chapter 8 — ignorability, stratified polling, poststratification, variance reduction, pre-treatment covariate imbalance, post-treatment conditioning bias</p></li>
+<li><p><strong>Decision Analysis</strong> (decision-analysis): Chapter 9 — expected utility, multistage decision trees, expected value of sample information, medical screening, hierarchical decision analysis for home radon</p></li>
+<li><p><strong>Introduction to Bayesian Computation</strong> (bayesian-computation): Chapter 10 — grid quadrature, rejection sampling, importance sampling and effective sample size, Monte Carlo standard error, fake-data quantile calibration</p></li>
+<li><p><strong>Basics of Markov Chain Simulation</strong> (markov-chain-simulation): Chapter 11 — Gibbs sampling, random-walk Metropolis, overdispersed chains, split R-hat and effective sample size, hierarchical normal Gibbs sampler for blood coagulation</p></li>
+<li><p><strong>Computationally Efficient Markov Chain Simulation</strong> (efficient-mcmc): Chapter 12 — Neal's funnel, centered and non-centered parameterizations, Metropolis jumping scales, leapfrog Hamiltonian Monte Carlo in R, effective sample size under correlation</p></li>
+<li><p><strong>Modal and Distributional Approximations</strong> (modal-approximations): Chapter 13 — joint-mode pathology, EM algorithm, boundary-avoiding gamma priors, Laplace approximation, coordinate-ascent mean-field variational inference</p></li>
+<li><p><strong>Introduction to Regression Models</strong> (regression-models): Chapter 14 — Bayesian linear regression, incumbency advantage in U.S. House elections, parameter versus predictive uncertainty, posterior predictive residual checks, Gibbs sampling for unequal variances, out-of-sample 1990 election forecasts</p></li>
+<li><p><strong>Hierarchical Linear Models</strong> (hierarchical-linear-models): Chapter 15 — varying county intercepts, group-level predictors, intraclass correlation, normal priors as extra data, parameter-expanded Gibbs sampling, Bayesian ANOVA batch shrinkage</p></li>
+<li><p><strong>Generalized Linear Models</strong> (generalized-linear-models): Chapter 16 — binomial logistic regression, average predictive comparisons vs. the divide-by-4 rule, separation and weakly informative Cauchy(0, 2.5) priors, offset Poisson model checking, overdispersed negative binomial regression</p></li>
+<li><p><strong>Models for Robust Inference</strong> (robust-inference): Chapter 17 — Student-t scale mixtures of normals, importance-weight collapse vs Gibbs-Metropolis sampling on Newcomb's measurements, parameter-expanded Student-t priors and sensitivity to degrees of freedom in the eight schools</p></li>
+<li><p><strong>Models for Missing Data</strong> (missing-data): Chapter 18 — MCAR, MAR, and MNAR mechanisms, EM and data augmentation for multinomial counts, nonignorable sensitivity, multiple imputation, Rubin's rules</p></li>
+<li><p><strong>Parametric Nonlinear Models</strong> (nonlinear-models): Chapter 19 — four-parameter logistic calibration, heteroscedastic normal noise, joint Bayesian assay inference, physical geometry model for golf putting, posterior predictive checks</p></li>
+<li><p><strong>Basis Function Models</strong> (basis-function-models): Chapter 20 — cubic B-splines, hierarchical first-difference smoothing priors, boundary extrapolation, monotone integrated splines, Metropolis sampling around the mode, leave-one-out predictive checks</p></li>
+<li><p><strong>Gaussian Process Models</strong> (gaussian-processes): Chapter 21 — periodic covariance kernels, Cholesky marginal likelihood, additive seasonal and holiday decomposition of U.S. birthdates; Newton-Raphson and Laplace approximation for latent Gaussian process binomial regression on golf putting</p></li>
+<li><p><strong>Finite Mixture Models</strong> (finite-mixture-models): Chapter 22 — latent-indicator Gibbs sampling, label switching and positivity constraints, posterior predictive checks on schizophrenic reaction times, over-fitted Gaussian mixtures and sparse Dirichlet priors on galaxy velocities</p></li>
+<li><p><strong>Dirichlet Process Models</strong> (dirichlet-process-models): Chapter 23 — Bayesian histograms, Dirichlet process posteriors, stick-breaking priors, Polya urns, blocked Gibbs sampling for truncated Dirichlet process Gaussian mixtures</p></li>
 </ul></div>
     <div class="section level2">
     <h2 id="running-tutorials">Running Tutorials<a class="anchor" aria-label="anchor" href="#running-tutorials"></a></h2>
@@ -72,7 +91,8 @@ AI, and submit evidence of each step.</p>
     <div class="section level2">
     <h2 id="author">Author<a class="anchor" aria-label="anchor" href="#author"></a></h2>
     <p><strong>Maintainer</strong>: David Kane <a href="mailto:dave.kane@gmail.com">dave.kane@gmail.com</a> (<a href="https://orcid.org/0000-0002-6660-3934" class="external-link">ORCID</a>) [copyright holder]</p>
-    </div>
+<p>Authors:</p><ul><li><p>David Kane <a href="mailto:dave.kane@gmail.com">dave.kane@gmail.com</a> (<a href="https://orcid.org/0000-0002-6660-3934" class="external-link">ORCID</a>) [copyright holder]</p></li>
+</ul></div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
     </nav></aside></div>

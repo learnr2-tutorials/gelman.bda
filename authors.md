@@ -11,13 +11,13 @@ Source:
 [`DESCRIPTION`](https://github.com/learnr2-tutorials/gelman.bda/blob/main/DESCRIPTION)
 
 Kane D (2026). *gelman.bda: Tutorials for Bayesian Data Analysis*. R
-package version 0.0.0.9000,
+package version 0.1.0,
 <https://learnr2-tutorials.github.io/gelman.bda/>.
 
     @Manual{,
       title = {gelman.bda: Tutorials for Bayesian Data Analysis},
       author = {David Kane},
       year = {2026},
-      note = {R package version 0.0.0.9000},
+      note = {R package version 0.1.0},
       url = {https://learnr2-tutorials.github.io/gelman.bda/},
     }
