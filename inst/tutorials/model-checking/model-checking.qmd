@@ -1,0 +1,1156 @@
+---
+title: "Model Checking"
+subtitle: "Posterior predictive checks for Newcomb's speed of light and the eight-schools hierarchical model."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 6
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+dir.create("data", showWarnings = FALSE)
+file.copy(system.file("tutorials", "multiparameter-models", "data",
+                      "light.csv", package = "gelman.bda"), "data")
+file.copy(system.file("tutorials", "hierarchical-models", "data",
+                      "schools.csv", package = "gelman.bda"), "data")
+library(tidyverse)
+light <- read_csv("data/light.csv", show_col_types = FALSE)
+schools <- read_csv("data/schools.csv", show_col_types = FALSE)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 6: Model Checking from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how to check a fitted Bayesian model by simulating replicated datasets from its posterior predictive distribution, how to choose test quantities that expose flaws that sufficient statistics miss, and how to judge whether an extreme observation in a hierarchical model contradicts the model or reflects ordinary sampling noise.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `model-checking`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Model Checking"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named model-checking. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Model Checking\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Every probability model leaves out parts of reality, so asking whether a model is literally true has an uninteresting answer. Model checking asks instead where the fitted model fails to match the data and whether those gaps change the conclusions you care about.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+```
+
+###
+
+Every check in this tutorial simulates fake datasets with base R's random number generators, summarizes them with **[dplyr](https://dplyr.tidyverse.org/)** and **[tidyr](https://tidyr.tidyverse.org/)**, and plots them with **[ggplot2](https://ggplot2.tidyverse.org/)**. In the Stan ecosystem, **[bayesplot](https://mc-stan.org/bayesplot/)** wraps these same graphical checks for models fitted by Markov chain simulation.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `model-checking` repo. Download `light.csv` into it from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/multiparameter-models/data/light.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the model-checking repo. Download light.csv into it from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/multiparameter-models/data/light.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+light.csv
+```
+
+###
+
+`light.csv` contains Simon Newcomb's 66 travel-time measurements from 1882, shared from the `multiparameter-models` tutorial. Checking a model against future data is ideal, as in the 1992 presidential forecast map at the start of the chapter, where state polls already showed Bill Clinton weaker in Texas and Florida than the model predicted, so posterior predictive checks approximate that test using the data already in hand.
+
+## Posterior predictive checks for speed of light
+
+If a model fits, fake datasets simulated from its posterior predictive distribution should look like the data you actually observed. We denote a replicated dataset of the same size and design as $y$ by $y^{\text{rep}}$, with distribution $p(y^{\text{rep}} \mid y) = \int p(y^{\text{rep}} \mid \theta)\,p(\theta \mid y)\,d\theta$.
+
+### Exercise 1
+
+Start a new chunk that reads `data/light.csv` into a tibble named `light`, keeping the message about column types out of the rendered page. Summarize `deviation` with six numbers: `n`, `mean`, `sd`, `min`, `q10` (the 6th smallest value, `sort(deviation)[6]`), and `q90` (the 61st smallest value, `sort(deviation)[61]`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/light.csv into a tibble named light, keeping the message about column types out of the rendered page. Summarize deviation with six numbers: n, mean, sd, min, q10 (the 6th smallest value, sort(deviation)[6]), and q90 (the 61st smallest value, sort(deviation)[61]). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-1-answer
+#| echo: true
+light <- read_csv("data/light.csv", show_col_types = FALSE)
+
+light |>
+  summarize(n = n(),
+            mean = mean(deviation),
+            sd = sd(deviation),
+            min = min(deviation),
+            q10 = sort(deviation)[6],
+            q90 = sort(deviation)[61])
+```
+
+###
+
+The 6th and 61st order statistics, $y_{(6)} = 20$ and $y_{(61)} = 36$, mark roughly the 10th and 90th percentiles of the 66 measurements, spanning just 16 nanoseconds. Meanwhile the minimum, $-44$, sits 64 nanoseconds below $y_{(6)}$ and pulls the sample standard deviation up to 10.7.
+
+### Exercise 2
+
+Under the normal model $y_i \sim \text{N}(\mu, \sigma^2)$ with prior $p(\mu, \sigma^2) \propto (\sigma^2)^{-1}$, the marginal posterior of $\sigma^2$ is $(n - 1)s^2 / \chi^2_{n - 1}$ and the conditional posterior of $\mu$ given $\sigma^2$ is $\text{N}(\bar{y}, \sigma^2 / n)$.
+
+Delete the summary lines, so that the chunk only reads `light`. Start a new chunk. Set the seed to 1. Summarize `light` into `n`, `y_bar`, and `s2`, draw 2,000 parameter pairs `(sigma2, mu)` numbered by `draw = 1:2000`, pair each draw with `obs = 1:66`, and add `y_rep`, one normal draw per row with mean `mu` and standard deviation `sqrt(sigma2)`. Save the result as `light_reps` and print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-2
+#| echo: false
+learnr2::question(
+  "Under the normal model y_i ~ N(mu, sigma^2) with prior p(mu, sigma^2) proportional to (sigma^2)^(-1), the marginal posterior of sigma^2 is (n - 1) s^2 / chi^2_(n - 1) and the conditional posterior of mu given sigma^2 is N(y_bar, sigma^2 / n). Delete the summary lines, so that the chunk only reads light. Start a new chunk. Set the seed to 1. Summarize light into n, y_bar, and s2, draw 2,000 parameter pairs (sigma2, mu) numbered by draw = 1:2000, pair each draw with obs = 1:66, and add y_rep, one normal draw per row with mean mu and standard deviation sqrt(sigma2). Save the result as light_reps and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-2-answer
+#| echo: true
+set.seed(1)
+light_reps <- light |>
+  summarize(n = n(), y_bar = mean(deviation), s2 = var(deviation)) |>
+  reframe(draw = 1:2000,
+          sigma2 = (n - 1) * s2 / rchisq(2000, df = n - 1),
+          mu = rnorm(2000, mean = y_bar, sd = sqrt(sigma2 / n))) |>
+  cross_join(tibble(obs = 1:66)) |>
+  mutate(y_rep = rnorm(n(), mean = mu, sd = sqrt(sigma2)))
+
+light_reps
+```
+
+###
+
+The book distinguishes $\tilde{y}$, any future observable outcome, from $y^{\text{rep}}$, a full repetition of the original study with the same sample size $n = 66$ and covariates. Each `draw` in `light_reps` holds 66 simulated measurements generated from one posterior draw $(\mu, \sigma^2)$, giving 132,000 rows across all 2,000 replications.
+
+### Exercise 3
+
+Delete the line that prints `light_reps`, so that the chunk only creates it. Start a new chunk that stacks the observed data (`source = "Observed"`, `value = deviation`) with the first eight replications in `light_reps` (`draw <= 8`, `source = paste("Rep", draw)`, `value = y_rep`), and plots faceted histograms of `value` with bins 4 nanoseconds wide. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-3
+#| echo: false
+learnr2::question(
+  "Delete the line that prints light_reps, so that the chunk only creates it. Start a new chunk that stacks the observed data (source = \"Observed\", value = deviation) with the first eight replications in light_reps (draw <= 8, source = paste(\"Rep\", draw), value = y_rep), and plots faceted histograms of value with bins 4 nanoseconds wide. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-3-answer
+#| echo: true
+#| fig-alt: "Faceted histograms of measurement values from about -45 to 60 across nine panels: Observed and Rep 1 through Rep 8. The Observed panel has a tall, narrow peak near 28 and an isolated bar near -44, whereas all eight replicated panels show wider bell-shaped mounds between about 0 and 50 with no values below -10."
+bind_rows(
+  light |> transmute(source = "Observed", value = deviation),
+  light_reps |>
+    filter(draw <= 8) |>
+    transmute(source = paste("Rep", draw), value = y_rep)
+) |>
+  ggplot(aes(x = value)) +
+  geom_histogram(binwidth = 4) +
+  facet_wrap(~ source)
+```
+
+###
+
+Direct display of the observed data beside simulated replications is the simplest graphical check in Section 6.4. Every simulated panel spreads smoothly from roughly 0 to 50, while the observed panel stands out at a glance with its tight peak near 28 and lone outlier at $-44$.
+
+### Exercise 4
+
+A *test quantity* $T(y, \theta)$ summarizes one feature of the data and parameters, and its *posterior predictive $p$-value* is $p_B = \Pr(T(y^{\text{rep}}, \theta) \ge T(y, \theta) \mid y)$.
+
+Replace the plot in that chunk with a check of the smallest observation, $T(y) = \min_i y_i$. Compute `min_rep = min(y_rep)` for each `draw`, and then summarize across the 2,000 draws: `obs` (`min(light$deviation)`), `rep_median` (`median(min_rep)`), `rep_min` (`min(min_rep)`), `p_ge` (`mean(min_rep >= obs)`), and `p_le` (`mean(min_rep <= obs)`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-4
+#| echo: false
+learnr2::question(
+  "A test quantity T(y, theta) summarizes one feature of the data and parameters, and its posterior predictive p-value is p_B = Pr(T(y^rep, theta) >= T(y, theta) | y). Replace the plot in that chunk with a check of the smallest observation, T(y) = min(y). Compute min_rep = min(y_rep) for each draw, and then summarize across the 2,000 draws: obs (min(light$deviation)), rep_median (median(min_rep)), rep_min (min(min_rep)), p_ge (mean(min_rep >= obs)), and p_le (mean(min_rep <= obs)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-4-answer
+#| echo: true
+light_reps |>
+  summarize(min_rep = min(y_rep), .by = draw) |>
+  summarize(obs = min(light$deviation),
+            rep_median = median(min_rep),
+            rep_min = min(min_rep),
+            p_ge = mean(min_rep >= obs),
+            p_le = mean(min_rep <= obs))
+```
+
+###
+
+The median replicated minimum is 1.34 nanoseconds and the most extreme minimum across all 2,000 replications is $-22.3$, still more than 20 nanoseconds above Newcomb's $-44$. Thus $p_B = 1$ (`p_ge`) and the lower-tail probability `p_le` is 0, since a tail probability near either 0 or 1 means the fitted model almost never produces data like $y$.
+
+### Exercise 5
+
+What happens when you choose a test statistic that is a sufficient statistic of the model? Replace the code in that chunk so that it computes `mean_rep = mean(y_rep)` and `var_rep = var(y_rep)` for each `draw`, and then summarizes `mean_obs` (`mean(light$deviation)`), `p_mean` (`mean(mean_rep >= mean_obs)`), `var_obs` (`var(light$deviation)`), and `p_var` (`mean(var_rep >= var_obs)`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-5
+#| echo: false
+learnr2::question(
+  "What happens when you choose a test statistic that is a sufficient statistic of the model? Replace the code in that chunk so that it computes mean_rep = mean(y_rep) and var_rep = var(y_rep) for each draw, and then summarizes mean_obs (mean(light$deviation)), p_mean (mean(mean_rep >= mean_obs)), var_obs (var(light$deviation)), and p_var (mean(var_rep >= var_obs)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-5-answer
+#| echo: true
+light_reps |>
+  summarize(mean_rep = mean(y_rep),
+            var_rep = var(y_rep),
+            .by = draw) |>
+  summarize(mean_obs = mean(light$deviation),
+            p_mean = mean(mean_rep >= mean_obs),
+            var_obs = var(light$deviation),
+            p_var = mean(var_rep >= var_obs))
+```
+
+###
+
+Both $p$-values sit right at one half, with `p_mean` equal to 0.506 around $\bar{y} = 26.2$ and `p_var` equal to 0.492 around $s^2 = 115$. Because $\bar{y}$ and $s^2$ are sufficient statistics for $(\mu, \sigma^2)$ under a noninformative prior, the posterior automatically centers replicated means and variances on the observed ones, making both statistics blind to the outliers.
+
+### Exercise 6
+
+In Bayesian checking, a test quantity can depend on an unknown parameter as well as on the data. To test whether the middle of Newcomb's data is symmetric apart from the tails, Section 6.3 defines
+
+$$
+T(y, \mu) = |y_{(61)} - \mu| - |\mu - y_{(6)}|
+$$
+
+Replace the code in that chunk so that, for each `draw`, it computes `mu = first(mu)`, `obs_asym` on `light$deviation`, and `rep_asym` on `y_rep`, and then summarizes `obs_mean` (`mean(obs_asym)`), `rep_median` (`median(rep_asym)`), and `p_value` (`mean(rep_asym >= obs_asym)`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-6
+#| echo: false
+learnr2::question(
+  "In Bayesian checking, a test quantity can depend on an unknown parameter as well as on the data. To test whether the middle of Newcomb's data is symmetric apart from the tails, Section 6.3 defines T(y, mu) = |y_(61) - mu| - |mu - y_(6)|. Replace the code in that chunk so that, for each draw, it computes mu = first(mu), obs_asym on light$deviation, and rep_asym on y_rep, and then summarizes obs_mean (mean(obs_asym)), rep_median (median(rep_asym)), and p_value (mean(rep_asym >= obs_asym)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-6-answer
+#| echo: true
+light_reps |>
+  summarize(mu = first(mu),
+            obs_asym = abs(sort(light$deviation)[61] - mu) -
+              abs(mu - sort(light$deviation)[6]),
+            rep_asym = abs(sort(y_rep)[61] - mu) -
+              abs(mu - sort(y_rep)[6]),
+            .by = draw) |>
+  summarize(obs_mean = mean(obs_asym),
+            rep_median = median(rep_asym),
+            p_value = mean(rep_asym >= obs_asym))
+```
+
+###
+
+A classical test would have to plug in a single estimate of $\mu$, whereas here each posterior draw of $\mu$ pairs its realized discrepancy `obs_asym` (mean 3.52 nanoseconds) with `rep_asym` (median $-0.128$). The resulting $p$-value of 0.206 shows that sampling variation easily accounts for any asymmetry in the middle 80% of Newcomb's measurements.
+
+### Exercise 7
+
+When $T(y, \theta)$ depends on $\theta$, both the realized and replicated discrepancies vary across posterior draws. Replace the final `summarize()` in that chunk with a scatterplot of `rep_asym` on the y-axis against `obs_asym` on the x-axis, with `alpha = 0.2` and a dashed 45-degree reference line (`geom_abline(linetype = "dashed")`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-7
+#| echo: false
+learnr2::question(
+  "When T(y, theta) depends on theta, both the realized and replicated discrepancies vary across posterior draws. Replace the final summarize() in that chunk with a scatterplot of rep_asym on the y-axis against obs_asym on the x-axis, with alpha = 0.2 and a dashed 45-degree reference line (geom_abline(linetype = \"dashed\")). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-7-answer
+#| echo: true
+#| fig-alt: "Scatterplot of 2,000 posterior draws with realized asymmetry obs_asym from about -5 to 13 on the x-axis and replicated asymmetry rep_asym from about -13 to 13 on the y-axis, crossed by a dashed 45-degree line. The cloud centers near x of 3.5 and y of 0, and roughly a fifth of the points lie above the dashed line."
+light_reps |>
+  summarize(mu = first(mu),
+            obs_asym = abs(sort(light$deviation)[61] - mu) -
+              abs(mu - sort(light$deviation)[6]),
+            rep_asym = abs(sort(y_rep)[61] - mu) -
+              abs(mu - sort(y_rep)[6]),
+            .by = draw) |>
+  ggplot(aes(x = obs_asym, y = rep_asym)) +
+  geom_point(alpha = 0.2) +
+  geom_abline(linetype = "dashed")
+```
+
+###
+
+The posterior predictive $p$-value of 0.206 is the fraction of the 2,000 points lying above the dashed line $y = x$, where `rep_asym` exceeds `obs_asym`. Because the line slices well inside the cloud rather than missing it, the central bulk of Newcomb's data does not contradict symmetry.
+
+### Exercise 8
+
+Test quantities also detect dependence in discrete sequences whose likelihood ignores order. Section 6.3 examines 20 binary outcomes consisting of two ones, five zeros, five ones, and eight zeros, `c(rep(1, 2), rep(0, 5), rep(1, 5), rep(0, 8))`, modeled as independent Bernoulli($\theta$) trials with a uniform $\text{Beta}(1, 1)$ prior, which yields a $\text{Beta}(8, 14)$ posterior from the 7 ones and 13 zeros.
+
+Replace the code in that chunk. Store that vector in `y_bin`, set the seed to 1, draw 10,000 values of `theta` from `rbeta(10000, 8, 14)`, pair each draw with `trial = 1:20`, and simulate `y_rep = rbinom(n(), size = 1, prob = theta)`. Count `switches = sum(diff(y_rep) != 0)` per `draw`, and summarize `obs` (`sum(diff(y_bin) != 0)`), `rep_mean` (`mean(switches)`), `p_ge` (`mean(switches >= obs)`), and `p_le` (`mean(switches <= obs)`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-8
+#| echo: false
+learnr2::question(
+  "Test quantities also detect dependence in discrete sequences whose likelihood ignores order. Section 6.3 examines 20 binary outcomes consisting of two ones, five zeros, five ones, and eight zeros, c(rep(1, 2), rep(0, 5), rep(1, 5), rep(0, 8)), modeled as independent Bernoulli(theta) trials with a uniform Beta(1, 1) prior, which yields a Beta(8, 14) posterior from the 7 ones and 13 zeros. Replace the code in that chunk. Store that vector in y_bin, set the seed to 1, draw 10,000 values of theta from rbeta(10000, 8, 14), pair each draw with trial = 1:20, and simulate y_rep = rbinom(n(), size = 1, prob = theta). Count switches = sum(diff(y_rep) != 0) per draw, and summarize obs (sum(diff(y_bin) != 0)), rep_mean (mean(switches)), p_ge (mean(switches >= obs)), and p_le (mean(switches <= obs)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-8-answer
+#| echo: true
+y_bin <- c(rep(1, 2), rep(0, 5), rep(1, 5), rep(0, 8))
+
+set.seed(1)
+tibble(draw = 1:10000,
+       theta = rbeta(10000, 8, 14)) |>
+  cross_join(tibble(trial = 1:20)) |>
+  mutate(y_rep = rbinom(n(), size = 1, prob = theta)) |>
+  summarize(switches = sum(diff(y_rep) != 0), .by = draw) |>
+  summarize(obs = sum(diff(y_bin) != 0),
+            rep_mean = mean(switches),
+            p_ge = mean(switches >= obs),
+            p_le = mean(switches <= obs))
+```
+
+###
+
+Independent trials average 8.47 switches against only 3 in `y_bin`, giving `p_ge` = 0.985 and a lower-tail probability `p_le` = 0.0271, clear evidence of positive autocorrelation that the sufficient statistic $\sum y_i = 7$ cannot see. Notice that `p_ge` and `p_le` sum to 1.012 rather than 1 because `switches` is discrete and both tails include exact ties at 3.
+
+### Exercise 9
+
+Return to `light_reps` to compare the three speed-of-light test quantities side by side. Replace the code in that chunk so that, for each `draw`, it computes `mu = first(mu)` along with the `_obs` and `_rep` pairs for `Smallest value`, `Sample mean`, and `Central asymmetry`, reshapes them with `pivot_longer(-c(draw, mu), names_to = c("quantity", ".value"), names_sep = "_")`, and summarizes `obs_mean` (`mean(obs)`), `rep_low` (`quantile(rep, 0.025)`), `rep_high` (`quantile(rep, 0.975)`), and `p_value` (`mean(rep >= obs)`) by `quantity`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-9
+#| echo: false
+learnr2::question(
+  "Return to light_reps to compare the three speed-of-light test quantities side by side. Replace the code in that chunk so that, for each draw, it computes mu = first(mu) along with the _obs and _rep pairs for Smallest value, Sample mean, and Central asymmetry, reshapes them with pivot_longer(-c(draw, mu), names_to = c(\"quantity\", \".value\"), names_sep = \"_\"), and summarizes obs_mean (mean(obs)), rep_low (quantile(rep, 0.025)), rep_high (quantile(rep, 0.975)), and p_value (mean(rep >= obs)) by quantity. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-9-answer
+#| echo: true
+light_reps |>
+  summarize(mu = first(mu),
+            `Smallest value_obs` = min(light$deviation),
+            `Smallest value_rep` = min(y_rep),
+            `Sample mean_obs` = mean(light$deviation),
+            `Sample mean_rep` = mean(y_rep),
+            `Central asymmetry_obs` = abs(sort(light$deviation)[61] - mu) -
+              abs(mu - sort(light$deviation)[6]),
+            `Central asymmetry_rep` = abs(sort(y_rep)[61] - mu) -
+              abs(mu - sort(y_rep)[6]),
+            .by = draw) |>
+  pivot_longer(-c(draw, mu),
+               names_to = c("quantity", ".value"),
+               names_sep = "_") |>
+  summarize(obs_mean = mean(obs),
+            rep_low = quantile(rep, 0.025),
+            rep_high = quantile(rep, 0.975),
+            p_value = mean(rep >= obs),
+            .by = quantity)
+```
+
+###
+
+One model gets three very different grades depending on the question: `Smallest value` fails outright ($p_B = 1$, 95% predictive interval $[-11.6, 9.92]$ against $-44$), `Sample mean` is guaranteed to pass ($p_B = 0.506$), and `Central asymmetry` passes honestly ($p_B = 0.206$, interval $[-7.00, 6.96]$ around 3.52). Checking several test quantities without a multiple-testing penalty is standard in Section 6.3 because the goal is to map which features of the data the model misses, not to guard a Type I error rate.
+
+### Exercise 10
+
+Replace the final `summarize()` in that chunk with a faceted histogram of `rep` (`bins = 30`, `facet_wrap(~ quantity, scales = "free")`), adding a dashed vertical line in each panel at `mean(obs)` for that `quantity` (exact for `Smallest value` and `Sample mean`, and the posterior mean of $T(y, \mu)$ for `Central asymmetry`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-10
+#| echo: false
+learnr2::question(
+  "Replace the final summarize() in that chunk with a faceted histogram of rep (bins = 30, facet_wrap(~ quantity, scales = \"free\")), adding a dashed vertical line in each panel at mean(obs) for that quantity (exact for Smallest value and Sample mean, and the posterior mean of T(y, mu) for Central asymmetry). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-10-answer
+#| echo: true
+#| fig-alt: "Faceted histograms of 2,000 posterior predictive values across three panels: Central asymmetry, Sample mean, and Smallest value, each with a dashed vertical line at the observed benchmark. The dashed line sits inside the right half of Central asymmetry near 3.5 and at the exact center of Sample mean near 26.2, while in Smallest value it sits far to the left at -44, well separated from the entire histogram between -22 and 15."
+light_reps |>
+  summarize(mu = first(mu),
+            `Smallest value_obs` = min(light$deviation),
+            `Smallest value_rep` = min(y_rep),
+            `Sample mean_obs` = mean(light$deviation),
+            `Sample mean_rep` = mean(y_rep),
+            `Central asymmetry_obs` = abs(sort(light$deviation)[61] - mu) -
+              abs(mu - sort(light$deviation)[6]),
+            `Central asymmetry_rep` = abs(sort(y_rep)[61] - mu) -
+              abs(mu - sort(y_rep)[6]),
+            .by = draw) |>
+  pivot_longer(-c(draw, mu),
+               names_to = c("quantity", ".value"),
+               names_sep = "_") |>
+  ggplot(aes(x = rep)) +
+  geom_histogram(bins = 30) +
+  geom_vline(data = \(d) summarize(d, obs = mean(obs), .by = quantity),
+             aes(xintercept = obs), linetype = "dashed") +
+  facet_wrap(~ quantity, scales = "free")
+```
+
+###
+
+Plotting the predictive distribution next to the observed benchmark shows the practical size of a misfit as well as its $p$-value. Newcomb's $-44$ is separated from all 2,000 normal replications by a gap of more than 20 nanoseconds, pointing directly toward heavy-tailed or contaminated-normal models in Chapter 17.
+
+### Exercise 11
+
+Improve the plot. Append each test quantity's rounded $p$-value (`round(mean(rep >= obs), 3)`) to its facet label and keep the panels in the order `Smallest value`, `Sample mean`, `Central asymmetry` with `fct_inorder()`. Add a title, axis labels with units, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Append each test quantity's rounded p-value (round(mean(rep >= obs), 3)) to its facet label and keep the panels in the order Smallest value, Sample mean, Central asymmetry with fct_inorder(). Add a title, axis labels with units, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-11-answer
+#| echo: true
+#| fig-alt: "Faceted histograms of 2,000 posterior predictive replications in nanoseconds across three panels: Smallest value (p = 1), Sample mean (p = 0.506), and Central asymmetry (p = 0.206), with dashed vertical lines at -44, 26.2, and 3.52. Every replicated minimum lies above -22.3 while Newcomb's minimum is -44, whereas the observed mean and central asymmetry sit comfortably inside their predictive distributions."
+light_reps |>
+  summarize(mu = first(mu),
+            `Smallest value_obs` = min(light$deviation),
+            `Smallest value_rep` = min(y_rep),
+            `Sample mean_obs` = mean(light$deviation),
+            `Sample mean_rep` = mean(y_rep),
+            `Central asymmetry_obs` = abs(sort(light$deviation)[61] - mu) -
+              abs(mu - sort(light$deviation)[6]),
+            `Central asymmetry_rep` = abs(sort(y_rep)[61] - mu) -
+              abs(mu - sort(y_rep)[6]),
+            .by = draw) |>
+  pivot_longer(-c(draw, mu),
+               names_to = c("quantity", ".value"),
+               names_sep = "_") |>
+  mutate(panel = paste0(quantity, " (p = ", round(mean(rep >= obs), 3), ")"),
+         .by = quantity) |>
+  mutate(panel = fct_inorder(panel)) |>
+  ggplot(aes(x = rep)) +
+  geom_histogram(bins = 30) +
+  geom_vline(data = \(d) summarize(d, obs = mean(obs), .by = panel),
+             aes(xintercept = obs), linetype = "dashed") +
+  facet_wrap(~ panel, scales = "free") +
+  theme_minimal() +
+  labs(title = "Posterior Predictive Checks of the Normal Model for Speed of Light",
+       subtitle = "All 2,000 replicated minimums exceed Newcomb's -44, while the mean is blind\nto outliers (p = 0.506) and the middle 80% shows little asymmetry (p = 0.206)",
+       x = "Test quantity (nanoseconds relative to 24,800)",
+       y = "Simulated replications",
+       caption = "2,000 posterior predictive replications of n = 66 measurements. Dashed lines mark observed benchmarks.\nSource: Simon Newcomb, 1882, via Bayesian Data Analysis, 3rd edition, Section 6.3")
+```
+
+###
+
+Unlike classical uniform $u$-values, posterior predictive $p$-values tend to concentrate toward 0.5 when parameter uncertainty enters $T(y, \theta)$, yet they remain calibrated posterior probabilities of what a future replication would produce under the model. Even with that conservatism, `Smallest value` misses every one of the 2,000 replications, isolating the failure of the normal model to its extreme lower tail.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Check normal model for speed of light
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: posterior-predictive-checks-for-speed-of-light-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Check normal model for speed of light In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+6b1d4e8 (HEAD -> main, origin/main) Check normal model for speed of light
+9a2f0c3 Create analysis.qmd
+1e7c5b2 Initial commit
+```
+
+###
+
+Section 6.4 adds two further graphical checks for models with discrete outcomes or batches of parameters: binned residual plots, which average discrete residuals inside prediction bins so striped patterns become smooth bands around zero, and histograms of posterior parameter draws compared against an assumed population prior.
+
+## Checking the eight-schools hierarchical model
+
+In Section 6.5, the book checks the hierarchical normal model for the eight SAT coaching experiments: $y_j \mid \theta_j \sim \text{N}(\theta_j, \sigma_j^2)$ with known $\sigma_j$, exchangeable school effects $\theta_j \mid \mu, \tau \sim \text{N}(\mu, \tau^2)$, and a uniform hyperprior $p(\mu, \tau) \propto 1$ for $\tau > 0$. Could partial pooling shrink School A's $+28$-point estimate too far to reproduce an outcome that large?
+
+### Exercise 1
+
+Download `schools.csv` into your `data` directory from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/hierarchical-models/data/schools.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-1
+#| echo: false
+learnr2::question(
+  "Download schools.csv into your data directory from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/hierarchical-models/data/schools.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+light.csv  schools.csv
+```
+
+###
+
+`schools.csv` holds the eight SAT-V coaching estimates and standard errors from Table 5.2, shared from the `hierarchical-models` tutorial. Because each school ran a randomized study adjusted for prior test scores on dozens of students, the normal sampling model $y_j \mid \theta_j \sim \text{N}(\theta_j, \sigma_j^2)$ is well grounded, leaving the normal population distribution of $\theta_j$ and uniform prior on $\tau$ as the main assumptions to check.
+
+### Exercise 2
+
+Start a new chunk that reads `data/schools.csv` into a tibble named `schools`, keeping the message about column types out of the rendered page, and summarizes `y` with the four test statistics of Section 6.5: `max`, `min`, `mean`, and `sd`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/schools.csv into a tibble named schools, keeping the message about column types out of the rendered page, and summarizes y with the four test statistics of Section 6.5: max, min, mean, and sd. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-2-answer
+#| echo: true
+schools <- read_csv("data/schools.csv", show_col_types = FALSE)
+
+schools |>
+  summarize(max = max(y),
+            min = min(y),
+            mean = mean(y),
+            sd = sd(y))
+```
+
+###
+
+Across the eight schools, the observed coaching estimates run from $-3$ points at School C to 28 points at School A, with a mean of 8.75 and a standard deviation of 10.4. If simulated replications under the hierarchical model routinely fall short of 28, that would warn that the normal population prior shrinks extreme schools too aggressively.
+
+### Exercise 3
+
+Under $p(\mu, \tau) \propto 1$, the conditional posterior of $\mu$ given $\tau$ is $\text{N}(\hat{\mu}, V_\mu)$ and the marginal log posterior of $\tau$ is $\frac{1}{2}\log V_\mu + \sum_{j=1}^8 \log \text{N}(y_j \mid \hat{\mu}, \sigma_j^2 + \tau^2)$, up to an additive constant, where
+
+$$
+\hat{\mu} = \frac{\sum_j y_j / (\sigma_j^2 + \tau^2)}{\sum_j 1 / (\sigma_j^2 + \tau^2)}, \qquad V_\mu = \frac{1}{\sum_j 1 / (\sigma_j^2 + \tau^2)}
+$$
+
+Delete the summary lines, so that the chunk only reads `schools`. Start a new chunk that builds `tau_grid` for `tau` from 0.05 to 40 in steps of 0.05, computing `mu_hat`, `V_mu`, `log_post`, `density` (`exp(log_post - max(log_post))`), and `posterior` (`density / sum(density)`), and prints the row with the largest `posterior`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-3
+#| echo: false
+learnr2::question(
+  "Under p(mu, tau) proportional to 1, the conditional posterior of mu given tau is N(mu_hat, V_mu) and the marginal log posterior of tau is 0.5 * log(V_mu) + sum of log N(y_j | mu_hat, sigma_j^2 + tau^2). Delete the summary lines, so that the chunk only reads schools. Start a new chunk that builds tau_grid for tau from 0.05 to 40 in steps of 0.05, computing mu_hat, V_mu, log_post, density (exp(log_post - max(log_post))), and posterior (density / sum(density)), and prints the row with the largest posterior. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-3-answer
+#| echo: true
+tau_grid <- tibble(tau = seq(0.05, 40, by = 0.05)) |>
+  cross_join(schools) |>
+  summarize(mu_hat = sum(y / (sigma^2 + tau^2)) / sum(1 / (sigma^2 + tau^2)),
+            V_mu = 1 / sum(1 / (sigma^2 + tau^2)),
+            log_post = 0.5 * log(V_mu) +
+              sum(dnorm(y, mu_hat, sqrt(sigma^2 + tau^2), log = TRUE)),
+            .by = tau) |>
+  mutate(density = exp(log_post - max(log_post)),
+         posterior = density / sum(density))
+
+tau_grid |>
+  slice_max(posterior)
+```
+
+###
+
+The grid's 800 points peak at `tau = 0.05`, where $\hat{\mu} = 7.69$ and $\sqrt{V_\mu} = 4.07$ match complete pooling, while the posterior mean of $\tau$ across the grid is 6.54 points. Keeping the full grid posterior instead of fixing $\tau = 0$ lets the predictive replications reflect uncertainty about how much the eight schools truly differ.
+
+### Exercise 4
+
+Given $(\mu, \tau)$, each school's posterior effect $\theta_j$ is normal with mean $(y_j / \sigma_j^2 + \mu / \tau^2) / (1 / \sigma_j^2 + 1 / \tau^2)$ and variance $1 / (1 / \sigma_j^2 + 1 / \tau^2)$, and a replicated study at these same eight schools draws $y_j^{\text{rep}} \sim \text{N}(\theta_j, \sigma_j^2)$.
+
+Delete the line that prints the peak row, so that the chunk only creates `tau_grid`. Start a new chunk. Set the seed to 1. Sample 2,000 rows of `tau_grid` with replacement weighted by `posterior`, number them with `draw = row_number()`, draw `mu`, cross-join with `schools`, and draw both `theta` and `y_rep`. Save the result as `school_reps` and print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-4
+#| echo: false
+learnr2::question(
+  "Given (mu, tau), each school's posterior effect theta_j is normal with mean (y_j / sigma_j^2 + mu / tau^2) / (1 / sigma_j^2 + 1 / tau^2) and variance 1 / (1 / sigma_j^2 + 1 / tau^2), and a replicated study at these same eight schools draws y_j^rep ~ N(theta_j, sigma_j^2). Delete the line that prints the peak row, so that the chunk only creates tau_grid. Start a new chunk. Set the seed to 1. Sample 2,000 rows of tau_grid with replacement weighted by posterior, number them with draw = row_number(), draw mu, cross-join with schools, and draw both theta and y_rep. Save the result as school_reps and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-4-answer
+#| echo: true
+set.seed(1)
+school_reps <- tau_grid |>
+  slice_sample(n = 2000, weight_by = posterior, replace = TRUE) |>
+  mutate(draw = row_number(),
+         mu = rnorm(n(), mu_hat, sqrt(V_mu))) |>
+  select(draw, tau, mu) |>
+  cross_join(schools) |>
+  mutate(theta = rnorm(n(),
+                       (y / sigma^2 + mu / tau^2) / (1 / sigma^2 + 1 / tau^2),
+                       sqrt(1 / (1 / sigma^2 + 1 / tau^2))),
+         y_rep = rnorm(n(), theta, sigma))
+
+school_reps
+```
+
+###
+
+Conditioning each $y_j^{\text{rep}}$ on that draw's $\theta_j$ replicates the eight experiments in the study, whereas drawing fresh $\tilde{\theta}_j \sim \text{N}(\mu, \tau^2)$ would predict eight new schools. Already in draw 2, School A's $\theta_1 = 21.0$ and $\sigma_1 = 15$ produce a replicated estimate `y_rep` of 41.1 points.
+
+### Exercise 5
+
+Before computing $p$-values, Section 6.5 asks whether the posterior parameters and simulated replications make sense on the 200-to-800 scale of the SAT. Delete the line that prints `school_reps`, so that the chunk only creates it. Start a new chunk that summarizes `school_reps` with School A's 2.5% and 97.5% quantiles of `theta` (`a_low` and `a_high`) and the overall `min(y_rep)` and `max(y_rep)` across all 16,000 simulated school estimates. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-5
+#| echo: false
+learnr2::question(
+  "Before computing p-values, Section 6.5 asks whether the posterior parameters and simulated replications make sense on the 200-to-800 scale of the SAT. Delete the line that prints school_reps, so that the chunk only creates it. Start a new chunk that summarizes school_reps with School A's 2.5% and 97.5% quantiles of theta (a_low and a_high) and the overall min(y_rep) and max(y_rep) across all 16,000 simulated school estimates. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-5-answer
+#| echo: true
+school_reps |>
+  summarize(a_low = quantile(theta[school == "A"], 0.025),
+            a_high = quantile(theta[school == "A"], 0.975),
+            rep_min = min(y_rep),
+            rep_max = max(y_rep))
+```
+
+###
+
+School A's 95% posterior interval for its true coaching effect runs from $-2.77$ to 31.3 points, roughly zero to four extra SAT questions right, and even the most extreme noisy estimates across 16,000 simulated school studies, $-62.0$ and 79.8, stay well inside plausible bounds on a 600-point test range. Neither the latent effects nor the predictive outcomes violate substantive knowledge about short test-preparation courses.
+
+### Exercise 6
+
+Now evaluate the four posterior predictive checks of Section 6.5. Replace the code in that chunk so that, for each `draw`, it computes the `_obs` and `_rep` pairs for `Maximum`, `Minimum`, `Mean`, and `SD` on `schools$y` and `y_rep`, reshapes them with `pivot_longer(-draw, names_to = c("statistic", ".value"), names_sep = "_")`, and summarizes `obs` (`first(obs)`), `rep_median` (`median(rep)`), `rep_low` (`quantile(rep, 0.025)`), `rep_high` (`quantile(rep, 0.975)`), and `p_value` (`mean(rep >= obs)`) by `statistic`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-6
+#| echo: false
+learnr2::question(
+  "Now evaluate the four posterior predictive checks of Section 6.5. Replace the code in that chunk so that, for each draw, it computes the _obs and _rep pairs for Maximum, Minimum, Mean, and SD on schools$y and y_rep, reshapes them with pivot_longer(-draw, names_to = c(\"statistic\", \".value\"), names_sep = \"_\"), and summarizes obs (first(obs)), rep_median (median(rep)), rep_low (quantile(rep, 0.025)), rep_high (quantile(rep, 0.975)), and p_value (mean(rep >= obs)) by statistic. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-6-answer
+#| echo: true
+school_reps |>
+  summarize(Maximum_obs = max(schools$y),
+            Maximum_rep = max(y_rep),
+            Minimum_obs = min(schools$y),
+            Minimum_rep = min(y_rep),
+            Mean_obs = mean(schools$y),
+            Mean_rep = mean(y_rep),
+            SD_obs = sd(schools$y),
+            SD_rep = sd(y_rep),
+            .by = draw) |>
+  pivot_longer(-draw,
+               names_to = c("statistic", ".value"),
+               names_sep = "_") |>
+  summarize(obs = first(obs),
+            rep_median = median(rep),
+            rep_low = quantile(rep, 0.025),
+            rep_high = quantile(rep, 0.975),
+            p_value = mean(rep >= obs),
+            .by = statistic)
+```
+
+###
+
+Every posterior predictive $p$-value sits comfortably away from 0 and 1: 0.485 for `Maximum`, 0.184 for `Minimum`, 0.454 for `Mean`, and 0.787 for `SD`. In fact, the median replicated maximum across the eight schools is 27.6 points, almost identical to School A's observed 28.
+
+### Exercise 7
+
+Why does `max(y_rep)` reach 28 in nearly half the replications when partial pooling pulls every school's $\theta_j$ toward 8? Replace the code in that chunk with a school-by-school summary of `school_reps`: `y` (`first(y)`), `sigma` (`first(sigma)`), `theta_median` (`median(theta)`), `rep_sd` (`sd(y_rep)`), and `exceeds_28` (`mean(y_rep >= 28)`), grouped by `school`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-7
+#| echo: false
+learnr2::question(
+  "Why does max(y_rep) reach 28 in nearly half the replications when partial pooling pulls every school's theta_j toward 8? Replace the code in that chunk with a school-by-school summary of school_reps: y (first(y)), sigma (first(sigma)), theta_median (median(theta)), rep_sd (sd(y_rep)), and exceeds_28 (mean(y_rep >= 28)), grouped by school. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-7-answer
+#| echo: true
+school_reps |>
+  summarize(y = first(y),
+            sigma = first(sigma),
+            theta_median = median(theta),
+            rep_sd = sd(y_rep),
+            exceeds_28 = mean(y_rep >= 28),
+            .by = school)
+```
+
+###
+
+Although School A's median $\theta_j$ is shrunk to 10.5, its large standard error $\sigma_1 = 15$ gives `y_rep` a predictive standard deviation of 17.2, so School A alone clears 28 in 16.4% of replications, and School H ($\sigma_8 = 18$) clears 28 in 16.7%. With eight noisy experiments run at once, getting at least one estimate at or above 28 happens 48.5% of the time without needing a large true effect.
+
+### Exercise 8
+
+Section 6.3 also defines *marginal predictive checks*, $p_j = \Pr(y_j^{\text{rep}} \le y_j \mid y)$, to inspect one observation at a time for outliers or overdispersion. Replace the code in that chunk so that it summarizes `y` (`first(y)`), `sigma` (`first(sigma)`), and `p_marginal` (`mean(y_rep <= y)`) by `school`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-8
+#| echo: false
+learnr2::question(
+  "Section 6.3 also defines marginal predictive checks, p_j = Pr(y_j^rep <= y_j | y), to inspect one observation at a time for outliers or overdispersion. Replace the code in that chunk so that it summarizes y (first(y)), sigma (first(sigma)), and p_marginal (mean(y_rep <= y)) by school. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-8-answer
+#| echo: true
+school_reps |>
+  summarize(y = first(y),
+            sigma = first(sigma),
+            p_marginal = mean(y_rep <= y),
+            .by = school)
+```
+
+###
+
+All eight marginal probabilities lie between 0.288 (School E, $y_5 = -1$) and 0.836 (School A, $y_1 = 28$), clustering gently around 0.5 rather than piling up near 0 and 1. Under no pooling each $p_j$ would equal 0.5 exactly because $y_j$ centers its own prediction, which is why Chapter 7 turns to leave-one-out cross-validation $p(y_j \mid y_{-j})$ for sharper calibration checks.
+
+### Exercise 9
+
+Passing predictive checks does not prove that alternative priors give the same inferences, so Section 6.5 closes with a sensitivity check on the prior for $\tau$. Replace the code in that chunk to stack three versions of `tau_grid` using `bind_rows(.id = "prior_name")`: `"Uniform(0, 40)"` (`prior = 1`), `"Half-Normal(0, 10)"` (`prior = dnorm(tau, 0, 10)`), and `"Half-Cauchy(0, 5)"` (`prior = dcauchy(tau, 0, 5)`). Reweight `post = posterior * prior / sum(posterior * prior)` and compute School A's conditional posterior mean `a_mean = (28 / 15^2 + mu_hat / tau^2) / (1 / 15^2 + 1 / tau^2)` within each `prior_name`, then summarize `tau_mean` (`sum(tau * post)`), `tau_q95` (`tau[which.max(cumsum(post) >= 0.95)]`), and `school_a_mean` (`sum(a_mean * post)`) by `prior_name`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-9
+#| echo: false
+learnr2::question(
+  "Passing predictive checks does not prove that alternative priors give the same inferences, so Section 6.5 closes with a sensitivity check on the prior for tau. Replace the code in that chunk to stack three versions of tau_grid using bind_rows(.id = \"prior_name\"): \"Uniform(0, 40)\" (prior = 1), \"Half-Normal(0, 10)\" (prior = dnorm(tau, 0, 10)), and \"Half-Cauchy(0, 5)\" (prior = dcauchy(tau, 0, 5)). Reweight post = posterior * prior / sum(posterior * prior) and compute School A's conditional posterior mean a_mean = (28 / 15^2 + mu_hat / tau^2) / (1 / 15^2 + 1 / tau^2) within each prior_name, then summarize tau_mean (sum(tau * post)), tau_q95 (tau[which.max(cumsum(post) >= 0.95)]), and school_a_mean (sum(a_mean * post)) by prior_name. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-9-answer
+#| echo: true
+bind_rows(
+  `Uniform(0, 40)` = tau_grid |> mutate(prior = 1),
+  `Half-Normal(0, 10)` = tau_grid |> mutate(prior = dnorm(tau, 0, 10)),
+  `Half-Cauchy(0, 5)` = tau_grid |> mutate(prior = dcauchy(tau, 0, 5)),
+  .id = "prior_name"
+) |>
+  mutate(post = posterior * prior / sum(posterior * prior),
+         a_mean = (28 / 15^2 + mu_hat / tau^2) / (1 / 15^2 + 1 / tau^2),
+         .by = prior_name) |>
+  summarize(tau_mean = sum(tau * post),
+            tau_q95 = tau[which.max(cumsum(post) >= 0.95)],
+            school_a_mean = sum(a_mean * post),
+            .by = prior_name)
+```
+
+###
+
+Multiplying the flat-prior grid density by any new prior density reweights the posterior without refitting the model. Trimming the long right tail of $\tau$ lowers its 95th percentile from 17.1 under `Uniform(0, 40)` to 12.1 under `Half-Normal(0, 10)` and 9.95 under `Half-Cauchy(0, 5)`, while School A's posterior mean shifts gently from 11.4 to 9.34 points.
+
+### Exercise 10
+
+Replace the sensitivity table in that chunk with a faceted histogram of the four replicated test statistics (`Maximum`, `Minimum`, `Mean`, `SD`) from Exercise 6 (`bins = 30`, `facet_wrap(~ statistic, scales = "free")`), with a dashed vertical line at `first(obs)` in each panel. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-10
+#| echo: false
+learnr2::question(
+  "Replace the sensitivity table in that chunk with a faceted histogram of the four replicated test statistics (Maximum, Minimum, Mean, SD) from Exercise 6 (bins = 30, facet_wrap(~ statistic, scales = \"free\")), with a dashed vertical line at first(obs) in each panel. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-10-answer
+#| echo: true
+#| fig-alt: "Faceted histograms of 2,000 posterior predictive replications across four panels: Maximum, Mean, Minimum, and SD, each with a dashed vertical line at the observed value. In every panel the dashed line sits well inside the main body of the histogram: near 28 in Maximum, near 8.8 in Mean, near -3 in Minimum, and near 10.4 in SD."
+school_reps |>
+  summarize(Maximum_obs = max(schools$y),
+            Maximum_rep = max(y_rep),
+            Minimum_obs = min(schools$y),
+            Minimum_rep = min(y_rep),
+            Mean_obs = mean(schools$y),
+            Mean_rep = mean(y_rep),
+            SD_obs = sd(schools$y),
+            SD_rep = sd(y_rep),
+            .by = draw) |>
+  pivot_longer(-draw,
+               names_to = c("statistic", ".value"),
+               names_sep = "_") |>
+  ggplot(aes(x = rep)) +
+  geom_histogram(bins = 30) +
+  geom_vline(data = \(d) summarize(d, obs = first(obs), .by = statistic),
+             aes(xintercept = obs), linetype = "dashed") +
+  facet_wrap(~ statistic, scales = "free")
+```
+
+###
+
+Unlike Newcomb's $-44$, which sat far outside its histogram, all four dashed lines for the eight schools fall squarely inside the bulk of their predictive distributions. The hierarchical normal model reproduces the extremes, center, and spread of Table 5.2 without strain.
+
+### Exercise 11
+
+Improve the plot. Append each statistic's rounded $p$-value (`round(mean(rep >= obs), 3)`) to its facet label and keep the panels in the order `Maximum`, `Minimum`, `Mean`, `SD` with `fct_inorder()`. Add a title, axis labels with units, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Append each statistic's rounded p-value (round(mean(rep >= obs), 3)) to its facet label and keep the panels in the order Maximum, Minimum, Mean, SD with fct_inorder(). Add a title, axis labels with units, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: checking-the-eight-schools-hierarchical-model-11-answer
+#| echo: true
+#| fig-alt: "Faceted histograms of 2,000 posterior predictive replications in SAT-V points across four panels: Maximum (p = 0.485), Minimum (p = 0.184), Mean (p = 0.454), and SD (p = 0.787), with dashed vertical lines at 28, -3, 8.75, and 10.4. Every observed summary falls inside the middle mass of its predictive distribution, with nearly half of replications exceeding School A's 28-point estimate."
+school_reps |>
+  summarize(Maximum_obs = max(schools$y),
+            Maximum_rep = max(y_rep),
+            Minimum_obs = min(schools$y),
+            Minimum_rep = min(y_rep),
+            Mean_obs = mean(schools$y),
+            Mean_rep = mean(y_rep),
+            SD_obs = sd(schools$y),
+            SD_rep = sd(y_rep),
+            .by = draw) |>
+  pivot_longer(-draw,
+               names_to = c("statistic", ".value"),
+               names_sep = "_") |>
+  mutate(panel = paste0(statistic, " (p = ", round(mean(rep >= obs), 3), ")"),
+         .by = statistic) |>
+  mutate(panel = fct_inorder(panel)) |>
+  ggplot(aes(x = rep)) +
+  geom_histogram(bins = 30) +
+  geom_vline(data = \(d) summarize(d, obs = first(obs), .by = panel),
+             aes(xintercept = obs), linetype = "dashed") +
+  facet_wrap(~ panel, scales = "free") +
+  theme_minimal() +
+  labs(title = "Posterior Predictive Checks for the Eight-Schools Hierarchical Model",
+       subtitle = "All four p-values sit between 0.184 and 0.787, and 48.5% of replications\nmatch or exceed School A's 28-point estimate under partial pooling",
+       x = "Summary of SAT-V coaching estimates (points)",
+       y = "Simulated replications",
+       caption = "2,000 posterior predictive replications under p(mu, tau) proportional to 1. Dashed lines mark observed values.\nSource: Rubin (1981), Bayesian Data Analysis, 3rd edition, Section 6.5")
+```
+
+###
+
+Even though complete pooling ($\tau = 0$) would also pass these small-sample checks, the book retains $\tau > 0$ because identical true coaching effects across eight distinct schools are scientifically implausible. Model checking tells you when data contradict a model, while domain knowledge still governs which assumptions deserve a place in it.
+
+## Summary
+
+This tutorial covered Chapter 6: Model Checking from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how to check a fitted Bayesian model by simulating replicated datasets from its posterior predictive distribution, how to choose test quantities that expose flaws that sufficient statistics miss, and how to judge whether an extreme observation in a hierarchical model contradicts the model or reflects ordinary sampling noise.
+
+For the foundational development of posterior predictive $p$-values and parameter-dependent realized discrepancies, read Andrew Gelman, Xiao-Li Meng, and Hal Stern's "[Posterior Predictive Assessment of Model Fitness via Realized Discrepancies](https://www3.stat.sinica.edu.tw/statistica/j6n4/j6n43/j6n43.htm)," in *Statistica Sinica*, and Donald Rubin's "[Bayesianly Justifiable and Relevant Frequency Calculations for the Applied Statistician](https://doi.org/10.1214/aos/1176346785)," in *The Annals of Statistics*.
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/model-checking/blob/main/analysis.qmd
+```
+
+###
+
+Your two plots show both outcomes a posterior predictive check can deliver: a stark failure in Newcomb's lower tail that demands a heavier-tailed likelihood, and a clean pass in the eight schools where sampling error $\sigma_j$ already accounts for the widest estimate.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/model-checking/
+```
+
+###
+
+Under the likelihood principle, two experiments with the same likelihood—such as testing a fixed 55 students versus sampling until a $t$-test rejects—yield the same posterior $p(\theta \mid y)$ when the model is assumed true. Once you simulate $y^{\text{rep}}$ to check the model, however, the stopping rule governs how replications are drawn and can change the check completely.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "model-checking")
+```

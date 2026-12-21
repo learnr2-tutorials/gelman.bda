@@ -1,0 +1,1322 @@
+---
+title: "Basis Function Models"
+subtitle: "Penalized B-splines for Finnish drownings and monotone splines for golf putting."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 20
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+dir.create("data", showWarnings = FALSE)
+file.copy(system.file("tutorials", "nonlinear-models", "data",
+                      "golf.csv", package = "gelman.bda"), "data")
+library(tidyverse)
+library(splines)
+drowning <- read_csv("data/drowning.csv", show_col_types = FALSE)
+golf <- read_csv("data/golf.csv", show_col_types = FALSE)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 20: Basis Function Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how to represent an unknown regression curve as a weighted sum of local B-spline basis functions, how a hierarchical smoothing prior prevents overfitting and boundary explosions while averaging over how smooth the curve is, and how integrated spline bases with sign-constrained weights enforce monotone dose-response shapes in non-normal models.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `basis-function-models`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Basis Function Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named basis-function-models. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Basis Function Models\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Chapter 19 required a known functional form $\mu(x, \phi)$ before touching the data. Chapter 20 drops that assumption by writing $\mu(x) = \sum_{h=1}^H \beta_h b_h(x)$, where the basis functions $b_h(x)$ are fixed shapes and the unknown curve is linear in the weights $\beta$.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)** and **[splines](https://stat.ethz.ch/R-manual/R-devel/library/splines/html/00Index.html)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse and splines, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(splines)
+```
+
+###
+
+The base R **splines** package constructs piecewise polynomial basis matrices directly so you can see every column and prior weight. In production analyses, **[mgcv](https://cran.r-project.org/package=mgcv)** and **[brms](https://paulbuerkner.com/brms/)** wrap penalized splines into generalized additive models automatically.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `basis-function-models` repo. Download `drowning.csv` into it from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/basis-function-models/data/drowning.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the basis-function-models repo. Download drowning.csv into it from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/basis-function-models/data/drowning.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+drowning.csv
+```
+
+###
+
+`drowning.csv` records annual drowning deaths in Finland from 1980 through 2013, reported by Statistics Finland and shared in Aki Vehtari's companion materials for the book. Summer weather swings drive large year-to-year jumps around a multidecade safety trend.
+
+## B-splines and smoothing priors for Finnish drownings
+
+Global polynomials bend everywhere at once and swing wildly near the edges of the data. Local basis functions such as cubic B-splines confine each parameter $\beta_h$ to a short window of years, and a smoothing prior on adjacent differences $\beta_h - \beta_{h-1}$ keeps the fitted curve from chasing single-year weather spikes.
+
+### Exercise 1
+
+Start a new chunk that reads `data/drowning.csv` into a tibble named `drowning`, suppressing the column-type message, and summarizes the row count, the first and last `year`, and the mean, standard deviation, minimum, and maximum of `drownings`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/drowning.csv into a tibble named drowning, suppressing the column-type message, and summarizes the row count, the first and last year, and the mean, standard deviation, minimum, and maximum of drownings. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-1-answer
+#| echo: true
+drowning <- read_csv("data/drowning.csv", show_col_types = FALSE)
+
+drowning |>
+  summarize(n = n(),
+            first_year = min(year),
+            last_year = max(year),
+            mean = mean(drownings),
+            sd = sd(drownings),
+            min = min(drownings),
+            max = max(drownings))
+```
+
+###
+
+Across all 34 years from 1980 to 2013, annual drownings average 221 with a standard deviation of 43.1, spanning nearly a threefold range from 117 to 311.
+
+### Exercise 2
+
+In that chunk, replace the summary with a table combining the three highest-drowning years and the three lowest-drowning years, labeled by group. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-2
+#| echo: false
+learnr2::question(
+  "In that chunk, replace the summary with a table combining the three highest-drowning years and the three lowest-drowning years, labeled by group. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-2-answer
+#| echo: true
+drowning <- read_csv("data/drowning.csv", show_col_types = FALSE)
+
+bind_rows(Highest = slice_max(drowning, drownings, n = 3),
+          Lowest = slice_min(drowning, drownings, n = 3),
+          .id = "extremes")
+```
+
+###
+
+Unusually warm summers in 1988 and 1989 pushed drownings to 311 and 305, whereas cool, rainy 2012 dipped to 117 before rebounding to 168 in 2013 (tied with 2008). Any flexible curve without regularization will treat those weather extremes as permanent shifts in risk.
+
+### Exercise 3
+
+Replace that table with least-squares fits of a straight line, a degree-10 polynomial, and an unpenalized 14-degree-of-freedom cubic B-spline on `drowning`. Display the observed counts and all three predictions (rounded to 1 decimal place, suppressing extrapolation warnings) for `1980`, `1988`, `1999`, `2010`, `2012`, `2013`, `2015`, and `2018`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-3
+#| echo: false
+learnr2::question(
+  "Replace that table with least-squares fits of a straight line, a degree-10 polynomial, and an unpenalized 14-degree-of-freedom cubic B-spline on drowning. Display the observed counts and all three predictions (rounded to 1 decimal place, suppressing extrapolation warnings) for 1980, 1988, 1999, 2010, 2012, 2013, 2015, and 2018. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-3-answer
+#| echo: true
+drowning <- read_csv("data/drowning.csv", show_col_types = FALSE)
+
+fit_lin <- lm(drownings ~ year, data = drowning)
+fit_poly10 <- lm(drownings ~ poly(year, 10), data = drowning)
+fit_bs14 <- lm(drownings ~ bs(year, df = 14), data = drowning)
+
+tibble(year = c(1980, 1988, 1999, 2010, 2012, 2013, 2015, 2018)) |>
+  left_join(drowning, by = "year") |>
+  mutate(linear = round(predict(fit_lin, pick(year)), 1),
+         poly10 = round(predict(fit_poly10, pick(year)), 1),
+         bs14 = round(suppressWarnings(predict(fit_bs14, pick(year))), 1))
+```
+
+###
+
+Inside the observed range, `bs14` chases warm-summer peaks at 1988 (284) and 1999 (229) and plunges to 129 in 2012 before rebounding to 165 in 2013. Extending that boundary rebound five years to 2018 sends `bs14` to 3,070 and the degree-10 polynomial to 14,415.
+
+### Exercise 4
+
+Keep only the `read_csv()` line in the first chunk. Start a new chunk that defines `years_all <- 1980:2018`, builds a 14-column cubic B-spline basis matrix `W_all` with `intercept = TRUE` across `years_all`, and plots all 14 basis functions against `year` as colored lines with a dashed vertical line at `2013`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-4
+#| echo: false
+learnr2::question(
+  "Keep only the read_csv() line in the first chunk. Start a new chunk that defines years_all <- 1980:2018, builds a 14-column cubic B-spline basis matrix W_all with intercept = TRUE across years_all, and plots all 14 basis functions against year as colored lines with a dashed vertical line at 2013. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-4-answer
+#| echo: true
+#| fig-alt: "Line chart of 14 cubic B-spline basis functions, ranging from 0 to 1 on the y-axis across years 1980 to 2018 on the x-axis, with a dashed vertical line at 2013. Interior basis functions form evenly spaced bell-shaped curves peaking near 0.67, while the boundary splines rise to 1 at 1980 and 2018."
+years_all <- 1980:2018
+W_all <- bs(years_all, df = 14, intercept = TRUE)
+
+as_tibble(unclass(W_all), .name_repair = ~ paste0("b_", 1:14)) |>
+  mutate(year = years_all) |>
+  pivot_longer(-year, names_to = "basis", values_to = "weight") |>
+  ggplot(aes(x = year, y = weight, color = basis)) +
+  geom_line(show.legend = FALSE) +
+  geom_vline(xintercept = 2013, linetype = "dashed")
+```
+
+###
+
+Each interior cubic B-spline $b_h(x)$ is a bell-shaped piecewise cubic that is positive over four adjacent knot intervals and zero outside them, making the design matrix sparse. Setting `intercept = TRUE` makes the 14 basis values sum to 1 at every year, so setting every $\beta_h$ equal to $c$ produces a flat line at height $c$.
+
+### Exercise 5
+
+Replace the basis plot with a summary table for the 14 columns of `W_all` and its observed subset `W_obs <- W_all[years_all <= 2013, ]`: show each basis index `1:14`, the year where it peaks, its column sum in `W_obs`, and its column sum in `W_all`, rounded to 2 decimal places. Print all 14 rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-5
+#| echo: false
+learnr2::question(
+  "Replace the basis plot with a summary table for the 14 columns of W_all and its observed subset W_obs <- W_all[years_all <= 2013, ]: show each basis index 1:14, the year where it peaks, its column sum in W_obs, and its column sum in W_all, rounded to 2 decimal places. Print all 14 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-5-answer
+#| echo: true
+years_all <- 1980:2018
+W_all <- bs(years_all, df = 14, intercept = TRUE)
+W_obs <- W_all[years_all <= 2013, ]
+
+tibble(basis = 1:ncol(W_all),
+       peak_year = years_all[apply(W_all, 2, which.max)],
+       obs_weight = round(colSums(W_obs), 2),
+       all_weight = round(colSums(W_all), 2)) |>
+  print(n = 14)
+```
+
+###
+
+Interior splines 4 through 10 each accumulate 3.45 years of weight inside 1980–2013, whereas basis 13 has only 0.05 and basis 14 (peaking in 2018) has 0. Without a prior linking $\beta_h$ to $\beta_{h-1}$, data through 2013 contain zero information about $\beta_{14}$ and almost none about $\beta_{13}$.
+
+### Exercise 6
+
+A Bayesian penalized B-spline (P-spline) places a weak anchor $\beta_1 \sim \mathcal{N}(220, 100^2)$ on the starting level and a first-difference shrinkage prior $\beta_h - \beta_{h-1} \mid \tau \sim \mathcal{N}(0, \tau^2)$ for $h = 2, \dots, 14$, with $y_i \mid \beta, \sigma \sim \mathcal{N}(w_i \beta, \sigma^2)$. Because $\beta$ is conditionally Gaussian given $(\tau, \sigma)$, you can integrate $\beta$ out analytically using the precision matrix $Q = \sigma^{-2} W_{\text{obs}}^\top W_{\text{obs}} + P_0(\tau)$.
+
+Keep `years_all`, `W_all`, and `W_obs` in that chunk, and start a new chunk that evaluates the log marginal posterior `log_post` across `tau` from 2 to 60 (by 1) and `sigma` from 15 to 45 (by 0.5) under a half-Cauchy$(0, 10)$ prior on $\tau$ and $p(\sigma) \propto 1/\sigma$. Normalize `posterior` to sum to 1 across `hyper_grid`, and display the single grid row with the highest posterior probability. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-6
+#| echo: false
+learnr2::question(
+  "A Bayesian penalized B-spline (P-spline) places a weak anchor beta_1 ~ N(220, 100^2) on the starting level and a first-difference shrinkage prior beta_h - beta_{h-1} | tau ~ N(0, tau^2) for h = 2, ..., 14, with y_i | beta, sigma ~ N(w_i beta, sigma^2). Because beta is conditionally Gaussian given (tau, sigma), you can integrate beta out analytically using the precision matrix Q = sigma^{-2} W_obs^T W_obs + P_0(tau). Keep years_all, W_all, and W_obs in that chunk, and start a new chunk that evaluates the log marginal posterior log_post across tau from 2 to 60 (by 1) and sigma from 15 to 45 (by 0.5) under a half-Cauchy(0, 10) prior on tau and p(sigma) proportional to 1/sigma. Normalize posterior to sum to 1 across hyper_grid, and display the single grid row with the highest posterior probability. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-6-answer
+#| echo: true
+H <- ncol(W_all)
+y_obs <- drowning$drownings
+DtD <- crossprod(diff(diag(H)))
+WtW <- crossprod(W_obs)
+Wty <- crossprod(W_obs, y_obs)
+E11 <- diag(c(1 / 100^2, rep(0, H - 1)))
+m0 <- rep(220, H)
+
+log_marg_post <- function(tau, sigma) {
+  P0 <- E11 + DtD / tau^2
+  Q <- WtW / sigma^2 + P0
+  R <- chol(Q)
+  rhs <- Wty / sigma^2 + P0 %*% m0
+  b_hat <- backsolve(R, forwardsolve(t(R), rhs))
+  quad <- sum(y_obs^2) / sigma^2 + sum(m0 * (P0 %*% m0)) - sum(rhs * b_hat)
+  -length(y_obs) * log(sigma) - log(100) - (H - 1) * log(tau) -
+    sum(log(diag(R))) - 0.5 * quad + dcauchy(tau, 0, 10, log = TRUE) - log(sigma)
+}
+
+hyper_grid <- crossing(tau = seq(2, 60, by = 1),
+                       sigma = seq(15, 45, by = 0.5)) |>
+  rowwise() |>
+  mutate(log_post = log_marg_post(tau, sigma)) |>
+  ungroup() |>
+  mutate(density = exp(log_post - max(log_post)),
+         posterior = density / sum(density))
+
+slice_max(hyper_grid, posterior, n = 1)
+```
+
+###
+
+The marginal posterior peaks at $\tau = 18$ and $\sigma = 26.5$, holding 0.29% of the probability mass across the 3,599 grid points. Integrating out the 14 basis weights analytically reduces a 16-parameter problem to a 2-parameter grid rather than picking a single penalty by cross-validation.
+
+### Exercise 7
+
+Keep the code that builds `hyper_grid` (without `slice_max()`). Set the seed to 1, draw 2,000 rows `(tau, sigma)` from `hyper_grid` with replacement weighted by `posterior`, save them as `hyper_draws`, and display the posterior median and central 50% and 95% intervals for `tau` and `sigma` rounded to 1 decimal place. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-7
+#| echo: false
+learnr2::question(
+  "Keep the code that builds hyper_grid (without slice_max()). Set the seed to 1, draw 2,000 rows (tau, sigma) from hyper_grid with replacement weighted by posterior, save them as hyper_draws, and display the posterior median and central 50% and 95% intervals for tau and sigma rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-7-answer
+#| echo: true
+H <- ncol(W_all)
+y_obs <- drowning$drownings
+DtD <- crossprod(diff(diag(H)))
+WtW <- crossprod(W_obs)
+Wty <- crossprod(W_obs, y_obs)
+E11 <- diag(c(1 / 100^2, rep(0, H - 1)))
+m0 <- rep(220, H)
+
+log_marg_post <- function(tau, sigma) {
+  P0 <- E11 + DtD / tau^2
+  Q <- WtW / sigma^2 + P0
+  R <- chol(Q)
+  rhs <- Wty / sigma^2 + P0 %*% m0
+  b_hat <- backsolve(R, forwardsolve(t(R), rhs))
+  quad <- sum(y_obs^2) / sigma^2 + sum(m0 * (P0 %*% m0)) - sum(rhs * b_hat)
+  -length(y_obs) * log(sigma) - log(100) - (H - 1) * log(tau) -
+    sum(log(diag(R))) - 0.5 * quad + dcauchy(tau, 0, 10, log = TRUE) - log(sigma)
+}
+
+hyper_grid <- crossing(tau = seq(2, 60, by = 1),
+                       sigma = seq(15, 45, by = 0.5)) |>
+  rowwise() |>
+  mutate(log_post = log_marg_post(tau, sigma)) |>
+  ungroup() |>
+  mutate(density = exp(log_post - max(log_post)),
+         posterior = density / sum(density))
+
+set.seed(1)
+hyper_draws <- hyper_grid |>
+  slice_sample(n = 2000, weight_by = posterior, replace = TRUE) |>
+  select(tau, sigma)
+
+hyper_draws |>
+  pivot_longer(c(tau, sigma), names_to = "parameter") |>
+  reframe(level = c(0.50, 0.95),
+          median = round(median(value), 1),
+          lower = round(quantile(value, (1 - level) / 2), 1),
+          upper = round(quantile(value, (1 + level) / 2), 1),
+          .by = parameter)
+```
+
+###
+
+The residual noise $\sigma$ has median 27 (95% interval 21 to 36.5 drownings), reflecting substantial summer-to-summer weather volatility. The smoothing scale $\tau$ has median 21 (95% interval 10 to 46), keeping adjacent spline steps smaller than the raw annual swings while averaging over uncertainty in smoothness.
+
+### Exercise 8
+
+Remove the summary table from the `hyper_draws` chunk so it stores `hyper_draws` cleanly. Start a new chunk that sets the seed to 1, draws one vector $\beta^{(s)} \sim \mathcal{N}(Q^{-1}\text{rhs}, Q^{-1})$ for each of the 2,000 rows of `hyper_draws`, computes the posterior curve draws `mu_draws <- beta_draws %*% t(W_all)`, and compares the observed count, the unpenalized `bs(year, df = 14)` fit, and the penalized B-spline posterior median and 95% interval (all rounded to 1 decimal place) at `1980`, `1988`, `1999`, `2010`, `2012`, `2013`, and `2018`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-8
+#| echo: false
+learnr2::question(
+  "Remove the summary table from the hyper_draws chunk so it stores hyper_draws cleanly. Start a new chunk that sets the seed to 1, draws one vector beta^(s) ~ N(Q^{-1} rhs, Q^{-1}) for each of the 2,000 rows of hyper_draws, computes the posterior curve draws mu_draws <- beta_draws %*% t(W_all), and compares the observed count, the unpenalized bs(year, df = 14) fit, and the penalized B-spline posterior median and 95% interval (all rounded to 1 decimal place) at 1980, 1988, 1999, 2010, 2012, 2013, and 2018. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-8-answer
+#| echo: true
+set.seed(1)
+beta_draws <- matrix(NA_real_, nrow = nrow(hyper_draws), ncol = H)
+for (s in seq_len(nrow(hyper_draws))) {
+  P0 <- E11 + DtD / hyper_draws$tau[s]^2
+  Q <- WtW / hyper_draws$sigma[s]^2 + P0
+  R <- chol(Q)
+  rhs <- Wty / hyper_draws$sigma[s]^2 + P0 %*% m0
+  b_hat <- backsolve(R, forwardsolve(t(R), rhs))
+  beta_draws[s, ] <- as.numeric(b_hat + backsolve(R, rnorm(H)))
+}
+mu_draws <- beta_draws %*% t(W_all)
+colnames(mu_draws) <- as.character(years_all)
+
+fit_bs14 <- lm(drownings ~ bs(year, df = 14), data = drowning)
+
+curve_summary <- tibble(
+  year = years_all,
+  median = apply(mu_draws, 2, median),
+  lower50 = apply(mu_draws, 2, quantile, 0.25),
+  upper50 = apply(mu_draws, 2, quantile, 0.75),
+  lower95 = apply(mu_draws, 2, quantile, 0.025),
+  upper95 = apply(mu_draws, 2, quantile, 0.975)
+) |>
+  left_join(drowning, by = "year") |>
+  mutate(unpenalized_bs14 = suppressWarnings(predict(fit_bs14, pick(year))))
+
+curve_summary |>
+  filter(year %in% c(1980, 1988, 1999, 2010, 2012, 2013, 2018)) |>
+  mutate(across(c(unpenalized_bs14, median, lower95, upper95), ~ round(.x, 1))) |>
+  select(year, drownings, unpenalized_bs14, median, lower95, upper95)
+```
+
+###
+
+Shrinking adjacent differences pulls the 1988 peak down from 284 to 257 and lifts the 2012 trough from 129 to 165. Five years past the data in 2018, where the unpenalized spline explodes to 3,070, the random-walk prior holds the median at 161 while widening the 95% interval from 64 drownings in 2013 (`[130, 194]`) to about 164 in 2018 (`[75.2, 239]`).
+
+### Exercise 9
+
+Keep `beta_draws`, `mu_draws`, and `curve_summary` in that chunk, and replace the printed table with a one-row summary of two checks (setting the seed to 1 for simulated counts $\tilde{y}_{t} \sim \mathcal{N}(\mu_t, \sigma^2)$ across 1980–2013): the posterior median and 95% interval of the 34-year drop $\mu(1980) - \mu(2013)$ (rounded to 1 decimal place), the posterior probability that $\mu(1980) > \mu(2013)$, and how many of the 34 observed counts fall inside their 95% posterior predictive intervals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-9
+#| echo: false
+learnr2::question(
+  "Keep beta_draws, mu_draws, and curve_summary in that chunk, and replace the printed table with a one-row summary of two checks (setting the seed to 1 for simulated counts y_tilde_t ~ N(mu_t, sigma^2) across 1980-2013): the posterior median and 95% interval of the 34-year drop mu(1980) - mu(2013) (rounded to 1 decimal place), the posterior probability that mu(1980) > mu(2013), and how many of the 34 observed counts fall inside their 95% posterior predictive intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-9-answer
+#| echo: true
+set.seed(1)
+y_rep <- mu_draws[, 1:34] +
+  matrix(rnorm(nrow(hyper_draws) * 34, 0, rep(hyper_draws$sigma, times = 34)),
+         nrow = nrow(hyper_draws), ncol = 34)
+pred_lower <- apply(y_rep, 2, quantile, 0.025)
+pred_upper <- apply(y_rep, 2, quantile, 0.975)
+decline_34 <- mu_draws[, "1980"] - mu_draws[, "2013"]
+
+tibble(decline_median = round(median(decline_34), 1),
+       decline_lower95 = round(quantile(decline_34, 0.025), 1),
+       decline_upper95 = round(quantile(decline_34, 0.975), 1),
+       prob_decline = mean(decline_34 > 0),
+       covered_95 = sum(drowning$drownings >= pred_lower &
+                        drowning$drownings <= pred_upper))
+```
+
+###
+
+Expected annual drownings fell by 94.5 between 1980 and 2013 (95% interval 48.2 to 145), with $\Pr(\mu(1980) > \mu(2013)) = 1$. Once $\sigma$ is added around the smooth mean curve, the 95% posterior predictive bands cover all 34 observed years without needing wiggly knots to chase weather spikes.
+
+### Exercise 10
+
+Keep only the definitions of `beta_draws`, `mu_draws`, `fit_bs14`, and `curve_summary` in that chunk. Start a new chunk with a rough plot across 1980–2018 showing the 95% and 50% posterior credible ribbons for $\mu(x)$, the posterior median curve, the unpenalized `bs(year, df = 14)` curve over 1980–2013 as a dashed line, and the 34 observed drowning counts as points. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-10
+#| echo: false
+learnr2::question(
+  "Keep only the definitions of beta_draws, mu_draws, fit_bs14, and curve_summary in that chunk. Start a new chunk with a rough plot across 1980-2018 showing the 95% and 50% posterior credible ribbons for mu(x), the posterior median curve, the unpenalized bs(year, df = 14) curve over 1980-2013 as a dashed line, and the 34 observed drowning counts as points. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-10-answer
+#| echo: true
+#| fig-alt: "Line chart of annual drowning deaths from 1980 to 2018, showing 34 observed points through 2013, a wiggly dashed curve for the unpenalized 14-spline fit, and a smooth solid curve with 50% and 95% shaded ribbons for the penalized B-spline posterior. The smooth posterior curve falls steadily from around 257 in 1980 to about 163 in 2013 and widens into a funnel over the 2014 to 2018 forecast years."
+curve_summary |>
+  ggplot(aes(x = year)) +
+  geom_ribbon(aes(ymin = lower95, ymax = upper95), alpha = 0.2) +
+  geom_ribbon(aes(ymin = lower50, ymax = upper50), alpha = 0.35) +
+  geom_line(aes(y = median), linewidth = 0.9) +
+  geom_line(data = filter(curve_summary, year <= 2013),
+            aes(y = unpenalized_bs14), linetype = "dashed") +
+  geom_point(data = drowning, aes(y = drownings))
+```
+
+###
+
+The dashed unpenalized curve bends up toward 1988 and 1999 and plunges into the 2012 dip before turning sharply upward at 2013. The penalized posterior curve cuts smoothly through the middle of the scatter and opens into a wider fan as soon as observations stop after 2013.
+
+### Exercise 11
+
+Improve the plot. Color the penalized posterior ribbons and median line in steel blue and the unpenalized 14-spline curve in dark orange, add a dotted vertical line at `2013` labeled `"Forecast ->"`, and give it a minimal theme. Add a Title Case title, a subtitle stating the main finding, human-readable axis labels with units, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Color the penalized posterior ribbons and median line in steel blue and the unpenalized 14-spline curve in dark orange, add a dotted vertical line at 2013 labeled \"Forecast ->\", and give it a minimal theme. Add a Title Case title, a subtitle stating the main finding, human-readable axis labels with units, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-11-answer
+#| echo: true
+#| fig-alt: "Line chart of annual drowning deaths in Finland from 1980 to 2018, comparing observed counts as black points, an unpenalized 14-basis B-spline in dashed orange through 2013, and a Bayesian penalized B-spline median with 50% and 95% steel-blue credible bands through 2018. A dotted vertical line at 2013 marks the start of the five-year forecast, where the penalized bands widen smoothly while the historical curve declines from 257 to 163 deaths per year."
+curve_summary |>
+  ggplot(aes(x = year)) +
+  geom_ribbon(aes(ymin = lower95, ymax = upper95),
+              fill = "steelblue", alpha = 0.2) +
+  geom_ribbon(aes(ymin = lower50, ymax = upper50),
+              fill = "steelblue", alpha = 0.35) +
+  geom_vline(xintercept = 2013, linetype = "dotted") +
+  annotate("text", x = 2013.4, y = 305, label = "Forecast ->",
+           hjust = 0, size = 3.3) +
+  geom_line(data = filter(curve_summary, year <= 2013),
+            aes(y = unpenalized_bs14),
+            color = "darkorange2", linetype = "dashed", linewidth = 0.8) +
+  geom_line(aes(y = median), color = "steelblue4", linewidth = 1) +
+  geom_point(data = drowning, aes(y = drownings), size = 1.8) +
+  theme_minimal() +
+  labs(title = "Annual Drowning Deaths in Finland and Penalized B-Spline Trend",
+       subtitle = "First-difference shrinkage ignores single-summer spikes and tracks a drop from 257 to 163 deaths per year",
+       x = "Year",
+       y = "Annual drowning deaths",
+       caption = "Solid blue: posterior median with 50% and 95% intervals. Dashed orange: unpenalized 14-basis B-spline\nSource: Statistics Finland (1980-2013), Bayesian Data Analysis, 3rd edition, Chapter 20")
+```
+
+###
+
+Instead of pruning knots discretely across $2^{14} = 16{,}384$ subsets as in variable selection (Equation 20.3), shrinking adjacent differences continuously keeps all 14 basis functions active while letting the data learn $\tau$. Chapter 21 takes this idea to its continuous limit by replacing finite basis expansions with Gaussian processes.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Analyze Finnish drowning trends with penalized B-splines
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: b-splines-and-smoothing-priors-for-finnish-drownings-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Analyze Finnish drowning trends with penalized B-splines In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+8f2d41c (HEAD -> main, origin/main) Analyze Finnish drowning trends with penalized B-splines
+4e91a02 Create analysis.qmd
+1b70c3d Initial commit
+```
+
+###
+
+Section 20.1 notes a related remedy when data are sparse: centering an independent Gaussian prior $\beta \sim \mathcal{N}(\beta_0, \sigma^2 \lambda^{-1} I_H)$ on a parametric line $\alpha + \psi x$ rather than on zero. Naive $\mathcal{N}(0, 2^2 I_H)$ priors pull the fitted curve downward toward zero wherever knots outnumber nearby observations, whereas centering on a trend line or penalizing differences $\beta_h - \beta_{h-1}$ shrinks only the local wiggles.
+
+## Monotone basis functions for golf putting
+
+In generalized linear models, replacing $\alpha + \beta x_i$ with $\eta(x_i) = w_i \beta$ lets probabilities bend flexibly on the logit scale, but unconstrained splines can wiggle in physically impossible directions where samples are modest. Section 20.3 builds monotonicity directly into the prior and basis by pairing nondecreasing cumulative spline functions with strictly negative weights $\beta_h = -\exp(\gamma_h) < 0$.
+
+### Exercise 1
+
+Download `golf.csv` into your `data` directory from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/nonlinear-models/data/golf.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-1
+#| echo: false
+learnr2::question(
+  "Download golf.csv into your data directory from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/nonlinear-models/data/golf.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+drowning.csv  golf.csv
+```
+
+###
+
+`golf.csv` comes from Table 19.1 of the book, originally compiled by Donald Berry (1996) from professional tournament broadcasts. Each of its 19 rows aggregates `n` putting attempts and `y` made putts at integer distances from 2 to 20 feet.
+
+### Exercise 2
+
+Start a new chunk that reads `data/golf.csv` into a tibble named `golf`, adds `prop` (`y / n` rounded to 3 decimal places) and `change` (the step change in `y / n` from the previous distance, rounded to 3 decimal places), and prints all 19 rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/golf.csv into a tibble named golf, adds prop (y / n rounded to 3 decimal places) and change (the step change in y / n from the previous distance, rounded to 3 decimal places), and prints all 19 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-2-answer
+#| echo: true
+golf <- read_csv("data/golf.csv", show_col_types = FALSE)
+
+golf |>
+  mutate(prop = round(y / n, 3),
+         change = round(y / n - lag(y / n), 3)) |>
+  print(n = 19)
+```
+
+###
+
+Longer putts are harder in reality, yet finite tournament counts of 147 to 237 attempts beyond 8 feet produce four upward bumps in the raw rates. The sharpest jump occurs between 13 feet (46/192 = 24.0%) and 14 feet (54/174 = 31.0%, up 7.1 percentage points), followed by rises at 17, 18, and 20 feet.
+
+### Exercise 3
+
+In that chunk, replace the table with binomial logistic regression fits (`glm()` with `family = binomial`) using `bs(distance, df = 7)` and `bs(distance, df = 12)`. For distances of 10 feet and above, print `distance`, `n`, `y`, `raw` (`y / n`), both fitted probabilities (rounded to 3 decimal places), and logical flags `up_df7` and `up_df12` indicating where each fitted curve rises above the previous foot. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-3
+#| echo: false
+learnr2::question(
+  "In that chunk, replace the table with binomial logistic regression fits (glm() with family = binomial) using bs(distance, df = 7) and bs(distance, df = 12). For distances of 10 feet and above, print distance, n, y, raw (y / n), both fitted probabilities (rounded to 3 decimal places), and logical flags up_df7 and up_df12 indicating where each fitted curve rises above the previous foot. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-3-answer
+#| echo: true
+golf <- read_csv("data/golf.csv", show_col_types = FALSE)
+
+fit_g7 <- glm(cbind(y, n - y) ~ bs(distance, df = 7),
+              family = binomial, data = golf)
+fit_g12 <- glm(cbind(y, n - y) ~ bs(distance, df = 12),
+               family = binomial, data = golf)
+
+golf |>
+  mutate(raw = round(y / n, 3),
+         bs_df7 = round(fitted(fit_g7), 3),
+         bs_df12 = round(fitted(fit_g12), 3),
+         up_df7 = fitted(fit_g7) > lag(fitted(fit_g7), default = 1),
+         up_df12 = fitted(fit_g12) > lag(fitted(fit_g12), default = 1)) |>
+  filter(distance >= 10) |>
+  print(n = 11)
+```
+
+###
+
+With 12 basis functions, the unconstrained spline chases the 14-foot bump upward from 24.6% at 13 feet to 26.3% at 14 feet and climbs again at 11, 17, 18, and 20 feet. Cutting back to `bs(distance, df = 7)` smooths across 14 feet (25.7% to 22.3%), yet even the 7-spline fit bends upward at 19 feet (from 15.2% to 15.4%).
+
+### Exercise 4
+
+Keep only the `read_csv()` line in the `golf` chunk. To match the knot structure of `bs(golf$distance, df = 7)` while guaranteeing a non-increasing curve, extract its four interior knots `knots_g`, evaluate the 7 nonnegative quadratic B-splines on `dist_grid <- seq(2, 20, by = 0.01)` (`degree = 2, intercept = TRUE`), and cumulatively sum and scale each column from 0 at 2 feet to 1 at 20 feet to form `I_grid`. Start a new chunk that builds `I_grid` and plots all 7 monotone integrated B-spline (I-spline) basis curves against distance. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-4
+#| echo: false
+learnr2::question(
+  "Keep only the read_csv() line in the golf chunk. To match the knot structure of bs(golf$distance, df = 7) while guaranteeing a non-increasing curve, extract its four interior knots knots_g, evaluate the 7 nonnegative quadratic B-splines on dist_grid <- seq(2, 20, by = 0.01) (degree = 2, intercept = TRUE), and cumulatively sum and scale each column from 0 at 2 feet to 1 at 20 feet to form I_grid. Start a new chunk that builds I_grid and plots all 7 monotone integrated B-spline (I-spline) basis curves against distance. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-4-answer
+#| echo: true
+#| fig-alt: "Line chart of 7 integrated B-spline basis functions, each rising smoothly from 0 at a distance of 2 feet to 1 at 20 feet. Earlier basis functions step up sharply near 2 to 6 feet and stay flat at 1 thereafter, while later basis functions stay at 0 over short putts and climb near 14 to 20 feet."
+knots_g <- attr(bs(golf$distance, df = 7), "knots")
+dist_grid <- seq(2, 20, by = 0.01)
+M_grid <- bs(dist_grid, knots = knots_g, degree = 2, intercept = TRUE)
+I_grid <- apply(M_grid, 2, function(col) {
+  cs <- cumsum(col) - col[1]
+  cs / max(cs)
+})
+
+as_tibble(I_grid, .name_repair = ~ paste0("I_", 1:7)) |>
+  mutate(distance = dist_grid) |>
+  pivot_longer(-distance, names_to = "basis", values_to = "value") |>
+  ggplot(aes(x = distance, y = value, color = basis)) +
+  geom_line()
+```
+
+###
+
+Integrating quadratic B-splines produces cubic *I-splines* whose slopes $I_h'(x) \propto M_h(x)$ are nonnegative everywhere on `[2, 20]`. Any linear predictor $\eta(x) = \alpha + \sum_{h=1}^7 \beta_h I_h(x)$ with $\beta_h \le 0$ therefore has $\eta'(x) \le 0$ at every distance, while $\beta_h \approx 0$ allows nearly flat stretches on long putts.
+
+### Exercise 5
+
+Replace the basis plot in that chunk with code that extracts `I_golf` at the 19 integer distances in `golf`, constructs `X_bs <- model.matrix(~ bs(distance, df = 7), data = golf)`, and finds the posterior mode and Hessian via `optim(..., method = "BFGS", hessian = TRUE, control = list(fnscale = -1))` for two binomial logit models:
+
+- Unconstrained B-spline: $\alpha \sim \mathcal{N}(0, 5^2)$ and $\beta_h \sim \mathcal{N}(0, 3^2)$ for $h = 1, \dots, 7$.
+- Monotone I-spline: $\alpha \sim \mathcal{N}(0, 5^2)$ and $\gamma_h \sim \mathcal{N}(-2, 1.5^2)$ with $\beta_h = -\exp(\gamma_h) < 0$ for $h = 1, \dots, 7$.
+
+Print `distance`, `n`, `y`, `raw`, and both mode-fitted probabilities (rounded to 3 decimal places) for distances 12 through 20 feet. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-5
+#| echo: false
+learnr2::question(
+  "Replace the basis plot in that chunk with code that extracts I_golf at the 19 integer distances in golf, constructs X_bs <- model.matrix(~ bs(distance, df = 7), data = golf), and finds the posterior mode and Hessian via optim(..., method = \"BFGS\", hessian = TRUE, control = list(fnscale = -1)) for two binomial logit models: Unconstrained B-spline with alpha ~ N(0, 5^2) and beta_h ~ N(0, 3^2) for h = 1..7, and Monotone I-spline with alpha ~ N(0, 5^2) and gamma_h ~ N(-2, 1.5^2) where beta_h = -exp(gamma_h) < 0 for h = 1..7. Print distance, n, y, raw, and both mode-fitted probabilities (rounded to 3 decimal places) for distances 12 through 20 feet. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-5-answer
+#| echo: true
+knots_g <- attr(bs(golf$distance, df = 7), "knots")
+dist_grid <- seq(2, 20, by = 0.01)
+M_grid <- bs(dist_grid, knots = knots_g, degree = 2, intercept = TRUE)
+I_grid <- apply(M_grid, 2, function(col) {
+  cs <- cumsum(col) - col[1]
+  cs / max(cs)
+})
+I_golf <- I_grid[match(golf$distance, round(dist_grid, 2)), ]
+X_bs <- model.matrix(~ bs(distance, df = 7), data = golf)
+
+log_post_uncon <- function(par, y_v, n_v, X_m) {
+  eta <- as.numeric(X_m %*% par)
+  sum(dbinom(y_v, n_v, plogis(eta), log = TRUE)) +
+    dnorm(par[1], 0, 5, log = TRUE) + sum(dnorm(par[-1], 0, 3, log = TRUE))
+}
+
+log_post_mono <- function(par, y_v, n_v, I_m) {
+  eta <- as.numeric(par[1] + I_m %*% (-exp(par[-1])))
+  sum(dbinom(y_v, n_v, plogis(eta), log = TRUE)) +
+    dnorm(par[1], 0, 5, log = TRUE) + sum(dnorm(par[-1], -2, 1.5, log = TRUE))
+}
+
+opt_u <- optim(rep(0, ncol(X_bs)), log_post_uncon,
+               y_v = golf$y, n_v = golf$n, X_m = X_bs,
+               method = "BFGS", hessian = TRUE,
+               control = list(fnscale = -1, maxit = 2000))
+opt_m <- optim(c(2.6, rep(-2, ncol(I_golf))), log_post_mono,
+               y_v = golf$y, n_v = golf$n, I_m = I_golf,
+               method = "BFGS", hessian = TRUE,
+               control = list(fnscale = -1, maxit = 2000))
+
+golf |>
+  mutate(raw = round(y / n, 3),
+         mode_uncon = round(plogis(as.numeric(X_bs %*% opt_u$par)), 3),
+         mode_mono = round(plogis(as.numeric(
+           opt_m$par[1] + I_golf %*% (-exp(opt_m$par[-1])))), 3)) |>
+  filter(distance >= 12)
+```
+
+###
+
+At the posterior mode, `mode_uncon` dips to 0.154 at 18 feet and ticks back up to 0.156 at 19 and 20 feet, whereas `mode_mono` descends cleanly from 0.279 at 12 feet through 0.254 (13 feet) and 0.227 (14 feet) down to 0.138 at 20 feet. Packages such as **[scam](https://cran.r-project.org/package=scam)** use this same $\beta_h = -\exp(\gamma_h)$ reparameterization to fit shape-constrained splines by penalized likelihood.
+
+### Exercise 6
+
+Remove the printed comparison table at the end of that chunk so it defines the basis matrices, log posteriors, and `opt_u` and `opt_m`. Because $\beta_h = -\exp(\gamma_h)$ is skewed when $\gamma_h$ is very negative, a Gaussian Laplace approximation in $\gamma$-space is rough, but its covariance `solve(-opt$hessian)` makes an ideal proposal for a random-walk Metropolis sampler (Chapter 11).
+
+Start a new chunk that writes `run_mh()` (running `1,000` warmup steps and `3,000` kept iterations from `opt$par` with proposal scale `scale_mult / sqrt(p)`), runs it with `set.seed(1)` before each chain (`scale_mult = 2.0` for `opt_u` and `1.5` for `opt_m`), and prints the posterior median and 95% interval (rounded to 3 decimal places) of all seven constrained weights $\beta_h = -\exp(\gamma_h)$. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-6
+#| echo: false
+learnr2::question(
+  "Remove the printed comparison table at the end of that chunk so it defines the basis matrices, log posteriors, and opt_u and opt_m. Start a new chunk that writes run_mh() (running 1,000 warmup steps and 3,000 kept iterations from opt$par with proposal scale scale_mult / sqrt(p)), runs it with set.seed(1) before each chain (scale_mult = 2.0 for opt_u and 1.5 for opt_m), and prints the posterior median and 95% interval (rounded to 3 decimal places) of all seven constrained weights beta_h = -exp(gamma_h). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-6-answer
+#| echo: true
+run_mh <- function(opt, log_fn, n_draws = 3000, warmup = 1000,
+                   scale_mult = 1.8, ...) {
+  R <- chol(solve(-opt$hessian))
+  p <- length(opt$par)
+  step_scale <- scale_mult / sqrt(p)
+  cur <- opt$par
+  cur_lp <- log_fn(cur, ...)
+  draws <- matrix(NA_real_, nrow = n_draws, ncol = p)
+  accepted <- 0L
+  for (s in seq_len(n_draws + warmup)) {
+    prop <- cur + step_scale * as.numeric(crossprod(R, rnorm(p)))
+    prop_lp <- log_fn(prop, ...)
+    if (log(runif(1)) < prop_lp - cur_lp) {
+      cur <- prop
+      cur_lp <- prop_lp
+      if (s > warmup) accepted <- accepted + 1L
+    }
+    if (s > warmup) draws[s - warmup, ] <- cur
+  }
+  list(draws = draws, acc_rate = accepted / n_draws)
+}
+
+set.seed(1)
+mh_u <- run_mh(opt_u, log_post_uncon, scale_mult = 2.0,
+               y_v = golf$y, n_v = golf$n, X_m = X_bs)
+set.seed(1)
+mh_m <- run_mh(opt_m, log_post_mono, scale_mult = 1.5,
+               y_v = golf$y, n_v = golf$n, I_m = I_golf)
+
+beta_mono <- -exp(mh_m$draws[, -1])
+colnames(beta_mono) <- paste0("beta_", 1:7)
+
+as_tibble(beta_mono) |>
+  pivot_longer(everything(), names_to = "coef") |>
+  reframe(median = round(median(value), 3),
+          lower95 = round(quantile(value, 0.025), 3),
+          upper95 = round(quantile(value, 0.975), 3),
+          .by = coef)
+```
+
+###
+
+Short-putt weights `beta_1` (`-1.61`) and `beta_3` (`-1.07`) carry the steep early drop in log-odds between 2 and 10 feet, whereas long-putt weights `beta_6` (`-0.076`) and `beta_7` (`-0.071`) shrink close to zero without ever crossing into positive territory. Both chains mix near the Chapter 12 target acceptance rate (`35.5%` unconstrained and `27.3%` monotone).
+
+### Exercise 7
+
+Keep `run_mh`, `mh_u`, and `mh_m` in that chunk, and replace the coefficient table with a monotonicity audit across the `3,000` posterior draws of the 19 putting probabilities `p_u_draws` and `p_m_draws`: for each model, compute the posterior probability (rounded to 3 decimal places) that the curve increases anywhere between 2 and 20 feet (`any(diff(r) > 0)`), that 19-foot putts beat 18-foot putts, and that 20-foot putts beat 18-foot putts. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-7
+#| echo: false
+learnr2::question(
+  "Keep run_mh, mh_u, and mh_m in that chunk, and replace the coefficient table with a monotonicity audit across the 3,000 posterior draws of the 19 putting probabilities p_u_draws and p_m_draws: for each model, compute the posterior probability (rounded to 3 decimal places) that the curve increases anywhere between 2 and 20 feet (any(diff(r) > 0)), that 19-foot putts beat 18-foot putts, and that 20-foot putts beat 18-foot putts. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-7-answer
+#| echo: true
+p_u_draws <- plogis(mh_u$draws %*% t(X_bs))
+p_m_draws <- plogis(mh_m$draws[, 1] + (-exp(mh_m$draws[, -1])) %*% t(I_golf))
+colnames(p_u_draws) <- colnames(p_m_draws) <- as.character(golf$distance)
+
+tibble(
+  model = c("Unconstrained B-spline", "Monotone I-spline"),
+  prob_any_upward = round(c(
+    mean(apply(p_u_draws, 1, function(r) any(diff(r) > 0))),
+    mean(apply(p_m_draws, 1, function(r) any(diff(r) > 0)))
+  ), 3),
+  prob_p19_gt_p18 = round(c(mean(p_u_draws[, "19"] > p_u_draws[, "18"]),
+                            mean(p_m_draws[, "19"] > p_m_draws[, "18"])), 3),
+  prob_p20_gt_p18 = round(c(mean(p_u_draws[, "20"] > p_u_draws[, "18"]),
+                            mean(p_m_draws[, "20"] > p_m_draws[, "18"])), 3)
+)
+```
+
+###
+
+Even with just 7 degrees of freedom, 81.1% of posterior draws from the unconstrained B-spline bend upward somewhere along the green, including a 54.0% chance that 19-foot putts are easier than 18-foot putts and a 47.8% chance that 20-foot putts beat 18-foot putts. Every draw from the monotone I-spline has zero upward steps.
+
+### Exercise 8
+
+Keep `p_u_draws` and `p_m_draws` defined in the Metropolis chunk (removing the audit print), and start a new chunk that compares the raw proportion and both models' posterior medians and 95% credible intervals (all rounded to 3 decimal places) at distances `2`, `5`, `10`, `13`, `14`, `16`, `18`, and `20` feet. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-8
+#| echo: false
+learnr2::question(
+  "Keep p_u_draws and p_m_draws defined in the Metropolis chunk (removing the audit print), and start a new chunk that compares the raw proportion and both models' posterior medians and 95% credible intervals (all rounded to 3 decimal places) at distances 2, 5, 10, 13, 14, 16, 18, and 20 feet. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-8-answer
+#| echo: true
+comp_dist <- c("2", "5", "10", "13", "14", "16", "18", "20")
+
+tibble(
+  distance = as.integer(comp_dist),
+  raw = round(golf$y[match(distance, golf$distance)] /
+              golf$n[match(distance, golf$distance)], 3),
+  uncon_med = round(apply(p_u_draws[, comp_dist], 2, median), 3),
+  uncon_lo = round(apply(p_u_draws[, comp_dist], 2, quantile, 0.025), 3),
+  uncon_hi = round(apply(p_u_draws[, comp_dist], 2, quantile, 0.975), 3),
+  mono_med = round(apply(p_m_draws[, comp_dist], 2, median), 3),
+  mono_lo = round(apply(p_m_draws[, comp_dist], 2, quantile, 0.025), 3),
+  mono_hi = round(apply(p_m_draws[, comp_dist], 2, quantile, 0.975), 3)
+)
+```
+
+###
+
+Borrowing monotonicity across adjacent distances narrows the 95% interval at almost every long putt: at 20 feet, the interval shrinks by half, from `[0.106, 0.212]` (width 10.6 percentage points) under the unconstrained spline to `[0.109, 0.161]` (width 5.2 percentage points) under the monotone spline. Across 13 and 14 feet, where raw rates jumped from 24.0% to 31.0%, the monotone median steps smoothly from 25.4% down to 22.8%.
+
+### Exercise 9
+
+Does enforcing monotonicity hurt out-of-sample accuracy when held-out distances contain noisy bumps? Replace the table in that chunk with importance-sampled leave-one-distance-out (LOO) log predictive densities, $\log p(y_i \mid y_{-i}) = -\log\left(\frac{1}{S}\sum_{s=1}^S p(y_i \mid \theta^{(s)})^{-1}\right)$, summed across all 19 distances for both models, along with the difference (`mono - uncon`) and its standard error (all rounded to 2 decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-9
+#| echo: false
+learnr2::question(
+  "Does enforcing monotonicity hurt out-of-sample accuracy when held-out distances contain noisy bumps? Replace the table in that chunk with importance-sampled leave-one-distance-out (LOO) log predictive densities, log p(y_i | y_{-i}) = -log(mean(1 / p(y_i | theta^(s)))), summed across all 19 distances for both models, along with the difference (mono - uncon) and its standard error (all rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-9-answer
+#| echo: true
+ll_u <- sapply(seq_len(nrow(golf)), function(i) {
+  dbinom(golf$y[i], golf$n[i], p_u_draws[, i], log = TRUE)
+})
+ll_m <- sapply(seq_len(nrow(golf)), function(i) {
+  dbinom(golf$y[i], golf$n[i], p_m_draws[, i], log = TRUE)
+})
+
+loo_u <- -apply(-ll_u, 2, function(v) max(v) + log(mean(exp(v - max(v)))))
+loo_m <- -apply(-ll_m, 2, function(v) max(v) + log(mean(exp(v - max(v)))))
+
+tibble(uncon_elpd = round(sum(loo_u), 2),
+       mono_elpd = round(sum(loo_m), 2),
+       diff = round(sum(loo_m - loo_u), 2),
+       se_diff = round(sqrt(nrow(golf)) * sd(loo_m - loo_u), 2))
+```
+
+###
+
+The monotone I-spline improves total leave-one-distance-out log predictive density by `+4.15` (`SE = 1.44`), rising from `-75.0` to `-70.9`. Its largest single-distance gains come at 14 feet (`+1.03`), 9 feet (`+0.65`), and 20 feet (`+0.53`), where refusing to chase neighbors' noise predicts held-out tournament counts better.
+
+### Exercise 10
+
+Answer Exercise 20.4(b) of the book by replacing the LOO calculation in that chunk with a posterior predictive check of the monotone I-spline. Set the seed to 1, simulate replicated counts $\tilde{y}_{i}^{(s)} \sim \text{Bin}(n_i, p_i^{(s)})$ across all `3,000` draws and 19 distances, compute the Pearson $\chi^2$ discrepancy $\sum_{i=1}^{19} (y_i - n_i p_i^{(s)})^2 / (n_i p_i^{(s)}(1 - p_i^{(s)}))$ for both the observed data and $\tilde{y}^{(s)}$, and display their medians (rounded to 1 decimal place) and the posterior predictive $p$-value $\Pr(T(\tilde{y}, \theta) \ge T(y, \theta))$ (rounded to 3 decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-10
+#| echo: false
+learnr2::question(
+  "Replace the LOO calculation in that chunk with a posterior predictive check of the monotone I-spline. Set the seed to 1, simulate replicated counts y_tilde_i^(s) ~ Bin(n_i, p_i^(s)) across all 3,000 draws and 19 distances, compute the Pearson chi-square discrepancy sum((y_i - n_i p_i^(s))^2 / (n_i p_i^(s) (1 - p_i^(s)))) for both the observed data and y_tilde^(s), and display their medians (rounded to 1 decimal place) and the posterior predictive p-value Pr(T(y_tilde, theta) >= T(y, theta)) (rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-10-answer
+#| echo: true
+set.seed(1)
+S2 <- nrow(p_m_draws)
+y_rep_m <- matrix(
+  rbinom(S2 * nrow(golf), size = rep(golf$n, each = S2),
+         prob = as.numeric(p_m_draws)),
+  nrow = S2, ncol = nrow(golf)
+)
+n_mat <- matrix(golf$n, nrow = S2, ncol = nrow(golf), byrow = TRUE)
+y_mat <- matrix(golf$y, nrow = S2, ncol = nrow(golf), byrow = TRUE)
+
+chi2_obs <- rowSums((y_mat - n_mat * p_m_draws)^2 /
+                    (n_mat * p_m_draws * (1 - p_m_draws)))
+chi2_rep <- rowSums((y_rep_m - n_mat * p_m_draws)^2 /
+                    (n_mat * p_m_draws * (1 - p_m_draws)))
+
+tibble(obs_chi2_median = round(median(chi2_obs), 1),
+       rep_chi2_median = round(median(chi2_rep), 1),
+       ppc_p_value = round(mean(chi2_rep >= chi2_obs), 3))
+```
+
+###
+
+The posterior predictive $p$-value of `0.092` (observed $\chi^2$ median `27.4` vs replicated `18.1` on 19 binomial bins) shows mild extra-binomial scatter—mainly the 14-foot spike—without rejecting the binomial monotone spline, though putt-to-putt differences in green slope could justify a beta-binomial overdispersion term.
+
+### Exercise 11
+
+Replace the predictive check in that chunk with a rough comparison plot across the smooth grid `dist_grid`: evaluate both models' posterior medians and 95% credible bands on `dist_grid`, plot the 95% ribbons and median curves colored by model, and overlay the 19 observed putting proportions `y / n` as points. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-11
+#| echo: false
+learnr2::question(
+  "Replace the predictive check in that chunk with a rough comparison plot across the smooth grid dist_grid: evaluate both models' posterior medians and 95% credible bands on dist_grid, plot the 95% ribbons and median curves colored by model, and overlay the 19 observed putting proportions y / n as points. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-11-answer
+#| echo: true
+#| fig-alt: "Line chart of golf putting success probabilities from 0.1 to 0.95 across distances of 2 to 20 feet, showing 19 observed proportions as black points alongside overlaid posterior median curves and 95% credible ribbons for the unconstrained B-spline and monotone I-spline. Both curves track closely from 2 to 12 feet, while beyond 15 feet the unconstrained ribbon flares wide and flattens upward whereas the monotone ribbon stays narrow and continues decreasing."
+X_grid <- cbind(1, predict(bs(golf$distance, df = 7), newx = dist_grid))
+grid_u <- plogis(mh_u$draws %*% t(X_grid))
+grid_m <- plogis(mh_m$draws[, 1] + (-exp(mh_m$draws[, -1])) %*% t(I_grid))
+
+golf_curves <- bind_rows(
+  tibble(model = "Unconstrained B-spline",
+         distance = dist_grid,
+         median = apply(grid_u, 2, median),
+         lower95 = apply(grid_u, 2, quantile, 0.025),
+         upper95 = apply(grid_u, 2, quantile, 0.975)),
+  tibble(model = "Monotone I-spline",
+         distance = dist_grid,
+         median = apply(grid_m, 2, median),
+         lower95 = apply(grid_m, 2, quantile, 0.025),
+         upper95 = apply(grid_m, 2, quantile, 0.975))
+)
+
+golf_curves |>
+  ggplot(aes(x = distance, y = median, color = model, fill = model)) +
+  geom_ribbon(aes(ymin = lower95, ymax = upper95), alpha = 0.2, color = NA) +
+  geom_line(linewidth = 0.9) +
+  geom_point(data = golf, aes(x = distance, y = y / n),
+             inherit.aes = FALSE)
+```
+
+###
+
+Where data are abundant on short putts (1,443 attempts at 2 feet, 694 at 3 feet), both 7-basis splines agree almost identically. Beyond 14 feet, where sample sizes drop below 200 per foot, the unconstrained 95% band flares upward toward 21.2% at 20 feet while the monotone band stays tight and downward-sloping.
+
+### Exercise 12
+
+Improve the plot. Add 95% binomial error bars (`y / n +/- 1.96 * sqrt((y / n) * (1 - y / n) / n)`) to the observed proportions, highlight the 14-foot bump with a subtle callout label, format the y-axis as percentages, and use a minimal theme. Add a Title Case title, a takeaway subtitle, human-readable axis and legend labels with units, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-12
+#| echo: false
+learnr2::question(
+  "Improve the plot. Add 95% binomial error bars (y / n +/- 1.96 * sqrt((y / n) * (1 - y / n) / n)) to the observed proportions, highlight the 14-foot bump with a subtle callout label, format the y-axis as percentages, and use a minimal theme. Add a Title Case title, a takeaway subtitle, human-readable axis and legend labels with units, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monotone-basis-functions-for-golf-putting-12-answer
+#| echo: true
+#| fig-alt: "Line chart of professional golf putting make rates from 0% to 100% by putt distance from 2 to 20 feet, showing observed make rates with 95% binomial error bars, an annotation at the 14-foot sampling bump (31.0%), and posterior medians with 95% credible ribbons for the unconstrained B-spline and monotone I-spline. Enforcing non-increasing probabilities smooths across the 14-foot and 18-foot bumps and halves posterior uncertainty at 20 feet."
+X_grid <- cbind(1, predict(bs(golf$distance, df = 7), newx = dist_grid))
+grid_u <- plogis(mh_u$draws %*% t(X_grid))
+grid_m <- plogis(mh_m$draws[, 1] + (-exp(mh_m$draws[, -1])) %*% t(I_grid))
+
+golf_curves <- bind_rows(
+  tibble(model = "Monotone I-spline",
+         distance = dist_grid,
+         median = apply(grid_m, 2, median),
+         lower95 = apply(grid_m, 2, quantile, 0.025),
+         upper95 = apply(grid_m, 2, quantile, 0.975)),
+  tibble(model = "Unconstrained B-spline",
+         distance = dist_grid,
+         median = apply(grid_u, 2, median),
+         lower95 = apply(grid_u, 2, quantile, 0.025),
+         upper95 = apply(grid_u, 2, quantile, 0.975))
+)
+
+golf_obs <- golf |>
+  mutate(p = y / n,
+         se = sqrt(p * (1 - p) / n))
+
+golf_curves |>
+  ggplot(aes(x = distance, y = median, color = model, fill = model)) +
+  geom_ribbon(aes(ymin = lower95, ymax = upper95), alpha = 0.22, color = NA) +
+  geom_line(linewidth = 1) +
+  geom_errorbar(data = golf_obs,
+                aes(x = distance, y = p,
+                    ymin = p - 1.96 * se, ymax = p + 1.96 * se),
+                inherit.aes = FALSE, width = 0.25, alpha = 0.45) +
+  geom_point(data = golf_obs, aes(x = distance, y = p),
+             inherit.aes = FALSE, size = 1.9) +
+  annotate("text", x = 14.3, y = 0.355,
+           label = "14 ft: 54/174 (31.0%)", hjust = 0, size = 3.2) +
+  scale_y_continuous(labels = scales::label_percent()) +
+  theme_minimal() +
+  labs(title = "Professional Golf Putting Success by Distance Under Spline Models",
+       subtitle = "Monotone I-splines eliminate upward bends in 81% of unconstrained draws and halve 20-foot uncertainty",
+       x = "Putt distance (feet)",
+       y = "Probability of making putt",
+       color = "Basis model",
+       fill = "Basis model",
+       caption = "Lines and bands: posterior medians and 95% intervals (3,000 Metropolis draws). Bars: raw rates +/- 1.96 SE\nSource: Berry (1996), Bayesian Data Analysis, 3rd edition, Table 19.1")
+```
+
+###
+
+Shape constraints act as informative structural priors: they rule out curves we know are false before seeing a single putt, turning sampling bumps at 14 and 18 feet into tighter intervals and stronger out-of-sample predictions (`+4.15` LOO log-density units). When multiple predictors enter in Section 20.3, additive expansions $\mu(x) = \mu_0 + \sum_{j=1}^p \beta_j(x_j)$ let you place monotone bases on selected predictors while keeping others unconstrained.
+
+## Summary
+
+This tutorial covered Chapter 20: Basis Function Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how to represent an unknown regression curve as a weighted sum of local B-spline basis functions, how a hierarchical smoothing prior prevents overfitting and boundary explosions while averaging over how smooth the curve is, and how integrated spline bases with sign-constrained weights enforce monotone dose-response shapes in non-normal models.
+
+For the difference-penalty formulation behind Bayesian P-splines, read Paul Eilers and Brian Marx's "[Flexible Smoothing with B-splines and Penalties](https://doi.org/10.1214/ss/1038425655)," in *Statistical Science*, and Stefan Lang and Andreas Brezger's "[Bayesian P-Splines](https://doi.org/10.1198/1061860043010)," in *Journal of Computational and Graphical Statistics*. For integrated monotone spline bases, read J. O. Ramsay's "[Monotone Regression Splines in Action](https://doi.org/10.1214/ss/1177012761)," in *Statistical Science*.
+
+### Exercise 1
+
+Render one last time. Your page should show your finished plots from both sections. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your finished plots from both sections. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/basis-function-models/blob/main/analysis.qmd
+```
+
+###
+
+Section 20.2 also introduces heavy-tailed independent shrinkage priors such as the generalized double Pareto, $p(\beta_h \mid \xi, \alpha) = \frac{1}{2\xi}(1 + |\beta_h| / (\alpha \xi))^{-(\alpha + 1)}$, which behaves like a Laplace lasso penalty near zero to crush unneeded basis functions while keeping Cauchy-like tails so sharp local jumps are not overshrunk.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/basis-function-models/
+```
+
+###
+
+When predictors interact so strongly that an additive sum $\sum_{j=1}^p \beta_j(x_j)$ misses the surface shape, Section 20.3 forms tensor-product bases $\prod_{j=1}^p b_{j h_j}(x_j)$ with shrinkage priors on the multi-way coefficient array, or hands the surface over to Chapter 21's Gaussian processes.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "basis-function-models")
+```

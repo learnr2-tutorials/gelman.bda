@@ -1,0 +1,1300 @@
+---
+title: "Modal and Distributional Approximations"
+subtitle: "Posterior modes, EM, and boundary-avoiding priors, plus Laplace and variational approximations."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 13
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+dir.create("data", showWarnings = FALSE)
+file.copy(system.file("tutorials", "hierarchical-models", "data",
+                      "schools.csv", package = "gelman.bda"), "data")
+file.copy(system.file("tutorials", "multiparameter-models", "data",
+                      "bioassay.csv", package = "gelman.bda"), "data")
+library(tidyverse)
+schools <- read_csv("data/schools.csv", show_col_types = FALSE)
+bioassay <- read_csv("data/bioassay.csv", show_col_types = FALSE)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 13: Modal and Distributional Approximations from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn why joint posterior modes fail in hierarchical models, how the expectation-maximization (EM) algorithm finds marginal posterior modes and why boundary-avoiding priors keep those modes away from zero, and how Laplace and mean-field variational approximations trade posterior covariance for fast deterministic inference.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `modal-approximations`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Modal and Distributional Approximations"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named modal-approximations. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Modal and Distributional Approximations\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Markov chain simulation explores a posterior by random steps, which can take hours on large datasets or high-dimensional models. Deterministic approximations find a mode or fit a tractable density by optimization instead, serving both as fast stand-alone summaries and as starting distributions for simulation.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+```
+
+###
+
+Every optimizer in this tutorial uses base R's `optim()` and `optimize()` alongside **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**. [Stan](https://mc-stan.org/) also ships optimization, Laplace approximation, and variational inference engines, and writing the updates directly in R reveals what those engines maximize and where they cut corners.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `modal-approximations` repo. Download `schools.csv` into it from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/hierarchical-models/data/schools.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the modal-approximations repo. Download schools.csv into it from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/hierarchical-models/data/schools.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+schools.csv
+```
+
+###
+
+`schools.csv` holds the eight randomized SAT-V coaching experiments from the book's Table 5.2. Chapter 13 returns to these eight schools twice, first to show why posterior modes misbehave near zero between-school variation and then to test variational inference.
+
+## Posterior modes, EM, and boundary-avoiding priors
+
+In the eight-schools model, each school's observed estimate $y_j$ has known standard error $\sigma_j$, and the true school effects follow $\theta_j \sim \text{N}(\mu, \tau^2)$ for $j = 1, \dots, 8$. Under a flat hyperprior $p(\mu, \tau) \propto 1$ on $\tau > 0$, searching for the mode of the ten-dimensional joint posterior $p(\theta, \mu, \tau \mid y)$ leads straight into a trap.
+
+### Exercise 1
+
+Start a new chunk that reads `data/schools.csv` into a tibble named `schools`, keeping the message about column types out of the rendered page, and prints `schools`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/schools.csv into a tibble named schools, keeping the message about column types out of the rendered page, and prints schools. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-1-answer
+#| echo: true
+schools <- read_csv("data/schools.csv", show_col_types = FALSE)
+
+schools
+```
+
+###
+
+The observed coaching estimates run from `-3` points in School C to `28` points in School A, with standard errors `sigma` between `9` and `18` points. Because every standard error is comparable to the spread across schools, the data allow both moderate variation across schools and almost none at all.
+
+### Exercise 2
+
+Up to an additive constant, the log joint posterior density under $p(\mu, \tau) \propto 1$ is the sum of the eight data log-densities and the eight population log-densities:
+
+$$
+\log p(\theta, \mu, \tau \mid y) = \sum_{j=1}^{8} \log \text{N}(y_j \mid \theta_j, \sigma_j^2) + \sum_{j=1}^{8} \log \text{N}(\theta_j \mid \mu, \tau^2) + \text{constant}
+$$
+
+Replace the printing of `schools` with a calculation along the ridge where every $\theta_j$ equals the precision-weighted mean $\hat{\mu} = \sum_j (y_j / \sigma_j^2) / \sum_j (1 / \sigma_j^2)$. For `tau` equal to `10`, `1`, `0.1`, `0.01`, and `0.001`, compute `mu` and `log_joint`, the sum of `dnorm(y, mu, sigma, log = TRUE)` plus `dnorm(mu, mu, tau, log = TRUE)` across all eight schools. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-2
+#| echo: false
+learnr2::question(
+  "Replace the printing of schools with a calculation along the ridge where every theta_j equals the precision-weighted mean mu = sum(y / sigma^2) / sum(1 / sigma^2). For tau equal to 10, 1, 0.1, 0.01, and 0.001, compute mu and log_joint, the sum of dnorm(y, mu, sigma, log = TRUE) plus dnorm(mu, mu, tau, log = TRUE) across all eight schools. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-2-answer
+#| echo: true
+schools <- read_csv("data/schools.csv", show_col_types = FALSE)
+
+tibble(tau = c(10, 1, 0.1, 0.01, 0.001)) |>
+  cross_join(schools) |>
+  summarize(mu = sum(y / sigma^2) / sum(1 / sigma^2),
+            log_joint = sum(dnorm(y, mu, sigma, log = TRUE)) +
+              sum(dnorm(mu, mu, tau, log = TRUE)),
+            .by = tau)
+```
+
+###
+
+Every tenfold drop in `tau` raises `log_joint` by `18.42`, which is $8 \ln 10$, climbing from `-55.4` at `tau = 10` to `+18.2` at `tau = 0.001` without bound. When $\theta_j = \mu$ for all eight schools, the exponent $-(\theta_j - \mu)^2 / (2\tau^2)$ vanishes while the normalizing factor $\tau^{-8}$ diverges to $+\infty$ as $\tau \to 0$.
+
+### Exercise 3
+
+Section 13.1 introduces *conditional maximization* (stepwise ascent), which updates one parameter block at a time to its conditional mode. Given $\mu$ and $\tau$, each $\theta_j$ is maximized at $(1 - B_j) y_j + B_j \mu$ with $B_j = \sigma_j^2 / (\sigma_j^2 + \tau^2)$. Given $\theta$, $\mu$ is maximized at $\bar{\theta}$ and $\tau$ at $\sqrt{\frac{1}{8}\sum_j (\theta_j - \mu)^2}$.
+
+Replace the ridge table so the first chunk only reads `schools`. Start a new chunk that initializes `mu_cur` at `mean(schools$y)` and `tau_cur` at `10`, runs 6 conditional maximization steps in a `for` loop, and prints a tibble with `step`, `mu`, `tau`, `theta_A`, and `log_joint` at each step. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-3
+#| echo: false
+learnr2::question(
+  "Replace the ridge table so the first chunk only reads schools. Start a new chunk that initializes mu_cur at mean(schools$y) and tau_cur at 10, runs 6 conditional maximization steps in a for loop updating theta, mu, and tau to their conditional modes, and prints a tibble with step, mu, tau, theta_A, and log_joint at each step. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-3-answer
+#| echo: true
+mu_cur <- mean(schools$y)
+tau_cur <- 10
+cm_steps <- vector("list", 6)
+
+for (step in 1:6) {
+  B <- schools$sigma^2 / (schools$sigma^2 + tau_cur^2)
+  theta_cur <- (1 - B) * schools$y + B * mu_cur
+  mu_cur <- mean(theta_cur)
+  tau_cur <- sqrt(mean((theta_cur - mu_cur)^2))
+  log_joint <- sum(dnorm(schools$y, theta_cur, schools$sigma, log = TRUE)) +
+    sum(dnorm(theta_cur, mu_cur, tau_cur, log = TRUE))
+  cm_steps[[step]] <- tibble(step = step, mu = mu_cur, tau = tau_cur,
+                             theta_A = theta_cur[1], log_joint = log_joint)
+}
+
+bind_rows(cm_steps)
+```
+
+###
+
+In six steps, conditional maximization drives `tau` from `10` down to `3.70`, `0.820`, `0.0449`, `1.23e-9`, and finally `0`, where `log_joint` hits `Inf` and `theta_A` locks onto `8.43`. That infinite spike carries zero posterior volume because the width of the ridge in eight-dimensional $\theta$-space shrinks like $\tau^8$.
+
+### Exercise 4
+
+Because the joint mode is degenerate, Section 13.5 factors out the local parameters $\theta_1, \dots, \theta_8$ and works with the marginal posterior $p(\tau \mid y)$ from equation (5.21):
+
+$$
+\log p(\tau \mid y) = \log p(\tau) + \frac{1}{2}\log V_\mu + \sum_{j=1}^{8} \log \text{N}\!\left(y_j \,\middle|\, \hat{\mu},\, \sigma_j^2 + \tau^2\right) + \text{constant}
+$$
+
+Replace the loop chunk with a chunk that builds `tau_grid` for `tau` from `0.01` to `40` by `0.01`, computing `mu_hat`, `V_mu`, `log_marg` (the log marginal likelihood above without $\log p(\tau)$), and normalized `post_flat` under $p(\tau) \propto 1$. Then set the seed to `1`, draw 10,000 values of `tau` weighted by `post_flat` with replacement, and print the central 50% and 95% intervals and median alongside the grid mode `tau_grid$tau[which.max(tau_grid$post_flat)]` in a column `mode`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-4
+#| echo: false
+learnr2::question(
+  "Replace the loop chunk with a chunk that builds tau_grid for tau from 0.01 to 40 by 0.01, computing mu_hat, V_mu, log_marg, and normalized post_flat under a flat prior on tau. Then set the seed to 1, draw 10,000 values of tau weighted by post_flat with replacement, and print the central 50% and 95% intervals and median alongside the grid mode in a column mode. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-4-answer
+#| echo: true
+tau_grid <- tibble(tau = seq(0.01, 40, by = 0.01)) |>
+  cross_join(schools) |>
+  summarize(mu_hat = sum(y / (sigma^2 + tau^2)) / sum(1 / (sigma^2 + tau^2)),
+            V_mu = 1 / sum(1 / (sigma^2 + tau^2)),
+            log_marg = 0.5 * log(V_mu) +
+              sum(dnorm(y, mu_hat, sqrt(sigma^2 + tau^2), log = TRUE)),
+            .by = tau) |>
+  mutate(post_flat = exp(log_marg - max(log_marg)),
+         post_flat = post_flat / sum(post_flat))
+
+set.seed(1)
+tau_grid |>
+  slice_sample(n = 10000, weight_by = post_flat, replace = TRUE) |>
+  reframe(level = c(0.50, 0.95),
+          mode = tau_grid$tau[which.max(tau_grid$post_flat)],
+          median = median(tau),
+          lower = quantile(tau, (1 - level) / 2),
+          upper = quantile(tau, (1 + level) / 2))
+```
+
+###
+
+Integrating out $\theta$ and $\mu$ keeps the density finite everywhere, yet under a flat prior the marginal posterior mode still sits at the boundary (`0.01`, approaching $\hat{\tau} = 0$). Meanwhile, the posterior median is `5.24` with a 50% interval from `2.42` to `9.08` and a 95% interval reaching `20.1`.
+
+### Exercise 5
+
+In larger hierarchical models where $p(\tau \mid y)$ has no simple closed-form maximizer, Section 13.4 uses the *EM algorithm*, treating $(\theta_1, \dots, \theta_8, \mu)$ as missing data. At iteration $t$ with current guess $\tau^{\text{old}}$:
+
+$$
+\text{E}_{\text{old}}\!\left[(\theta_j - \mu)^2\right] = (\tilde{\theta}_j - \hat{\mu})^2 + V_j + (1 - B_j)^2 V_\mu, \qquad \tau^{\text{new}} = \sqrt{\frac{1}{8}\sum_{j=1}^{8} \text{E}_{\text{old}}\!\left[(\theta_j - \mu)^2\right]}
+$$
+
+where $\tilde{\theta}_j = (1 - B_j) y_j + B_j \hat{\mu}$ and $V_j = (1 - B_j)\sigma_j^2$. Keep the `tau_grid` definition in its chunk and remove the sampling step below it. Start a new chunk that runs 2,000 EM iterations starting from `tau_em <- 15`, records `iter`, `tau`, and `log_post` (the exact `log_marg` at `tau_em`), and prints rows `1`, `5`, `20`, `100`, `500`, and `2000`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-5
+#| echo: false
+learnr2::question(
+  "Keep the tau_grid definition in its chunk and remove the sampling step below it. Start a new chunk that runs 2,000 EM iterations under the flat prior starting from tau_em <- 15, records iter, tau, and log_post at each step, and prints rows 1, 5, 20, 100, 500, and 2000. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-5-answer
+#| echo: true
+tau_em <- 15
+em_flat_list <- vector("list", 2000)
+
+for (iter in 1:2000) {
+  V_mu <- 1 / sum(1 / (schools$sigma^2 + tau_em^2))
+  mu_hat <- V_mu * sum(schools$y / (schools$sigma^2 + tau_em^2))
+  log_marg <- 0.5 * log(V_mu) +
+    sum(dnorm(schools$y, mu_hat, sqrt(schools$sigma^2 + tau_em^2), log = TRUE))
+  B <- schools$sigma^2 / (schools$sigma^2 + tau_em^2)
+  theta_tilde <- (1 - B) * schools$y + B * mu_hat
+  V_j <- (1 - B) * schools$sigma^2
+  E_sq <- (theta_tilde - mu_hat)^2 + V_j + (1 - B)^2 * V_mu
+  em_flat_list[[iter]] <- tibble(iter = iter, tau = tau_em, log_post = log_marg)
+  tau_em <- sqrt(mean(E_sq))
+}
+
+em_flat <- bind_rows(em_flat_list)
+
+em_flat |>
+  filter(iter %in% c(1, 5, 20, 100, 500, 2000))
+```
+
+###
+
+`log_post` climbs monotonically from `-30.2` at iteration 1 to `-28.3`, confirming Section 13.4's monotone-ascent property, while `tau` drifts steadily toward the boundary (`4.31` at step 20, `0.972` at step 500, `0.493` at step 2,000). Convergence slows near zero because `1 - B` vanishes as $\tau \to 0$, so almost all information about $\tau$ is missing from the data.
+
+### Exercise 6
+
+Plugging the flat-prior marginal mode $\hat{\tau} = 0$ into $p(\theta_j \mid \hat{\tau}, y)$ turns *empirical Bayes* into complete pooling, giving every school $\text{N}(7.69, 4.07^2)$. How badly does that understate uncertainty for School A, where $y_A = 28$ and $\sigma_A = 15$?
+
+Start a new chunk. Set the seed to `1`. Draw 10,000 posterior samples from `tau_grid` under `post_flat`, simulate `mu` and School A's effect `theta_A`, and bind a two-row comparison table for `"Empirical Bayes (tau = 0)"` and `"Full Bayes (flat prior)"` showing `mean`, `sd`, `lower_95`, `upper_95`, and `prob_gt_15` (the posterior probability that $\theta_A > 15$). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-6
+#| echo: false
+learnr2::question(
+  "Start a new chunk. Set the seed to 1. Draw 10,000 posterior samples from tau_grid under post_flat, simulate mu and School A's effect theta_A, and bind a two-row comparison table for \"Empirical Bayes (tau = 0)\" and \"Full Bayes (flat prior)\" showing mean, sd, lower_95, upper_95, and prob_gt_15 (the posterior probability that theta_A > 15). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-6-answer
+#| echo: true
+mu_pooled <- sum(schools$y / schools$sigma^2) / sum(1 / schools$sigma^2)
+se_pooled <- sqrt(1 / sum(1 / schools$sigma^2))
+
+set.seed(1)
+exact_flat_A <- tau_grid |>
+  slice_sample(n = 10000, weight_by = post_flat, replace = TRUE) |>
+  mutate(mu = rnorm(n(), mu_hat, sqrt(V_mu)),
+         V_A = 1 / (1 / 15^2 + 1 / tau^2),
+         theta_A = rnorm(n(), V_A * (28 / 15^2 + mu / tau^2), sqrt(V_A)))
+
+bind_rows(
+  tibble(method = "Empirical Bayes (tau = 0)",
+         mean = mu_pooled,
+         sd = se_pooled,
+         lower_95 = qnorm(0.025, mu_pooled, se_pooled),
+         upper_95 = qnorm(0.975, mu_pooled, se_pooled),
+         prob_gt_15 = 1 - pnorm(15, mu_pooled, se_pooled)),
+  exact_flat_A |>
+    summarize(method = "Full Bayes (flat prior)",
+              mean = mean(theta_A),
+              sd = sd(theta_A),
+              lower_95 = quantile(theta_A, 0.025),
+              upper_95 = quantile(theta_A, 0.975),
+              prob_gt_15 = mean(theta_A > 15))
+)
+```
+
+###
+
+Plugging in $\hat{\tau} = 0$ cuts School A's posterior standard deviation in half (`4.07` against `8.37`) and shrinks its 95% upper bound from `31.8` points to `15.7` points. Under full Bayes, School A has a `27.0%` chance of an effect above 15 points, whereas empirical Bayes at the boundary mode puts that chance at `3.6%`.
+
+### Exercise 7
+
+When inference will rely on a posterior mode, Section 13.2 recommends a *boundary-avoiding prior* such as $\tau \sim \text{Gamma}(2, 0.1)$, whose density $p(\tau) \propto \tau e^{-0.1\tau}$ starts at zero when $\tau = 0$ and rises linearly without walling off small positive values the way an inverse-gamma prior does.
+
+Update the `tau_grid` chunk to also compute `log_post_gamma = log_marg + dgamma(tau, shape = 2, rate = 0.1, log = TRUE)` and normalized `post_gamma`. In the School A chunk, replace the code with `slice_max(tau_grid, post_gamma, n = 1)` to inspect the new marginal posterior mode. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-7
+#| echo: false
+learnr2::question(
+  "Update the tau_grid chunk to also compute log_post_gamma = log_marg + dgamma(tau, shape = 2, rate = 0.1, log = TRUE) and normalized post_gamma. In the School A chunk, replace the code with slice_max(tau_grid, post_gamma, n = 1) to inspect the new marginal posterior mode. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-7-answer
+#| echo: true
+tau_grid <- tibble(tau = seq(0.01, 40, by = 0.01)) |>
+  cross_join(schools) |>
+  summarize(mu_hat = sum(y / (sigma^2 + tau^2)) / sum(1 / (sigma^2 + tau^2)),
+            V_mu = 1 / sum(1 / (sigma^2 + tau^2)),
+            log_marg = 0.5 * log(V_mu) +
+              sum(dnorm(y, mu_hat, sqrt(sigma^2 + tau^2), log = TRUE)),
+            .by = tau) |>
+  mutate(post_flat = exp(log_marg - max(log_marg)),
+         post_flat = post_flat / sum(post_flat),
+         log_post_gamma = log_marg + dgamma(tau, shape = 2, rate = 0.1, log = TRUE),
+         post_gamma = exp(log_post_gamma - max(log_post_gamma)),
+         post_gamma = post_gamma / sum(post_gamma))
+
+tau_grid |>
+  slice_max(post_gamma, n = 1)
+```
+
+###
+
+Multiplying the flat-prior marginal likelihood by $\text{Gamma}(2, 0.1)$ moves the marginal mode from the boundary to `tau = 5.12`, right next to the flat-prior posterior median of `5.24`. At `tau = 5.12`, the conditional mean `mu_hat` rises slightly from `7.69` to `7.86` and `V_mu` widens from `16.6` to `20.4`.
+
+### Exercise 8
+
+Adding $\log p(\tau) = \log \tau - 0.1\tau + \text{constant}$ changes only the M-step of EM. With $S = \sum_{j=1}^{8} \text{E}_{\text{old}}[(\theta_j - \mu)^2]$, the penalized expected log joint posterior is:
+
+$$
+Q(\tau \mid \tau^{\text{old}}) = -7 \log \tau - 0.1\tau - \frac{S}{2\tau^2}
+$$
+
+Replace the `slice_max()` call with a 50-iteration EM loop starting from `tau_em_g <- 15` that uses `optimize()` on `c(1e-6, 100)` with `maximum = TRUE` for the M-step, stores `iter`, `tau`, and `log_post` (including `dgamma(tau_em_g, shape = 2, rate = 0.1, log = TRUE)`), saves `em_gamma`, and prints iterations `1`, `5`, `10`, `20`, `35`, and `50`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-8
+#| echo: false
+learnr2::question(
+  "Replace the slice_max() call with a 50-iteration EM loop starting from tau_em_g <- 15 that maximizes -7 * log(t) - 0.1 * t - S / (2 * t^2) with optimize() on c(1e-6, 100) in the M-step, stores iter, tau, and log_post, saves em_gamma, and prints iterations 1, 5, 10, 20, 35, and 50. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-8-answer
+#| echo: true
+tau_em_g <- 15
+em_gamma_list <- vector("list", 50)
+
+for (iter in 1:50) {
+  V_mu <- 1 / sum(1 / (schools$sigma^2 + tau_em_g^2))
+  mu_hat <- V_mu * sum(schools$y / (schools$sigma^2 + tau_em_g^2))
+  log_post <- 0.5 * log(V_mu) +
+    sum(dnorm(schools$y, mu_hat, sqrt(schools$sigma^2 + tau_em_g^2), log = TRUE)) +
+    dgamma(tau_em_g, shape = 2, rate = 0.1, log = TRUE)
+  B <- schools$sigma^2 / (schools$sigma^2 + tau_em_g^2)
+  theta_tilde <- (1 - B) * schools$y + B * mu_hat
+  V_j <- (1 - B) * schools$sigma^2
+  S <- sum((theta_tilde - mu_hat)^2 + V_j + (1 - B)^2 * V_mu)
+  em_gamma_list[[iter]] <- tibble(iter = iter, tau = tau_em_g, log_post = log_post)
+  tau_em_g <- optimize(\(t) -7 * log(t) - 0.1 * t - S / (2 * t^2),
+                       interval = c(1e-6, 100), maximum = TRUE)$maximum
+}
+
+em_gamma <- bind_rows(em_gamma_list)
+
+em_gamma |>
+  filter(iter %in% c(1, 5, 10, 20, 35, 50))
+```
+
+###
+
+With the boundary-avoiding prior in place, `log_post` rises monotonically from `-33.6` to `-32.0` and `tau` settles at `5.13` by iteration 50 (`5.12` at full convergence), matching the grid mode without ever getting trapped near zero. Because $\tau$ stays bounded away from zero, the fraction of observed information stays positive and EM converges in dozens of steps rather than thousands.
+
+### Exercise 9
+
+How well does the conditional posterior $p(\theta_j \mid \hat{\tau}, y)$ at the penalized mode $\hat{\tau} = 5.12$ approximate full Bayesian inference across all eight schools? Given $\tau$, averaging over $\mu \sim \text{N}(\hat{\mu}, V_\mu)$ gives each $\theta_j$ mean $(1 - B_j) y_j + B_j \hat{\mu}$ and variance $(1 - B_j)\sigma_j^2 + B_j^2 V_\mu$.
+
+Start a new chunk. Set the seed to `1`. Draw 10,000 exact samples of `(tau, mu, theta)` across all eight schools under `post_flat`, summarize `full_mean` and `full_sd` by school, and add `eb_zero_mean`, `eb_zero_sd` (at $\tau = 0$) alongside `eb_gamma_mean`, `eb_gamma_sd` (at `tau_em_g`). Print the table. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-9
+#| echo: false
+learnr2::question(
+  "Start a new chunk. Set the seed to 1. Draw 10,000 exact samples of (tau, mu, theta) across all eight schools under post_flat, summarize full_mean and full_sd by school, and add eb_zero_mean and eb_zero_sd (at tau = 0) alongside eb_gamma_mean and eb_gamma_sd (at tau_em_g). Print the table. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-9-answer
+#| echo: true
+V_mu_g <- 1 / sum(1 / (schools$sigma^2 + tau_em_g^2))
+mu_g <- V_mu_g * sum(schools$y / (schools$sigma^2 + tau_em_g^2))
+B_g <- schools$sigma^2 / (schools$sigma^2 + tau_em_g^2)
+
+set.seed(1)
+tau_grid |>
+  slice_sample(n = 10000, weight_by = post_flat, replace = TRUE) |>
+  mutate(draw = row_number(),
+         mu = rnorm(n(), mu_hat, sqrt(V_mu))) |>
+  select(draw, tau, mu) |>
+  cross_join(schools) |>
+  mutate(V_j = 1 / (1 / sigma^2 + 1 / tau^2),
+         theta = rnorm(n(), V_j * (y / sigma^2 + mu / tau^2), sqrt(V_j))) |>
+  summarize(full_mean = mean(theta),
+            full_sd = sd(theta),
+            .by = c(school, y, sigma)) |>
+  mutate(eb_zero_mean = sum(y / sigma^2) / sum(1 / sigma^2),
+         eb_zero_sd = sqrt(1 / sum(1 / sigma^2)),
+         eb_gamma_mean = (1 - B_g) * y + B_g * mu_g,
+         eb_gamma_sd = sqrt((1 - B_g) * sigma^2 + B_g^2 * V_mu_g))
+```
+
+###
+
+Moving the plug-in estimate from $\hat{\tau} = 0$ to $\hat{\tau} = 5.12$ restores partial pooling, lifting School A's mean from `7.69` to `9.97` (against `11.4` under full Bayes) and School G's from `7.69` to `9.97` (against `10.7`). Even at $\hat{\tau} = 5.12$, fixing $\tau$ at a single number leaves `eb_gamma_sd` (`5.61` to `6.46`) smaller than `full_sd` (`6.34` to `8.24`) in every school because it ignores posterior uncertainty in $\tau$.
+
+### Exercise 10
+
+Remove the EM printing lines in the two EM chunks so those chunks only build `em_flat` and `em_gamma`. Replace the table in the chunk you just wrote with a rough line plot of the marginal posterior densities of `tau` on `tau_grid`: divide `post_flat` and `post_gamma` by the grid step `0.01` so both integrate to 1, pivot them longer, plot density against `tau` from `0` to `30` colored by prior, and add dashed vertical lines at `0` and `5.12`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-10
+#| echo: false
+learnr2::question(
+  "Remove the EM printing lines in the two EM chunks so those chunks only build em_flat and em_gamma. Replace the table in the chunk you just wrote with a rough line plot of the marginal posterior densities of tau on tau_grid: divide post_flat and post_gamma by the grid step 0.01 so both integrate to 1, pivot them longer, plot density against tau from 0 to 30 colored by prior, and add dashed vertical lines at 0 and 5.12. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-10-answer
+#| echo: true
+#| fig-alt: "Line chart of marginal posterior density on the y-axis against tau from 0 to 30 on the x-axis for two priors, with dashed vertical lines at 0 and 5.12. The flat-prior curve is highest at 0 and slopes steadily down, while the Gamma(2, 0.1) curve starts at 0, peaks at 5.12, and closely tracks the right tail beyond 7."
+tau_grid |>
+  filter(tau <= 30) |>
+  transmute(tau,
+            `Flat prior` = post_flat / 0.01,
+            `Gamma(2, 0.1) prior` = post_gamma / 0.01) |>
+  pivot_longer(-tau, names_to = "prior", values_to = "density") |>
+  ggplot(aes(x = tau, y = density, color = prior)) +
+  geom_line() +
+  geom_vline(xintercept = c(0, 5.12), linetype = "dashed")
+```
+
+###
+
+Under the flat prior, the density is highest right at `tau = 0` (`0.103`), even though almost all the area under that curve lies to the right of `2`. Under $\text{Gamma}(2, 0.1)$, the density drops to `0` at the boundary and peaks at `5.12` (`0.097`), while keeping nearly the same tail across `tau` from `7` to `30`.
+
+### Exercise 11
+
+Improve the plot. Add a dotted vertical line at `5.24`, the exact posterior median of $\tau$ under the flat prior, and label both the boundary mode (`0`) and the penalized mode (`5.12`). Because density height has no direct unit interpretation, drop the y-axis label, text, and tick marks. Add a title, an x-axis label with units, a legend title, a subtitle stating the main finding, and a caption giving the source, using `theme_minimal()`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Add a dotted vertical line at 5.24, the exact posterior median of tau under the flat prior, and label both the boundary mode (0) and the penalized mode (5.12). Drop the y-axis label, text, and tick marks. Add a title, an x-axis label with units, a legend title, a subtitle stating the main finding, and a caption giving the source, using theme_minimal(). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-11-answer
+#| echo: true
+#| fig-alt: "Line chart of the marginal posterior distribution of between-school standard deviation tau from 0 to 30 SAT-V points under a flat prior and a boundary-avoiding Gamma(2, 0.1) prior. Under the flat prior, EM converges to 0 on the boundary even though the exact posterior median is 5.24, whereas the Gamma(2, 0.1) prior moves the marginal mode to 5.12 right beside that median."
+tau_grid |>
+  filter(tau <= 30) |>
+  transmute(tau,
+            `Flat: p(tau) propto 1` = post_flat / 0.01,
+            `Boundary-avoiding: Gamma(2, 0.1)` = post_gamma / 0.01) |>
+  pivot_longer(-tau, names_to = "prior", values_to = "density") |>
+  ggplot(aes(x = tau, y = density, color = prior)) +
+  geom_line(linewidth = 0.9) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  geom_vline(xintercept = 5.12, linetype = "dashed") +
+  geom_vline(xintercept = 5.24, linetype = "dotted") +
+  annotate("text", x = 0.5, y = 0.101, label = "Flat EM mode = 0", hjust = 0, size = 3.3) +
+  annotate("text", x = 5.7, y = 0.097,
+           label = "Gamma EM mode = 5.12\n(Flat median = 5.24)", hjust = 0, size = 3.3) +
+  theme_minimal() +
+  theme(axis.text.y = element_blank(),
+        axis.ticks.y = element_blank()) +
+  labs(title = "Marginal Posterior of Between-School Variation Under Two Priors",
+       subtitle = "A flat prior sends EM to complete pooling (tau = 0), while Gamma(2, 0.1)\nkeeps the marginal mode at 5.12 points inside the bulk of the exact posterior",
+       x = "Between-school standard deviation, tau (SAT-V points)",
+       y = NULL,
+       color = "Prior on tau",
+       caption = "Dashed lines: EM marginal modes. Dotted line: exact flat-prior median (5.24).\nSource: Rubin (1981), Bayesian Data Analysis, 3rd edition, Sections 5.5, 13.2, and 13.4")
+```
+
+###
+
+A prior that is harmless when you average over the whole posterior can fail badly when you summarize by a mode. Choosing $\text{Gamma}(2, 0.1)$ adds a linear zero-avoiding penalty $\log \tau$ that vanishes at $\tau = 0$ without distorting the likelihood away from the boundary.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Find marginal posterior modes with EM and boundary-avoiding priors
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: posterior-modes-em-and-boundary-avoiding-priors-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Find marginal posterior modes with EM and boundary-avoiding priors In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+9b4e1d2 (HEAD -> main, origin/main) Find marginal posterior modes with EM and boundary-avoiding priors
+4f2a8c1 Create analysis.qmd
+1d0e7b5 Initial commit
+```
+
+###
+
+Even with a boundary-avoiding prior, plugging a single point estimate $\hat{\tau}$ into $p(\theta \mid \hat{\tau}, y)$ drops the uncertainty in $\tau$. Sections 13.3, 13.7, and 13.8 replace point modes with full distributional approximations.
+
+## Variational inference and Laplace approximations
+
+Section 13.3 approximates a posterior by a multivariate normal distribution fitted to the mode and curvature of $\log p(\theta \mid y)$ (*Laplace's method*), while Section 13.7 fits a factored density $q(\theta) = \prod_k q_k(\theta_k)$ by minimizing the Kullback-Leibler divergence $\text{KL}(q \Vert p)$ (*mean-field variational inference*). Comparing both methods against exact posterior draws on the two-parameter bioassay logistic model and the ten-parameter eight-schools model shows what each approximation gets right and what independence leaves behind.
+
+### Exercise 1
+
+Download `bioassay.csv` into your `data` directory from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/multiparameter-models/data/bioassay.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-1
+#| echo: false
+learnr2::question(
+  "Download bioassay.csv into your data directory from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/multiparameter-models/data/bioassay.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+bioassay.csv  schools.csv
+```
+
+###
+
+`bioassay.csv` records deaths out of 5 animals at four log-doses (`-0.86`, `-0.30`, `-0.05`, and `0.73` log g/ml). With only $n = 20$ animals and 0 deaths at the lowest dose plus 5 out of 5 at the highest, the logistic posterior $p(\alpha, \beta \mid y)$ under a flat prior is noticeably skewed and positively correlated.
+
+### Exercise 2
+
+Start a new chunk that reads `data/bioassay.csv` into `bioassay` (`show_col_types = FALSE`), evaluates the binomial-logistic log-likelihood on a $200 \times 200$ grid of `alpha` from `-4` to `10` and `beta` from `-5` to `45`, normalizes `posterior`, sets the seed to `1`, draws 10,000 rows into `bio_exact`, and prints the exact posterior means, standard deviations, and correlation of `alpha` and `beta`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/bioassay.csv into bioassay (show_col_types = FALSE), evaluates the binomial-logistic log-likelihood on a 200 by 200 grid of alpha from -4 to 10 and beta from -5 to 45, normalizes posterior, sets the seed to 1, draws 10,000 rows into bio_exact, and prints the exact posterior means, standard deviations, and correlation of alpha and beta. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-2-answer
+#| echo: true
+bioassay <- read_csv("data/bioassay.csv", show_col_types = FALSE)
+
+bio_grid <- expand_grid(alpha = seq(-4, 10, length.out = 200),
+                        beta = seq(-5, 45, length.out = 200)) |>
+  cross_join(bioassay) |>
+  summarize(log_post = sum(dbinom(deaths, animals,
+                                  plogis(alpha + beta * dose), log = TRUE)),
+            .by = c(alpha, beta)) |>
+  mutate(posterior = exp(log_post - max(log_post)),
+         posterior = posterior / sum(posterior))
+
+set.seed(1)
+bio_exact <- bio_grid |>
+  slice_sample(n = 10000, weight_by = posterior, replace = TRUE)
+
+bio_exact |>
+  summarize(alpha_mean = mean(alpha),
+            alpha_sd = sd(alpha),
+            beta_mean = mean(beta),
+            beta_sd = sd(beta),
+            corr = cor(alpha, beta))
+```
+
+###
+
+In the exact posterior, `alpha` has mean `1.33` and standard deviation `1.09`, `beta` has mean `11.6` and standard deviation `5.73`, and the two parameters share a strong positive correlation of `0.658`. Steep slopes require more positive intercepts to keep the middle doses near 50% mortality.
+
+### Exercise 3
+
+Section 13.3 constructs a *Laplace normal approximation* $\text{N}(\hat{\theta}, V_\theta)$ by maximizing $L(\theta) = \log p(\theta \mid y)$ to find $\hat{\theta}$ and inverting the negative Hessian matrix, $V_\theta = (-L''(\hat{\theta}))^{-1}$.
+
+Replace the summary at the end of the `bioassay` chunk with a new chunk that maximizes the bioassay log-likelihood using `optim(c(0, 0), ..., control = list(fnscale = -1), hessian = TRUE)`, computes `lap_cov <- solve(-bio_laplace$hessian)`, and prints a two-row tibble with `parameter`, `mode`, `sd`, `lower_95`, `upper_95`, and `corr`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-3
+#| echo: false
+learnr2::question(
+  "Replace the summary at the end of the bioassay chunk with a new chunk that maximizes the bioassay log-likelihood using optim(c(0, 0), ..., control = list(fnscale = -1), hessian = TRUE), computes lap_cov <- solve(-bio_laplace$hessian), and prints a two-row tibble with parameter, mode, sd, lower_95, upper_95, and corr. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-3-answer
+#| echo: true
+bio_log_post <- function(par) {
+  sum(dbinom(bioassay$deaths, bioassay$animals,
+             plogis(par[1] + par[2] * bioassay$dose), log = TRUE))
+}
+
+bio_laplace <- optim(c(0, 0), bio_log_post,
+                     control = list(fnscale = -1), hessian = TRUE)
+lap_cov <- solve(-bio_laplace$hessian)
+
+tibble(parameter = c("alpha", "beta"),
+       mode = bio_laplace$par,
+       sd = sqrt(diag(lap_cov)),
+       lower_95 = qnorm(0.025, mode, sd),
+       upper_95 = qnorm(0.975, mode, sd),
+       corr = cov2cor(lap_cov)[1, 2])
+```
+
+###
+
+Laplace's Hessian captures the positive tilt (`corr = 0.714`) and produces standard deviations (`1.02` and `4.87`) reasonably close to the exact values (`1.09` and `5.73`). Its weakness is location: centering at the mode `(0.847, 7.75)` misses the long upper-right tail, leaving its 95% interval for `beta` (`[-1.80, 17.3]`) crossing zero even though every exact draw has $\beta > 0$.
+
+### Exercise 4
+
+Now fit a *mean-field normal variational approximation* $q(\alpha, \beta) = \text{N}(\alpha \mid m_\alpha, s_\alpha^2)\,\text{N}(\beta \mid m_\beta, s_\beta^2)$ by maximizing the evidence lower bound (ELBO), equation (13.24):
+
+$$
+\text{ELBO}(q) = \text{E}_q\!\left[\log p(y, \alpha, \beta)\right] - \text{E}_q\!\left[\log q(\alpha, \beta)\right]
+$$
+
+In that chunk, evaluate $\text{E}_q[\log p(y \mid \alpha, \beta)]$ on a 2D standard-normal quadrature grid `z` from `-4` to `4` by `0.25`, add the Gaussian entropy $\log s_\alpha + \log s_\beta + 1 + \log(2\pi)$, maximize with `optim()`, and print a three-row table comparing `"Exact grid"`, `"Laplace"`, and `"Mean-field VI"` on `alpha_mean`, `alpha_sd`, `beta_mean`, and `beta_sd`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-4
+#| echo: false
+learnr2::question(
+  "In that chunk, evaluate the expected log-likelihood on a 2D standard-normal quadrature grid z from -4 to 4 by 0.25, add the Gaussian entropy log(s_alpha) + log(s_beta) + 1 + log(2 * pi), maximize the ELBO with optim(), and print a three-row table comparing \"Exact grid\", \"Laplace\", and \"Mean-field VI\" on alpha_mean, alpha_sd, beta_mean, and beta_sd. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-4-answer
+#| echo: true
+z_1d <- seq(-4, 4, by = 0.25)
+w_1d <- dnorm(z_1d) / sum(dnorm(z_1d))
+z_grid <- expand_grid(za = z_1d, zb = z_1d)
+w_2d <- rep(w_1d, each = length(z_1d)) * rep(w_1d, times = length(z_1d))
+
+bio_elbo <- function(par) {
+  ma <- par[1]; mb <- par[2]; sa <- exp(par[3]); sb <- exp(par[4])
+  a <- ma + sa * z_grid$za
+  b <- mb + sb * z_grid$zb
+  ll <- 0
+  for (i in seq_len(nrow(bioassay))) {
+    eta <- a + b * bioassay$dose[i]
+    ll <- ll + lchoose(bioassay$animals[i], bioassay$deaths[i]) +
+      bioassay$deaths[i] * eta - bioassay$animals[i] * log1p(exp(eta))
+  }
+  sum(w_2d * ll) + log(sa) + log(sb) + 1 + log(2 * pi)
+}
+
+bio_vi <- optim(c(1, 10, 0, 1), bio_elbo,
+                control = list(fnscale = -1, maxit = 1000))
+
+bind_rows(
+  tibble(method = "Exact grid",
+         alpha_mean = mean(bio_exact$alpha), alpha_sd = sd(bio_exact$alpha),
+         beta_mean = mean(bio_exact$beta), beta_sd = sd(bio_exact$beta)),
+  tibble(method = "Laplace",
+         alpha_mean = bio_laplace$par[1], alpha_sd = sqrt(lap_cov[1, 1]),
+         beta_mean = bio_laplace$par[2], beta_sd = sqrt(lap_cov[2, 2])),
+  tibble(method = "Mean-field VI",
+         alpha_mean = bio_vi$par[1], alpha_sd = exp(bio_vi$par[3]),
+         beta_mean = bio_vi$par[2], beta_sd = exp(bio_vi$par[4]))
+)
+```
+
+###
+
+Mean-field variational inference pulls the center to `(1.17, 11.0)`, much closer to the exact mean `(1.33, 11.6)` than Laplace's `(0.847, 7.75)`. Yet because $q(\alpha)\,q(\beta)$ forces an axis-aligned ellipse inside a tilted ridge (`corr = 0.658`), minimizing $\text{KL}(q \Vert p)$ shrinks `alpha_sd` to `0.786` and `beta_sd` to `3.45` (down 40% from `5.73`), whereas Section 13.8's expectation propagation keeps a correlated normal and recovers both the mean `(1.32, 11.6)` and standard deviations near `(1.07, 4.96)`.
+
+### Exercise 5
+
+Now turn to Section 13.7's main target: coordinate-ascent variational inference on the hierarchical eight-schools model. To compare variational inference and exact Bayes under the exact same conditionally conjugate prior, place $p(\mu) \propto 1$ and $\tau^2 \sim \text{Inv-}\chi^2(2, 5^2)$, which is equivalent to $1/\tau^2 \sim \text{Gamma}(1, 25)$ and centers prior between-school variation near 5 SAT-V points.
+
+Start a new chunk that computes `schools_conj_grid` on `tau` from `0.01` to `40` by `0.01` by adding `dgamma(1 / tau^2, shape = 1, rate = 25, log = TRUE) + log(2 / tau^3)` (including the Jacobian $|d(1/\tau^2)/d\tau| = 2/\tau^3$) to `log_marg`, sets the seed to `1`, draws 10,000 exact posterior samples of `(tau, mu, theta)` across all eight schools into `schools_exact`, and prints the exact posterior means and standard deviations of `tau` and `mu`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-5
+#| echo: false
+learnr2::question(
+  "Start a new chunk that computes schools_conj_grid on tau from 0.01 to 40 by 0.01 under the Inv-chisq(2, 25) prior on tau^2, sets the seed to 1, draws 10,000 exact posterior samples of (tau, mu, theta) across all eight schools into schools_exact, and prints the exact posterior means and standard deviations of tau and mu. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-5-answer
+#| echo: true
+schools_conj_grid <- tibble(tau = seq(0.01, 40, by = 0.01)) |>
+  cross_join(schools) |>
+  summarize(mu_hat = sum(y / (sigma^2 + tau^2)) / sum(1 / (sigma^2 + tau^2)),
+            V_mu = 1 / sum(1 / (sigma^2 + tau^2)),
+            log_marg = 0.5 * log(V_mu) +
+              sum(dnorm(y, mu_hat, sqrt(sigma^2 + tau^2), log = TRUE)),
+            .by = tau) |>
+  mutate(log_prior = dgamma(1 / tau^2, shape = 1, rate = 25, log = TRUE) +
+           log(2 / tau^3),
+         log_post = log_marg + log_prior,
+         posterior = exp(log_post - max(log_post)),
+         posterior = posterior / sum(posterior))
+
+set.seed(1)
+schools_exact <- schools_conj_grid |>
+  slice_sample(n = 10000, weight_by = posterior, replace = TRUE) |>
+  mutate(draw = row_number(),
+         mu = rnorm(n(), mu_hat, sqrt(V_mu))) |>
+  select(draw, tau, mu) |>
+  cross_join(schools) |>
+  mutate(V_j = 1 / (1 / sigma^2 + 1 / tau^2),
+         theta = rnorm(n(), V_j * (y / sigma^2 + mu / tau^2), sqrt(V_j)))
+
+schools_exact |>
+  distinct(draw, tau, mu) |>
+  summarize(tau_mean = mean(tau),
+            tau_sd = sd(tau),
+            mu_mean = mean(mu),
+            mu_sd = sd(mu))
+```
+
+###
+
+Under this conditionally conjugate prior, the exact posterior puts `tau` at mean `5.55` (standard deviation `2.62`) and `mu` at mean `7.88` (standard deviation `4.65`). Those exact draws give us a clean benchmark for the ten-factor mean-field approximation.
+
+### Exercise 6
+
+Following equations (13.17)–(13.23), factor the variational density into ten independent components, $q(\theta, \mu, \tau^2) = q(\mu)\,q(\tau^2)\prod_{j=1}^{8} q(\theta_j)$, where $q(\theta_j) = \text{N}(M_{\theta_j}, S_{\theta_j}^2)$, $q(\mu) = \text{N}(M_\mu, S_\mu^2)$, and $q(\tau^2) = \text{Inv-}\chi^2(10, M_\tau^2)$ so that $\text{E}_q(1/\tau^2) = 1 / M_\tau^2$. Cycling through the coordinate-ascent updates gives:
+
+$$
+\begin{aligned}
+S_{\theta_j}^2 &= \frac{1}{1/\sigma_j^2 + 1/M_\tau^2}, \qquad M_{\theta_j} = S_{\theta_j}^2\!\left(\frac{y_j}{\sigma_j^2} + \frac{M_\mu}{M_\tau^2}\right) \\
+S_\mu^2 &= \frac{M_\tau^2}{8}, \qquad M_\mu = \frac{1}{8}\sum_{j=1}^{8} M_{\theta_j} \\
+M_\tau^2 &= \frac{1}{10}\!\left(50 + \sum_{j=1}^{8}\left[(M_{\theta_j} - M_\mu)^2 + S_{\theta_j}^2 + S_\mu^2\right]\right)
+\end{aligned}
+$$
+
+Remove the summary at the end of the `schools_exact` chunk so it only creates `schools_exact`. Start a new chunk, set the seed to `1`, draw random starting values (`M_th <- rnorm(8, 0, 1)`, `S_th <- runif(8, 0, 1)`, `M_mu <- rnorm(1, 0, 1)`, `S_mu <- runif(1, 0, 1)`, `M_tau <- runif(1, 1, 5)`), run 50 coordinate-ascent iterations recording `iter`, `elbo`, `M_mu`, `S_mu`, `M_tau`, `M_A`, and `S_A` into `vi_trace`, and print rows `1`, `2`, `5`, `10`, `20`, `35`, and `50`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-6
+#| echo: false
+learnr2::question(
+  "Remove the summary at the end of the schools_exact chunk so it only creates schools_exact. Start a new chunk, set the seed to 1, draw random starting values as in Section 13.7, run 50 coordinate-ascent variational inference iterations recording iter, elbo, M_mu, S_mu, M_tau, M_A, and S_A into vi_trace, and print rows 1, 2, 5, 10, 20, 35, and 50. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-6-answer
+#| echo: true
+set.seed(1)
+M_th <- rnorm(8, 0, 1)
+S_th <- runif(8, 0, 1)
+M_mu <- rnorm(1, 0, 1)
+S_mu <- runif(1, 0, 1)
+M_tau <- runif(1, 1, 5)
+nu_n <- 10
+vi_rows <- vector("list", 50)
+
+for (iter in 1:50) {
+  prec_tau <- 1 / M_tau^2
+  S_th <- sqrt(1 / (1 / schools$sigma^2 + prec_tau))
+  M_th <- S_th^2 * (schools$y / schools$sigma^2 + M_mu * prec_tau)
+  S_mu <- sqrt(1 / (8 * prec_tau))
+  M_mu <- mean(M_th)
+  E_sq <- (M_th - M_mu)^2 + S_th^2 + S_mu^2
+  M_tau <- sqrt((50 + sum(E_sq)) / nu_n)
+
+  a_n <- nu_n / 2
+  b_n <- a_n * M_tau^2
+  E_kappa <- a_n / b_n
+  E_log_kappa <- digamma(a_n) - log(b_n)
+  elbo <- sum(-0.5 * log(2 * pi * schools$sigma^2) -
+                ((schools$y - M_th)^2 + S_th^2) / (2 * schools$sigma^2)) +
+    4 * (E_log_kappa - log(2 * pi)) - 0.5 * E_kappa * sum(E_sq) +
+    log(25) - 25 * E_kappa +
+    sum(0.5 * log(2 * pi * exp(1) * S_th^2)) +
+    0.5 * log(2 * pi * exp(1) * S_mu^2) +
+    a_n - log(b_n) + lgamma(a_n) + (1 - a_n) * digamma(a_n)
+
+  vi_rows[[iter]] <- tibble(iter = iter, elbo = elbo, M_mu = M_mu, S_mu = S_mu,
+                            M_tau = M_tau, M_A = M_th[1], S_A = S_th[1])
+}
+
+vi_trace <- bind_rows(vi_rows)
+
+vi_trace |>
+  filter(iter %in% c(1, 2, 5, 10, 20, 35, 50))
+```
+
+###
+
+Starting from random guesses near zero (`M_mu = -0.240`, `M_A = 0.170` at iteration 1), coordinate ascent pushes `elbo` monotonically upward from `-32.5` to `-29.4` and converges smoothly by iteration 35 (`M_mu = 7.87`, `M_tau = 5.37`, `M_A = 10.2`). Unlike EM, which updates point estimates, each step here updates entire means and variances of the ten variational factors.
+
+### Exercise 7
+
+Section 13.7 notes that checking whether the ELBO increases at every single iteration (or equivalently that $\text{KL}(q \Vert p)$ decreases) is the primary debugging check for variational Bayes.
+
+Replace the filtered print at the end of the `vi_trace` chunk with a one-row `summarize()` reporting `elbo_start` (`first(elbo)`), `elbo_end` (`last(elbo)`), `min_step_gain` (`min(diff(elbo))`), and `monotone` (`all(diff(elbo) >= 0)`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-7
+#| echo: false
+learnr2::question(
+  "Replace the filtered print at the end of the vi_trace chunk with a one-row summarize() reporting elbo_start (first(elbo)), elbo_end (last(elbo)), min_step_gain (min(diff(elbo))), and monotone (all(diff(elbo) >= 0)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-7-answer
+#| echo: true
+vi_trace |>
+  summarize(elbo_start = first(elbo),
+            elbo_end = last(elbo),
+            min_step_gain = min(diff(elbo)),
+            monotone = all(diff(elbo) >= 0))
+```
+
+###
+
+`monotone` is `TRUE`, with `elbo` climbing by `3.1` log-probability units from `-32.5` to `-29.4` and `min_step_gain` staying strictly positive (`2.10e-8`) all the way to iteration 50. Because $\log p(y) = \text{ELBO}(q) + \text{KL}(q \Vert p)$ and $\text{KL}(q \Vert p) \ge 0$, `-29.4` is also a guaranteed lower bound on the log marginal likelihood $\log p(y)$ of the conjugate model.
+
+### Exercise 8
+
+How closely do the variational distributions $q(\tau^2)$ and $q(\mu)$ match the exact marginal posteriors of the hyperparameters?
+
+Remove the `summarize()` call from the `vi_trace` chunk so it only runs the algorithm. Start a new chunk, set the seed to `1`, draw 10,000 values of `tau` from $q(\tau^2) = \text{Inv-}\chi^2(10, M_\tau^2)$ via `sqrt(10 * M_tau^2 / rchisq(10000, df = 10))`, and bind a two-row comparison of `"Exact posterior"` and `"Mean-field VI"` showing the mean, standard deviation, and 95% interval bounds of both `tau` and `mu`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-8
+#| echo: false
+learnr2::question(
+  "Remove the summarize() call from the vi_trace chunk so it only runs the algorithm. Start a new chunk, set the seed to 1, draw 10,000 values of tau from q(tau^2) = Inv-chisq(10, M_tau^2) via sqrt(10 * M_tau^2 / rchisq(10000, df = 10)), and bind a two-row comparison of \"Exact posterior\" and \"Mean-field VI\" showing the mean, standard deviation, and 95% interval bounds of both tau and mu. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-8-answer
+#| echo: true
+set.seed(1)
+vi_tau_draws <- sqrt(10 * M_tau^2 / rchisq(10000, df = 10))
+
+bind_rows(
+  schools_exact |>
+    distinct(draw, tau, mu) |>
+    summarize(method = "Exact posterior",
+              tau_mean = mean(tau), tau_sd = sd(tau),
+              tau_low = quantile(tau, 0.025), tau_high = quantile(tau, 0.975),
+              mu_mean = mean(mu), mu_sd = sd(mu),
+              mu_low = quantile(mu, 0.025), mu_high = quantile(mu, 0.975)),
+  tibble(method = "Mean-field VI",
+         tau_mean = mean(vi_tau_draws), tau_sd = sd(vi_tau_draws),
+         tau_low = quantile(vi_tau_draws, 0.025),
+         tau_high = quantile(vi_tau_draws, 0.975),
+         mu_mean = M_mu, mu_sd = S_mu,
+         mu_low = qnorm(0.025, M_mu, S_mu),
+         mu_high = qnorm(0.975, M_mu, S_mu))
+)
+```
+
+###
+
+Mean-field variational inference nails `mu_mean` (`7.87` against `7.88`) and puts `tau_mean` at `5.81` (against `5.55`), yet it slashes `tau_sd` by 44% (`1.46` against `2.62`) and `mu_sd` by 59% (`1.90` against `4.65`). Because $q(\mu)$ treats $\theta_1, \dots, \theta_8$ as conditionally observed with precision $1/M_\tau^2$ rather than noisy data with precision $1/(\sigma_j^2 + \tau^2)$, its variance $M_\tau^2 / 8$ misses the data-level measurement error $\sigma_j^2$.
+
+### Exercise 9
+
+Now compare the eight school effects $\theta_A, \dots, \theta_H$ themselves. Replace the hyperparameter table in that chunk with `schools_comp`, summarizing `exact_mean`, `exact_sd`, `exact_low`, and `exact_high` from `schools_exact` by school and adding `vi_mean` (`M_th`), `vi_sd` (`S_th`), `vi_low`, `vi_high`, and `sd_ratio = vi_sd / exact_sd`. Print `schools_comp`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-9
+#| echo: false
+learnr2::question(
+  "Replace the hyperparameter table in that chunk with schools_comp, summarizing exact_mean, exact_sd, exact_low, and exact_high from schools_exact by school and adding vi_mean (M_th), vi_sd (S_th), vi_low, vi_high, and sd_ratio = vi_sd / exact_sd. Print schools_comp. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-9-answer
+#| echo: true
+schools_comp <- schools_exact |>
+  summarize(exact_mean = mean(theta),
+            exact_sd = sd(theta),
+            exact_low = quantile(theta, 0.025),
+            exact_high = quantile(theta, 0.975),
+            .by = c(school, y, sigma)) |>
+  mutate(vi_mean = M_th,
+         vi_sd = S_th,
+         vi_low = qnorm(0.025, M_th, S_th),
+         vi_high = qnorm(0.975, M_th, S_th),
+         sd_ratio = vi_sd / exact_sd)
+
+schools_comp
+```
+
+###
+
+Every school's variational mean lies within `0.3` points of its exact posterior mean (`10.2` vs `10.5` for School A, `7.90` vs `7.84` for School B, `5.54` vs `5.45` for School E). Yet `sd_ratio` falls between `0.729` and `0.787` for every single school, understating posterior standard deviations by 21% to 27% because $q(\theta_j)\,q(\mu)\,q(\tau^2)$ severs the posterior dependence of $\theta_j$ on both $\mu$ and $\tau$.
+
+### Exercise 10
+
+Keep the `schools_comp` assignment in its chunk and replace the printing line with a rough point-range plot comparing `"Exact posterior"` and `"Mean-field VI"` means and 95% intervals across all eight schools, ordering schools on the y-axis by `y` and dodging the two methods vertically with `position_dodge(width = 0.4)`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-10
+#| echo: false
+learnr2::question(
+  "Keep the schools_comp assignment in its chunk and replace the printing line with a rough point-range plot comparing \"Exact posterior\" and \"Mean-field VI\" means and 95% intervals across all eight schools, ordering schools on the y-axis by y and dodging the two methods vertically with position_dodge(width = 0.4). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-10-answer
+#| echo: true
+#| fig-alt: "Point-range plot of posterior means and 95% intervals for the eight schools on the y-axis ordered by raw effect, against SAT-V coaching effect from about -8 to 26 on the x-axis, comparing exact posterior draws and mean-field variational inference. In every school, the two center points nearly overlap, while the variational 95% interval bar is noticeably shorter on both ends than the exact 95% interval bar."
+bind_rows(
+  schools_comp |>
+    transmute(school, y, method = "Exact posterior",
+              mean = exact_mean, low = exact_low, high = exact_high),
+  schools_comp |>
+    transmute(school, y, method = "Mean-field VI",
+              mean = vi_mean, low = vi_low, high = vi_high)
+) |>
+  mutate(school = fct_reorder(school, y)) |>
+  ggplot(aes(x = mean, y = school, xmin = low, xmax = high, color = method)) +
+  geom_pointrange(position = position_dodge(width = 0.4))
+```
+
+###
+
+Across all eight schools from C to A, the pairs of center dots sit virtually on top of each other, while every variational bar stops well inside the exact 95% interval on both sides. In Schools A and G, the variational 95% intervals (`[0.25, 20.1]` and `[0.87, 19.4]`) stay strictly positive even though the exact 95% intervals (`[-2.10, 25.2]` and `[-1.06, 23.1]`) still include zero.
+
+### Exercise 11
+
+Improve the plot. Add a dashed vertical reference line at `0` points, add a title, human-readable axis labels with units, a legend title, a subtitle stating the main finding, and a caption citing the source, and apply `theme_minimal()`. Also remove the printing lines from your `bioassay` comparison chunks if you want a clean two-plot report, or keep your summary table above the plot. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Add a dashed vertical reference line at 0 points, add a title, human-readable axis labels with units, a legend title, a subtitle stating the main finding, and a caption citing the source, and apply theme_minimal(). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: variational-inference-and-laplace-approximations-11-answer
+#| echo: true
+#| fig-alt: "Point-range plot comparing exact posterior and mean-field variational posterior means and 95% intervals for SAT-V coaching effects across Schools A through H, with a dashed vertical line at 0 points. Variational means match exact posterior means within 0.3 points for every school, while variational 95% intervals are 21% to 27% narrower and exclude zero for Schools A and G where the exact intervals still cross zero."
+bind_rows(
+  schools_comp |>
+    transmute(school = paste("School", school), y, method = "Exact posterior",
+              mean = exact_mean, low = exact_low, high = exact_high),
+  schools_comp |>
+    transmute(school = paste("School", school), y, method = "Mean-field VI",
+              mean = vi_mean, low = vi_low, high = vi_high)
+) |>
+  mutate(school = fct_reorder(school, y)) |>
+  ggplot(aes(x = mean, y = school, xmin = low, xmax = high, color = method)) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray50") +
+  geom_pointrange(position = position_dodge(width = 0.45), size = 0.4) +
+  theme_minimal() +
+  labs(title = "Exact Versus Mean-Field Variational Posteriors Across Eight Schools",
+       subtitle = "Mean-field variational inference matches every school's posterior mean within 0.3 points,\nbut ignoring parameter dependence shrinks every posterior SD by 21% to 27%",
+       x = "Estimated SAT-V coaching effect (points)",
+       y = NULL,
+       color = "Inference method",
+       caption = "Points and bars: posterior means and central 95% intervals under Inv-chisq(2, 25) prior on tau^2\nSource: Rubin (1981), Bayesian Data Analysis, 3rd edition, Section 13.7")
+```
+
+###
+
+Section 13.7 warns against using raw importance weights $p(\theta \mid y) / q(\theta)$ directly on draws from a variational fit for this exact reason: because $q(\theta)$ has narrower tails than $p(\theta \mid y)$, extreme draws receive huge ratios and destabilize weighted averages unless you use importance resampling without replacement or MCMC.
+
+## Summary
+
+This tutorial covered Chapter 13: Modal and Distributional Approximations from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned why joint posterior modes diverge in hierarchical models, how the EM algorithm maximizes marginal posteriors while boundary-avoiding priors prevent collapse to zero variance, and why Laplace and mean-field variational approximations trade skewness or posterior correlation for fast deterministic computation.
+
+For the general formulation of EM across incomplete-data and random-effects models, read Dempster, Laird, and Rubin's "[Maximum Likelihood from Incomplete Data via the EM Algorithm](https://doi.org/10.1111/j.2517-6161.1977.tb01600.x)," in the *Journal of the Royal Statistical Society: Series B*. For boundary-avoiding gamma priors on hierarchical scale parameters, read Chung, Rabe-Hesketh, Dorie, Gelman, and Liu's "[A Nondegenerate Penalized Likelihood Estimator for Variance Parameters in Multilevel Models](https://doi.org/10.1007/s11336-013-9328-2)," in *Psychometrika*, and for a modern overview of coordinate-ascent and black-box variational Bayes, read Blei, Kucukelbir, and McAuliffe's "[Variational Inference: A Review for Statisticians](https://doi.org/10.1080/01621459.2017.1285773)," in the *Journal of the American Statistical Association*.
+
+### Exercise 1
+
+Render one last time. Your page should show your two finished plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two finished plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/modal-approximations/blob/main/analysis.qmd
+```
+
+###
+
+Sections 13.9 and 13.10 extend these deterministic tools to integrated nested Laplace approximations (INLA), which combine conditional Gaussian approximations $p_{\text{approx}}(\gamma \mid \phi, y)$ with numerical integration over low-dimensional hyperparameters $\phi$, and to bridge and path sampling when normalizing factors depend on unknown parameters.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/modal-approximations/
+```
+
+###
+
+EM is itself a limiting form of variational inference where $q(\phi)$ collapses to a point mass at $\hat{\phi}$ while $q(\gamma) = p(\gamma \mid \hat{\phi}, y)$ stays exact. Seeing EM, Laplace, and mean-field variational approximations side by side makes clear which piece of posterior uncertainty each method drops.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "modal-approximations")
+```

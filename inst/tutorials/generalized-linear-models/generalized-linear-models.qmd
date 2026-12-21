@@ -1,0 +1,1316 @@
+---
+title: "Generalized Linear Models"
+subtitle: "Logistic regression with weakly informative priors on a cancer survey, and overdispersed Poisson regression on fabric faults."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 16
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+cancer_survey <- read_csv("data/cancer_survey.csv", show_col_types = FALSE)
+fabric <- read_csv("data/fabric.csv", show_col_types = FALSE)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 16: Generalized Linear Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how a link function connects a linear predictor to binary and count outcomes, how to translate log-odds draws onto the probability scale and stabilize separated logistic regressions with a weakly informative Cauchy prior, and how to expand an offset Poisson model when counts vary far more than the Poisson distribution allows.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `generalized-linear-models`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Generalized Linear Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named generalized-linear-models. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Generalized Linear Models\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Every generalized linear model combines three building blocks. A linear predictor $\eta_i = X_i \beta$ summarizes the inputs, an invertible link function $g(\mu_i) = \eta_i$ maps the expected outcome $\mu_i$ onto the whole real line, and a sampling distribution such as the binomial, Poisson, or negative binomial describes the data around $\mu_i$.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+```
+
+###
+
+We will fit classical generalized linear models with base R's `glm()`, optimize penalized log-posteriors with `optim()`, draw posterior samples with normal approximations and Metropolis chains in base R, and wrangle and plot the draws with **[dplyr](https://dplyr.tidyverse.org/)**, **[tidyr](https://tidyr.tidyverse.org/)**, and **[ggplot2](https://ggplot2.tidyverse.org/)**. Packages such as **[rstanarm](https://mc-stan.org/rstanarm/)** and **[arm](https://cran.r-project.org/package=arm)** wrap these priors for daily work, while writing the log-posterior directly reveals every piece of the calculation.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `generalized-linear-models` repo. Download `cancer_survey.csv` into it from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/generalized-linear-models/data/cancer_survey.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the generalized-linear-models repo. Download cancer_survey.csv into it from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/generalized-linear-models/data/cancer_survey.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+cancer_survey.csv
+```
+
+###
+
+`cancer_survey.csv` comes from `contingency.asc` on the book's [data page](https://sites.stat.columbia.edu/gelman/book/data/), recording a 1947 Massachusetts public health survey of 1,729 adults by Herbert Lombard and Carl Doering that Stephen Fienberg later featured in *The Analysis of Cross-Classified Categorical Data*. Respondents were graded as having `Good` or `Poor` knowledge of cancer and asked which of four media sources they used.
+
+## Logistic regression, weakly informative priors, and probability effects
+
+For grouped binary counts $y_i \sim \text{Binomial}(n_i, \mu_i)$, a linear regression on $y_i / n_i$ can predict probabilities below 0 or above 1. Logistic regression models the log-odds $\eta_i = \log(\mu_i / (1 - \mu_i)) = X_i \beta$ instead, mapping any real value of $\eta_i$ back to $\mu_i = \text{logit}^{-1}(\eta_i) = e^{\eta_i} / (1 + e^{\eta_i}) \in (0, 1)$.
+
+### Exercise 1
+
+Start a new chunk that reads `data/cancer_survey.csv` into a tibble named `cancer_survey`, keeping the message about column types out of the rendered page, and prints `cancer_survey`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/cancer_survey.csv into a tibble named cancer_survey, keeping the message about column types out of the rendered page, and prints cancer_survey. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-1-answer
+#| echo: true
+cancer_survey <- read_csv("data/cancer_survey.csv", show_col_types = FALSE)
+
+cancer_survey
+```
+
+###
+
+The 32 rows form a $2^5$ table cross-classifying four `"Y"`/`"N"` media indicators (`source_1` through `source_4`: newspapers, radio, solid reading such as books and pamphlets, and lectures) against `knowledge` (`Good` or `Poor`). In the first two rows, 23 of the 31 adults who used all four sources had good knowledge of cancer.
+
+### Exercise 2
+
+In that chunk, reshape `cancer_survey` into a 16-row binomial tibble named `cancer`: widen `knowledge` and `count` with `pivot_wider()`, create integer 0/1 columns `newspapers`, `radio`, `solid_reading`, and `lectures` from `source_1` through `source_4` equal to `"Y"`, add `total = Good + Poor`, select those seven columns, and print all 16 rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-2
+#| echo: false
+learnr2::question(
+  "In that chunk, reshape cancer_survey into a 16-row binomial tibble named cancer: widen knowledge and count with pivot_wider(), create integer 0/1 columns newspapers, radio, solid_reading, and lectures from source_1 through source_4 equal to \"Y\", add total = Good + Poor, select those seven columns, and print all 16 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-2-answer
+#| echo: true
+cancer_survey <- read_csv("data/cancer_survey.csv", show_col_types = FALSE)
+
+cancer <- cancer_survey |>
+  pivot_wider(names_from = knowledge, values_from = count) |>
+  mutate(
+    newspapers = as.integer(source_1 == "Y"),
+    radio = as.integer(source_2 == "Y"),
+    solid_reading = as.integer(source_3 == "Y"),
+    lectures = as.integer(source_4 == "Y"),
+    total = Good + Poor
+  ) |>
+  select(newspapers, radio, solid_reading, lectures, Good, Poor, total)
+
+print(cancer, n = 16)
+```
+
+###
+
+Collapsing individual 0/1 responses with identical predictors into 16 binomial cells leaves the likelihood unchanged up to the combinatorial factor $\binom{n_i}{y_i}$, which cancels out of the posterior. Cell sizes vary sharply across the 1,729 respondents, from 477 adults using none of the four sources (`84 / 477 = 17.6%` good knowledge) down to just 4 using radio, solid reading, and lectures without newspapers.
+
+### Exercise 3
+
+Delete `print(cancer, n = 16)` so that the first chunk prepares `cancer` silently. Start a new chunk that pivots the four media columns of `cancer` longer, computes total `respondents` and the proportion with good knowledge `prop_good = sum(Good) / sum(total)` for users (`1`) and non-users (`0`) of each source, widens by `used`, and adds `raw_diff = prop_good_1 - prop_good_0`, rounding the proportions and differences to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-3
+#| echo: false
+learnr2::question(
+  "Delete print(cancer, n = 16) so that the first chunk prepares cancer silently. Start a new chunk that pivots the four media columns of cancer longer, computes total respondents and the proportion with good knowledge prop_good = sum(Good) / sum(total) for users (1) and non-users (0) of each source, widens by used, and adds raw_diff = prop_good_1 - prop_good_0, rounding the proportions and differences to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-3-answer
+#| echo: true
+cancer |>
+  pivot_longer(c(newspapers, radio, solid_reading, lectures),
+               names_to = "source", values_to = "used") |>
+  summarize(
+    respondents = sum(total),
+    prop_good = sum(Good) / sum(total),
+    .by = c(source, used)
+  ) |>
+  pivot_wider(names_from = used, values_from = c(respondents, prop_good),
+              names_sep = "_") |>
+  mutate(
+    raw_diff = prop_good_1 - prop_good_0,
+    across(starts_with("prop_") | starts_with("raw_"), \(x) round(x, 3))
+  )
+```
+
+###
+
+Before adjusting for overlap among media habits, solid reading shows the largest raw gap in good knowledge (`0.286`, or 53.7% versus 25.1%), followed by newspapers (`0.240`), lectures (`0.184`), and radio (`0.136`). Notice also that 973 people read newspapers and 820 did solid reading, whereas only 135 attended lectures, so lecturegoers frequently used print sources too.
+
+### Exercise 4
+
+Replace that marginal table with a binomial logistic regression saved as `fit_cancer`, fitting `cbind(Good, Poor) ~ newspapers + radio + solid_reading + lectures` with `family = binomial(link = "logit")` on `cancer`, and print the first two columns (`Estimate` and `Std. Error`) of `coef(summary(fit_cancer))` rounded to 2 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-4
+#| echo: false
+learnr2::question(
+  "Replace that marginal table with a binomial logistic regression saved as fit_cancer, fitting cbind(Good, Poor) ~ newspapers + radio + solid_reading + lectures with family = binomial(link = \"logit\") on cancer, and print the first two columns (Estimate and Std. Error) of coef(summary(fit_cancer)) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-4-answer
+#| echo: true
+fit_cancer <- glm(
+  cbind(Good, Poor) ~ newspapers + radio + solid_reading + lectures,
+  family = binomial(link = "logit"),
+  data = cancer
+)
+
+round(coef(summary(fit_cancer))[, 1:2], 2)
+```
+
+###
+
+Under a flat prior $p(\beta) \propto 1$, `glm()` finds the posterior mode $\hat{\beta}$ in three steps of iteratively weighted least squares. Solid reading (`0.98`, standard error `0.11`) and newspapers (`0.65`, standard error `0.12`) dominate on the log-odds scale, while lectures (`0.42`, standard error `0.19`) and radio (`0.31`, standard error `0.12`) shrink substantially once print habits are held fixed.
+
+### Exercise 5
+
+Section 16.2 approximates each binomial cell around $\hat{\eta}_i = X_i \hat{\beta}$ by a normal pseudodatum with pseudovariance $\sigma_i^2 = (n_i \hat{\mu}_i (1 - \hat{\mu}_i))^{-1}$, yielding the approximate normal posterior $\beta \mid y \approx \mathcal{N}(\hat{\beta}, V_\beta)$ where $V_\beta = \text{vcov}(\text{fit})$.
+
+Delete the `round(...)` line so that `fit_cancer` is saved silently. Start a new chunk, set the seed to 1, draw 4,000 rows from $\mathcal{N}(\hat{\beta}, V_\beta)$ using `chol(vcov(fit_cancer))` and `coef(fit_cancer)`, store them in a tibble `cancer_draws` with columns `intercept`, `newspapers`, `radio`, `solid_reading`, and `lectures`, and summarize each parameter's posterior median and central 50% and 95% intervals rounded to 2 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-5
+#| echo: false
+learnr2::question(
+  "Delete the round(...) line so that fit_cancer is saved silently. Start a new chunk, set the seed to 1, draw 4,000 rows from N(beta_hat, V_beta) using chol(vcov(fit_cancer)) and coef(fit_cancer), store them in a tibble cancer_draws with columns intercept, newspapers, radio, solid_reading, and lectures, and summarize each parameter's posterior median and central 50% and 95% intervals rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-5-answer
+#| echo: true
+set.seed(1)
+cancer_draws <- (matrix(rnorm(4000 * 5), nrow = 4000) %*% chol(vcov(fit_cancer))) |>
+  sweep(2, coef(fit_cancer), "+") |>
+  as_tibble(.name_repair = "minimal") |>
+  set_names(c("intercept", "newspapers", "radio", "solid_reading", "lectures"))
+
+cancer_draws |>
+  pivot_longer(everything(), names_to = "term") |>
+  reframe(
+    level = c(0.50, 0.95),
+    median = median(value),
+    lower = quantile(value, (1 - level) / 2),
+    upper = quantile(value, (1 + level) / 2),
+    .by = term
+  ) |>
+  mutate(across(c(median, lower, upper), \(x) round(x, 2)))
+```
+
+###
+
+With 1,729 respondents and no empty margins, the quadratic approximation to the log-likelihood is tight. The 95% interval for `solid_reading` (`0.77` to `1.20`) sits entirely above the 50% intervals of all three other sources, whereas `lectures` spans nearly eight-tenths of a logit (`0.05` to `0.82`) because only 135 people attended one.
+
+### Exercise 6
+
+Because $\mu_i = \text{logit}^{-1}(X_i \beta)$ is curved, a coefficient $\beta_j$ does not add a constant amount to $\mu_i$. Its derivative $\mu_i (1 - \mu_i) \beta_j$ reaches at most $\beta_j / 4$ at $\mu_i = 0.5$, while averaging $\text{logit}^{-1}(X_i^{(j=1)} \beta) - \text{logit}^{-1}(X_i^{(j=0)} \beta)$ over all 1,729 respondents measures the actual probability shift across the survey population.
+
+Delete the summary pipe in the `cancer_draws` chunk so it only creates `cancer_draws`. Start a new chunk that computes, for each posterior draw and each of the four sources, `divide_by_4 = beta_j / 4` and the respondent-weighted average predictive comparison `apc`, saves the long tibble as `apc_draws`, and prints for each source (ordered from largest to smallest `apc_median`) the median of `divide_by_4` plus the median, 50% interval, and 95% interval of `apc`, rounded to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-6
+#| echo: false
+learnr2::question(
+  "Delete the summary pipe in the cancer_draws chunk so it only creates cancer_draws. Start a new chunk that computes, for each posterior draw and each of the four sources, divide_by_4 = beta_j / 4 and the respondent-weighted average predictive comparison apc, saves the long tibble as apc_draws, and prints for each source (ordered from largest to smallest apc_median) the median of divide_by_4 plus the median, 50% interval, and 95% interval of apc, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-6-answer
+#| echo: true
+X_cancer <- model.matrix(~ newspapers + radio + solid_reading + lectures, data = cancer)
+sources <- c("newspapers", "radio", "solid_reading", "lectures")
+beta_mat <- as.matrix(cancer_draws)
+weights_n <- cancer$total / sum(cancer$total)
+
+apc_draws <- map(sources, \(src) {
+  X1 <- X_cancer
+  X1[, src] <- 1
+  X0 <- X_cancer
+  X0[, src] <- 0
+  diffs <- plogis(beta_mat %*% t(X1)) - plogis(beta_mat %*% t(X0))
+  tibble(
+    draw = seq_len(nrow(beta_mat)),
+    source = src,
+    divide_by_4 = beta_mat[, src] / 4,
+    apc = as.vector(diffs %*% weights_n)
+  )
+}) |>
+  list_rbind()
+
+apc_draws |>
+  summarize(
+    div4_median = median(divide_by_4),
+    apc_median = median(apc),
+    lower_50 = quantile(apc, 0.25),
+    upper_50 = quantile(apc, 0.75),
+    lower_95 = quantile(apc, 0.025),
+    upper_95 = quantile(apc, 0.975),
+    .by = source
+  ) |>
+  arrange(desc(apc_median)) |>
+  mutate(across(where(is.numeric), \(x) round(x, 3)))
+```
+
+###
+
+Solid reading raises the probability of good cancer knowledge by an average of `0.219` (21.9 percentage points, 95% interval `0.172` to `0.267`) and newspapers by `0.140` (14.0 points, `0.090` to `0.190`), whereas lectures (`0.092`) and radio (`0.066`) add less than half as much. Every divide-by-4 shortcut sits 1.1 to 2.6 percentage points above the true average shift (`0.245` versus `0.219` for solid reading) because many respondents start near the 18.8% baseline where the logistic curve is flatter than $1/4$.
+
+### Exercise 7
+
+Section 16.3 warns that flat priors break down under *separation*, when a predictor combination perfectly predicts 0% or 100% of outcomes in a subgroup—as in the book's 1964 presidential poll, where 0 of 87 Black respondents favored the Republican candidate.
+
+Delete the summary pipe at the bottom of the `apc_draws` chunk so `apc_draws` stays saved for plotting later. Start a new chunk that creates `cancer_sep` from `cancer` by adding a binary indicator `only_lectures` (equal to `1` for the 12 respondents who attended lectures and used none of the other three sources, `0` otherwise) and setting `Good_sep = 0` and `Poor_sep = total` in that cell. Fit `fit_sep_flat <- glm(cbind(Good_sep, Poor_sep) ~ newspapers + radio + solid_reading + lectures + only_lectures, family = binomial(link = "logit"), data = cancer_sep)` and print the first two columns of `coef(summary(fit_sep_flat))` rounded to 2 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-7
+#| echo: false
+learnr2::question(
+  "Delete the summary pipe at the bottom of the apc_draws chunk so apc_draws stays saved for plotting later. Start a new chunk that creates cancer_sep from cancer by adding a binary indicator only_lectures (equal to 1 for the 12 respondents who attended lectures and used none of the other three sources, 0 otherwise) and setting Good_sep = 0 and Poor_sep = total in that cell. Fit fit_sep_flat <- glm(cbind(Good_sep, Poor_sep) ~ newspapers + radio + solid_reading + lectures + only_lectures, family = binomial(link = \"logit\"), data = cancer_sep) and print the first two columns of coef(summary(fit_sep_flat)) rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-7-answer
+#| echo: true
+cancer_sep <- cancer |>
+  mutate(
+    only_lectures = as.integer(
+      newspapers == 0 & radio == 0 & solid_reading == 0 & lectures == 1
+    ),
+    Good_sep = if_else(only_lectures == 1, 0, Good),
+    Poor_sep = if_else(only_lectures == 1, total, Poor)
+  )
+
+fit_sep_flat <- glm(
+  cbind(Good_sep, Poor_sep) ~ newspapers + radio + solid_reading + lectures + only_lectures,
+  family = binomial(link = "logit"),
+  data = cancer_sep
+)
+
+round(coef(summary(fit_sep_flat))[, 1:2], 2)
+```
+
+###
+
+The true maximum likelihood estimate for `only_lectures` is $-\infty$, and `glm()` stops only because its iteration cap halts at `-19.30` with a meaningless standard error of `4438.63`. Because $\text{logit}^{-1}(-19.30) \approx 4 \times 10^{-9}$, the pseudovariance $(n_i \hat{\mu}_i (1 - \hat{\mu}_i))^{-1}$ blows up, making the classical normal approximation useless.
+
+### Exercise 8
+
+To prevent infinite log-odds estimates without distorting identified coefficients, Section 16.3 centers each binary input to have sample mean 0 (keeping a difference of 1 between its two levels) and assigns independent $\text{Cauchy}(0, 2.5)$ priors to the slopes and $\text{Cauchy}(0, 10)$ to the intercept.
+
+Replace the `round(...)` line in that chunk with code that centers the five binary columns of `cancer_sep` by their respondent-weighted means into a design matrix `X_centered` (with a leading column of ones named `intercept`), defines `log_post_cauchy(beta, X, y, n)`, maximizes it with `optim(..., method = "BFGS", control = list(fnscale = -1), hessian = TRUE)` saved as `fit_sep_cauchy`, and prints a 4-column matrix comparing `flat_est`, `flat_se`, `cauchy_mode`, and `cauchy_se` rounded to 2 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-8
+#| echo: false
+learnr2::question(
+  "Replace the round(...) line in that chunk with code that centers the five binary columns of cancer_sep by their respondent-weighted means into a design matrix X_centered (with a leading column of ones named intercept), defines log_post_cauchy(beta, X, y, n), maximizes it with optim(..., method = \"BFGS\", control = list(fnscale = -1), hessian = TRUE) saved as fit_sep_cauchy, and prints a 4-column matrix comparing flat_est, flat_se, cauchy_mode, and cauchy_se rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-8-answer
+#| echo: true
+cancer_sep <- cancer |>
+  mutate(
+    only_lectures = as.integer(
+      newspapers == 0 & radio == 0 & solid_reading == 0 & lectures == 1
+    ),
+    Good_sep = if_else(only_lectures == 1, 0, Good),
+    Poor_sep = if_else(only_lectures == 1, total, Poor)
+  )
+
+fit_sep_flat <- glm(
+  cbind(Good_sep, Poor_sep) ~ newspapers + radio + solid_reading + lectures + only_lectures,
+  family = binomial(link = "logit"),
+  data = cancer_sep
+)
+
+X_raw <- as.matrix(select(cancer_sep, newspapers, radio, solid_reading, lectures, only_lectures))
+x_bar <- colSums(X_raw * (cancer_sep$total / sum(cancer_sep$total)))
+X_centered <- cbind(intercept = 1, sweep(X_raw, 2, x_bar, "-"))
+
+log_post_cauchy <- function(beta, X, y, n) {
+  eta <- as.vector(X %*% beta)
+  log_lik <- sum(y * eta - n * ifelse(eta > 20, eta, log1p(exp(eta))))
+  log_prior <- dcauchy(beta[1], location = 0, scale = 10, log = TRUE) +
+    sum(dcauchy(beta[-1], location = 0, scale = 2.5, log = TRUE))
+  log_lik + log_prior
+}
+
+fit_sep_cauchy <- optim(
+  par = rep(0, ncol(X_centered)),
+  fn = log_post_cauchy,
+  X = X_centered,
+  y = cancer_sep$Good_sep,
+  n = cancer_sep$total,
+  method = "BFGS",
+  control = list(fnscale = -1),
+  hessian = TRUE
+)
+
+round(
+  cbind(
+    flat_est = coef(fit_sep_flat),
+    flat_se = coef(summary(fit_sep_flat))[, 2],
+    cauchy_mode = fit_sep_cauchy$par,
+    cauchy_se = sqrt(diag(solve(-fit_sep_cauchy$hessian)))
+  ),
+  2
+)
+```
+
+###
+
+The $\text{Cauchy}(0, 2.5)$ prior reins `only_lectures` in from `-19.30` (standard error `4438.63`) to a finite posterior mode of `-2.36` with standard error `1.60`, while leaving the four identified media slopes within `0.02` of their flat-prior values (`0.64`, `0.31`, `0.97`, and `0.44`). The intercept shifts from `-1.45` to `-0.54` only because centering the inputs redefines the intercept as log-odds at the sample average rather than at all zeros.
+
+### Exercise 9
+
+Because the log-posterior of a separated parameter is skewed toward negative values, a full Markov chain beats a symmetric normal approximation around the mode. Delete the `round(cbind(...))` block at the bottom of the previous chunk, then start a new chunk that sets the seed to 1, runs a 10,000-step random-walk Metropolis sampler on `log_post_cauchy` starting at `fit_sep_cauchy$par` with proposal Cholesky factor $(2.4 / \sqrt{6}) \, \text{chol}((-H)^{-1})$, discards the first 2,000 draws, and summarizes the acceptance rate alongside the posterior median, 50% interval, and 95% interval of the predicted probability of good knowledge in the separated 0-for-12 `only_lectures` cell (rounded to 3 decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-9
+#| echo: false
+learnr2::question(
+  "Delete the round(cbind(...)) block at the bottom of the previous chunk, then start a new chunk that sets the seed to 1, runs a 10,000-step random-walk Metropolis sampler on log_post_cauchy starting at fit_sep_cauchy$par with proposal Cholesky factor (2.4 / sqrt(6)) * chol(solve(-fit_sep_cauchy$hessian)), discards the first 2,000 draws, and summarizes the acceptance rate alongside the posterior median, 50% interval, and 95% interval of the predicted probability of good knowledge in the separated 0-for-12 only_lectures cell (rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-9-answer
+#| echo: true
+set.seed(1)
+n_iter <- 10000
+jump_chol <- (2.4 / sqrt(ncol(X_centered))) * chol(solve(-fit_sep_cauchy$hessian))
+sep_chain <- matrix(0, nrow = n_iter, ncol = ncol(X_centered))
+curr <- fit_sep_cauchy$par
+curr_lp <- log_post_cauchy(curr, X_centered, cancer_sep$Good_sep, cancer_sep$total)
+accepted <- 0L
+
+for (s in seq_len(n_iter)) {
+  prop <- curr + as.vector(rnorm(ncol(X_centered)) %*% jump_chol)
+  prop_lp <- log_post_cauchy(prop, X_centered, cancer_sep$Good_sep, cancer_sep$total)
+  if (log(runif(1)) < prop_lp - curr_lp) {
+    curr <- prop
+    curr_lp <- prop_lp
+    accepted <- accepted + 1L
+  }
+  sep_chain[s, ] <- curr
+}
+
+x_sep_cell <- X_centered[cancer_sep$only_lectures == 1, , drop = FALSE]
+prob_sep_cell <- plogis(as.vector(sep_chain[2001:n_iter, ] %*% t(x_sep_cell)))
+
+tibble(prob = prob_sep_cell) |>
+  summarize(
+    accept_rate = round(accepted / n_iter, 3),
+    median = round(median(prob), 3),
+    lower_50 = round(quantile(prob, 0.25), 3),
+    upper_50 = round(quantile(prob, 0.75), 3),
+    lower_95 = round(quantile(prob, 0.025), 3),
+    upper_95 = round(quantile(prob, 0.975), 3)
+  )
+```
+
+###
+
+The Metropolis chain accepts `0.294` (29.4%) of proposals and gives the 0-for-12 cell a posterior median probability of `0.006` (0.6%) with an upper 95% bound of `0.139` (13.9%). Rather than pretending 12 observations prove the true rate is identically zero, the heavy-tailed Cauchy prior keeps every probability below 14% plausible.
+
+### Exercise 10
+
+Now visualize the probability-scale media effects from `apc_draws` on the original 1,729-respondent survey. Start a new chunk that summarizes `apc_draws` by `source` into the posterior median, 50% interval, and 95% interval of `apc` plus the median of `divide_by_4`, orders `source` by `apc` median, and plots horizontal 95% and 50% intervals with filled points at the `apc` median and open triangles (`shape = 2`) at the divide-by-4 approximation. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-10
+#| echo: false
+learnr2::question(
+  "Start a new chunk that summarizes apc_draws by source into the posterior median, 50% interval, and 95% interval of apc plus the median of divide_by_4, orders source by apc median, and plots horizontal 95% and 50% intervals with filled points at the apc median and open triangles (shape = 2) at the divide-by-4 approximation. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-10-answer
+#| echo: true
+#| fig-alt: "Horizontal interval plot of the average predictive comparison for four cancer information sources on the x-axis from about 0.01 to 0.27, with solid_reading at the top near 0.22, newspapers near 0.14, lectures near 0.09, and radio at the bottom near 0.07. Open triangles marking the divide-by-4 rule sit slightly to the right of every filled posterior median point."
+apc_draws |>
+  summarize(
+    med = median(apc),
+    lo_50 = quantile(apc, 0.25),
+    hi_50 = quantile(apc, 0.75),
+    lo_95 = quantile(apc, 0.025),
+    hi_95 = quantile(apc, 0.975),
+    div4 = median(divide_by_4),
+    .by = source
+  ) |>
+  mutate(source = fct_reorder(source, med)) |>
+  ggplot(aes(x = med, y = source)) +
+  geom_linerange(aes(xmin = lo_95, xmax = hi_95), linewidth = 0.6) +
+  geom_linerange(aes(xmin = lo_50, xmax = hi_50), linewidth = 2) +
+  geom_point(size = 2.8) +
+  geom_point(aes(x = div4), shape = 2, size = 2.8)
+```
+
+###
+
+The two print sources clearly outpace the two spoken sources, and `lectures` carries the widest 95% bar because so few respondents attended one. Every open triangle sits to the right of its posterior median because $\beta_j / 4$ evaluates the logistic slope at a 50% probability rather than averaging across the actual respondents.
+
+### Exercise 11
+
+Improve the plot. Replace snake_case source names with title-cased labels (`"Solid Reading"`, `"Newspapers"`, `"Lectures"`, `"Radio"`), add a dashed vertical reference line at 0%, format the x-axis as percentages with **[scales](https://scales.r-lib.org/)**, and add a Title Case title, a takeaway subtitle citing the main finding, human-readable axis labels, a caption explaining the intervals, triangles, and data source, and `theme_minimal()`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Replace snake_case source names with title-cased labels (\"Solid Reading\", \"Newspapers\", \"Lectures\", \"Radio\"), add a dashed vertical reference line at 0%, format the x-axis as percentages with scales, and add a Title Case title, a takeaway subtitle citing the main finding, human-readable axis labels, a caption explaining the intervals, triangles, and data source, and theme_minimal(). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-11-answer
+#| echo: true
+#| fig-alt: "Horizontal interval plot of percentage-point increases in the probability of good cancer knowledge across four media sources, from 0% to 28% on the x-axis. Solid Reading lifts good knowledge by 21.9 percentage points and Newspapers by 14.0 points, more than double Radio at 6.6 points, while open triangles for the divide-by-4 upper bound sit 1 to 3 points above each posterior median."
+apc_draws |>
+  mutate(source = str_replace_all(source, "_", " ") |> str_to_title()) |>
+  summarize(
+    med = median(apc),
+    lo_50 = quantile(apc, 0.25),
+    hi_50 = quantile(apc, 0.75),
+    lo_95 = quantile(apc, 0.025),
+    hi_95 = quantile(apc, 0.975),
+    div4 = median(divide_by_4),
+    .by = source
+  ) |>
+  mutate(source = fct_reorder(source, med)) |>
+  ggplot(aes(x = med, y = source)) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "gray50") +
+  geom_linerange(aes(xmin = lo_95, xmax = hi_95), linewidth = 0.6) +
+  geom_linerange(aes(xmin = lo_50, xmax = hi_50), linewidth = 2.2) +
+  geom_point(size = 3) +
+  geom_point(aes(x = div4), shape = 2, size = 3) +
+  scale_x_continuous(labels = scales::label_percent(accuracy = 1)) +
+  theme_minimal() +
+  labs(
+    title = "Effect of Information Sources on Good Cancer Knowledge",
+    subtitle = "Solid reading (+21.9 percentage points) and newspapers (+14.0 points) lift cancer\nknowledge far more than lectures (+9.2) or radio (+6.6)",
+    x = "Average increase in probability of good cancer knowledge",
+    y = "Information source",
+    caption = "Posterior medians with 50% and 95% intervals (n = 1,729), open triangles show beta / 4 upper bounds\nSource: Lombard and Doering (1947) and Fienberg (1977), Bayesian Data Analysis web site, contingency.asc"
+  )
+```
+
+###
+
+Reporting average predictive comparisons turns abstract log-odds slopes into concrete percentage-point gains (`+21.9` points for solid reading and `+14.0` for newspapers) while propagating full posterior uncertainty across all 16 cells of the survey. Because overall cancer knowledge is 38.6% rather than 50%, every $\beta_j / 4$ triangle overstates the true population average shift by 1.1 to 2.6 percentage points.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Analyze cancer survey logistic regression
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: logistic-regression-weakly-informative-priors-and-probability-effects-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Analyze cancer survey logistic regression In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+9c41b2e (HEAD -> main, origin/main) Analyze cancer survey logistic regression
+8f41c09 Create analysis.qmd
+2b6e3d4 Initial commit
+```
+
+###
+
+The book's authors packaged the $\text{Cauchy}(0, 2.5)$ prior and Section 16.3's approximate EM algorithm into `bayesglm()` in **arm**, and later adopted weakly informative Student-$t$ priors in **rstanarm** so routine logistic regressions never silently diverge under separation.
+
+## Overdispersed Poisson regression with an offset
+
+For nonnegative counts $y_i$ observed over varying exposures $T_i$—such as police stops relative to prior arrests across precincts in Section 16.4, or flaws along rolls of fabric of different lengths—standard Poisson regression sets $\log \mu_i = \log T_i + X_i \beta$, fixing the coefficient on $\log T_i$ at 1 as an *offset*. Because a Poisson distribution forces $\text{var}(y_i) = \mu_i$, unmodeled differences from unit to unit almost always produce *overdispersion*, requiring a dispersion parameter $\phi$ or unit-level random effects.
+
+### Exercise 1
+
+Download `fabric.csv` into your `data` directory from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/generalized-linear-models/data/fabric.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-1
+#| echo: false
+learnr2::question(
+  "Download fabric.csv into your data directory from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/generalized-linear-models/data/fabric.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+cancer_survey.csv  fabric.csv
+```
+
+###
+
+`fabric.csv` comes from `fabric.asc` on the book's [data page](https://sites.stat.columbia.edu/gelman/book/data/), originally analyzed by John Hinde in 1982. Each of its 32 rows records the length in meters (`length`) of one roll of cloth from a textile factory and the number of flaws (`faults`) inspectors found on it.
+
+### Exercise 2
+
+Start a new chunk that reads `data/fabric.csv` into a tibble named `fabric`, keeping the message about column types out of the rendered page, and summarizes the number of rolls, minimum and maximum roll length, total faults across all rolls, and the overall fault rate per 100 meters (`100 * sum(faults) / sum(length)`), rounded to 2 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/fabric.csv into a tibble named fabric, keeping the message about column types out of the rendered page, and summarizes the number of rolls, minimum and maximum roll length, total faults across all rolls, and the overall fault rate per 100 meters (100 * sum(faults) / sum(length)), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-2-answer
+#| echo: true
+fabric <- read_csv("data/fabric.csv", show_col_types = FALSE)
+
+fabric |>
+  summarize(
+    rolls = n(),
+    min_length = min(length),
+    max_length = max(length),
+    total_faults = sum(faults),
+    rate_per_100m = round(100 * sum(faults) / sum(length), 2)
+  )
+```
+
+###
+
+Across 32 rolls spanning `122` to `952` meters (`18,805` meters in all), inspectors counted `284` faults, an average of `1.51` faults per 100 meters. Because the longest roll is nearly eight times as long as the shortest, we must account for roll length as exposure.
+
+### Exercise 3
+
+Expressing exposure in hundreds of meters, $T_i = \text{length}_i / 100$, makes $e^\alpha$ the baseline fault rate per 100 meters. If faults accumulate proportionally to length, $\log \mu_i = \alpha + \beta \log T_i$ should have slope $\beta = 1$, which is what `offset(log(length / 100))` enforces.
+
+Delete the summary pipe so the previous chunk only reads `fabric`. Start a new chunk that fits both `fit_pois_free <- glm(faults ~ log(length / 100), family = poisson(link = "log"), data = fabric)` and `fit_pois_offset <- glm(faults ~ offset(log(length / 100)), family = poisson(link = "log"), data = fabric)`, combines their coefficient tables with a `model` column (`"free_slope"` and `"offset"`), and prints `model`, `term`, `estimate`, and `se` rounded to 2 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-3
+#| echo: false
+learnr2::question(
+  "Delete the summary pipe so the previous chunk only reads fabric. Start a new chunk that fits both fit_pois_free <- glm(faults ~ log(length / 100), family = poisson(link = \"log\"), data = fabric) and fit_pois_offset <- glm(faults ~ offset(log(length / 100)), family = poisson(link = \"log\"), data = fabric), combines their coefficient tables with a model column (\"free_slope\" and \"offset\"), and prints model, term, estimate, and se rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-3-answer
+#| echo: true
+fit_pois_free <- glm(faults ~ log(length / 100), family = poisson(link = "log"), data = fabric)
+fit_pois_offset <- glm(faults ~ offset(log(length / 100)), family = poisson(link = "log"), data = fabric)
+
+bind_rows(
+  coef(summary(fit_pois_free)) |>
+    as_tibble(rownames = "term") |>
+    mutate(model = "free_slope"),
+  coef(summary(fit_pois_offset)) |>
+    as_tibble(rownames = "term") |>
+    mutate(model = "offset")
+) |>
+  select(model, term, estimate = Estimate, se = `Std. Error`) |>
+  mutate(across(c(estimate, se), \(x) round(x, 2)))
+```
+
+###
+
+When left free, the slope on `log(length / 100)` is `1.00` (`0.997`, standard error `0.18`), confirming that expected faults scale directly with roll length. Fixing that slope at 1 as an offset pins the log rate per 100 meters at `0.41` ($e^{0.412} = 1.51$ faults per 100 meters) and cuts its standard error from `0.33` to `0.06`—if the Poisson variance assumption actually holds.
+
+### Exercise 4
+
+Under a true Poisson model, each standardized residual $z_i = (y_i - \mu_i) / \sqrt{\mu_i}$ has mean 0 and variance 1. Delete the `bind_rows(...)` summary so `fit_pois_free` and `fit_pois_offset` remain saved, then start a new chunk that creates `fabric_pois` from `fabric` with `mu = fitted(fit_pois_offset)`, `z = (faults - mu) / sqrt(mu)`, 50% Poisson quantile bounds (`qpois(0.25, mu)` and `qpois(0.75, mu)`), and 95% Poisson quantile bounds (`qpois(0.025, mu)` and `qpois(0.975, mu)`), and summarizes the mean and variance of `z` (rounded to 2 decimal places) plus the counts of rolls strictly outside the 50% and 95% bounds. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-4
+#| echo: false
+learnr2::question(
+  "Delete the bind_rows(...) summary so fit_pois_free and fit_pois_offset remain saved, then start a new chunk that creates fabric_pois from fabric with mu = fitted(fit_pois_offset), z = (faults - mu) / sqrt(mu), 50% Poisson quantile bounds (qpois(0.25, mu) and qpois(0.75, mu)), and 95% Poisson quantile bounds (qpois(0.025, mu) and qpois(0.975, mu)), and summarizes the mean and variance of z (rounded to 2 decimal places) plus the counts of rolls strictly outside the 50% and 95% bounds. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-4-answer
+#| echo: true
+fabric_pois <- fabric |>
+  mutate(
+    mu = fitted(fit_pois_offset),
+    z = (faults - mu) / sqrt(mu),
+    lo_50 = qpois(0.25, mu),
+    hi_50 = qpois(0.75, mu),
+    lo_95 = qpois(0.025, mu),
+    hi_95 = qpois(0.975, mu)
+  )
+
+fabric_pois |>
+  summarize(
+    mean_z = round(mean(z), 2),
+    var_z = round(var(z), 2),
+    outside_50 = sum(faults < lo_50 | faults > hi_50),
+    outside_95 = sum(faults < lo_95 | faults > hi_95)
+  )
+```
+
+###
+
+The standardized residuals have mean `0.01`, showing that the proportional mean fits on average, yet their variance is `2.19`, more than twice the Poisson benchmark of 1. Half the 32 rolls (`16`) fall strictly outside the central 50% Poisson bounds, and `4` of 32 (12.5%) fall strictly outside the 95% bounds.
+
+### Exercise 5
+
+Replace that one-row summary at the bottom of the `fabric_pois` chunk with a filter showing `length`, `faults`, `mu`, `z`, `lo_95`, and `hi_95` (rounding `mu` and `z` to 2 decimal places) for the rolls strictly outside `[lo_95, hi_95]`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-5
+#| echo: false
+learnr2::question(
+  "Replace that one-row summary at the bottom of the fabric_pois chunk with a filter showing length, faults, mu, z, lo_95, and hi_95 (rounding mu and z to 2 decimal places) for the rolls strictly outside [lo_95, hi_95]. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-5-answer
+#| echo: true
+fabric_pois <- fabric |>
+  mutate(
+    mu = fitted(fit_pois_offset),
+    z = (faults - mu) / sqrt(mu),
+    lo_50 = qpois(0.25, mu),
+    hi_50 = qpois(0.75, mu),
+    lo_95 = qpois(0.025, mu),
+    hi_95 = qpois(0.975, mu)
+  )
+
+fabric_pois |>
+  filter(faults < lo_95 | faults > hi_95) |>
+  select(length, faults, mu, z, lo_95, hi_95) |>
+  mutate(across(c(mu, z), \(x) round(x, 2)))
+```
+
+###
+
+Misses happen in both directions: an 895-meter roll had `28` faults where the Poisson model expects `13.52` (`[7, 21]`, $z = 3.94$), a 371-meter roll had `14` against `5.60` (`[2, 11]`, $z = 3.55$), and a 716-meter roll had only `3` against `10.81` (`[5, 18]`, $z = -2.38$). Batches of yarn and loom conditions vary from roll to roll, violating a single shared rate.
+
+### Exercise 6
+
+Test formally whether random Poisson noise plus uncertainty in the overall rate $\lambda = e^\alpha$ could produce `var(z) = 2.19`. Under a flat prior on $\alpha$ ($p(\lambda) \propto \lambda^{-1}$), the exact posterior for the rate per 100 meters is $\lambda \mid y \sim \text{Gamma}(\sum y_i, \sum T_i) = \text{Gamma}(284, 188.05)$.
+
+Delete the filter pipe so `fabric_pois` stays saved silently. Start a new chunk, set the seed to 1, draw 4,000 values of `lambda_draws`, simulate a 32-roll replicated dataset $y^{\text{rep}}$ from $\text{Poisson}(\lambda T_i)$ for each draw, compute the variance of its standardized residuals, and summarize the observed variance, the replicated median and 95% interval (rounded to 2 decimal places), and the posterior predictive $p$-value `mean(rep_var_z >= obs_var_z)` (rounded to 4 decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-6
+#| echo: false
+learnr2::question(
+  "Delete the filter pipe so fabric_pois stays saved silently. Start a new chunk, set the seed to 1, draw 4,000 values of lambda_draws, simulate a 32-roll replicated dataset y_rep from Poisson(lambda * T_i) for each draw, compute the variance of its standardized residuals, and summarize the observed variance, the replicated median and 95% interval (rounded to 2 decimal places), and the posterior predictive p-value mean(rep_var_z >= obs_var_z) (rounded to 4 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-6-answer
+#| echo: true
+set.seed(1)
+obs_var_z <- var(fabric_pois$z)
+lambda_draws <- rgamma(4000, shape = sum(fabric$faults), rate = sum(fabric$length / 100))
+rep_var_z <- map_dbl(lambda_draws, \(lam) {
+  mu_rep <- lam * (fabric$length / 100)
+  y_rep <- rpois(nrow(fabric), mu_rep)
+  var((y_rep - mu_rep) / sqrt(mu_rep))
+})
+
+tibble(rep_var_z = rep_var_z) |>
+  summarize(
+    observed = round(obs_var_z, 2),
+    rep_median = round(median(rep_var_z), 2),
+    rep_lo95 = round(quantile(rep_var_z, 0.025), 2),
+    rep_hi95 = round(quantile(rep_var_z, 0.975), 2),
+    p_value = round(mean(rep_var_z >= obs_var_z), 4)
+  )
+```
+
+###
+
+Replicated Poisson datasets yield standardized residual variances centered at `0.97` (`95%` interval `0.56` to `1.58`), reaching the observed `2.19` in just 1 of 4,000 simulations (`p_value = 0.0003`). Propagating posterior uncertainty in $\lambda$ barely widens the Poisson predictions because `284` total faults pin $\lambda$ tightly near `1.51` per 100 meters.
+
+### Exercise 7
+
+To allow roll-to-roll variation like the precinct-by-group error $\epsilon_{ep}$ in Section 16.4, let each roll's underlying expected count have a Gamma prior with mean $\mu_i = \exp(\alpha + \beta \log(\text{length}_i / 100))$ and shape $\phi > 0$. Integrating out the roll-specific rates yields a *negative binomial* generalized linear model (`dnbinom(faults, size = phi, mu = mu)`) with mean $\mu_i$, variance $\mu_i + \mu_i^2 / \phi$, and roll-to-roll coefficient of variation $\text{cv} = 1 / \sqrt{\phi}$.
+
+Delete the `tibble(rep_var_z = ...)` summary at the bottom of the previous chunk. Start a new chunk that writes `log_post_nb(par, faults, length)` for `par = c(alpha, beta, log_phi)` using weakly informative $\text{Cauchy}(0, 10)$ on $\alpha$, $\text{Cauchy}(0, 2.5)$ on $\beta$, and a half-normal $\mathcal{N}^+(0, 1)$ prior on $\text{cv} = e^{-\frac{1}{2}\log \phi}$ (including the log-Jacobian $-\frac{1}{2}\log \phi$), finds the posterior mode and Hessian with `optim(..., method = "BFGS", control = list(fnscale = -1), hessian = TRUE)` saved as `fit_nb_mode`, and prints `parameter`, `mode`, and `se` rounded to 2 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-7
+#| echo: false
+learnr2::question(
+  "Delete the tibble(rep_var_z = ...) summary at the bottom of the previous chunk. Start a new chunk that writes log_post_nb(par, faults, length) for par = c(alpha, beta, log_phi) using weakly informative Cauchy(0, 10) on alpha, Cauchy(0, 2.5) on beta, and a half-normal N+(0, 1) prior on cv = exp(-0.5 * log_phi) (including the log-Jacobian -0.5 * log_phi), finds the posterior mode and Hessian with optim(..., method = \"BFGS\", control = list(fnscale = -1), hessian = TRUE) saved as fit_nb_mode, and prints parameter, mode, and se rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-7-answer
+#| echo: true
+log_post_nb <- function(par, faults, length) {
+  alpha <- par[1]
+  beta <- par[2]
+  log_phi <- par[3]
+  phi <- exp(log_phi)
+  cv <- 1 / sqrt(phi)
+  mu <- exp(alpha + beta * log(length / 100))
+  log_lik <- sum(dnbinom(faults, size = phi, mu = mu, log = TRUE))
+  log_prior <- dcauchy(alpha, 0, 10, log = TRUE) +
+    dcauchy(beta, 0, 2.5, log = TRUE) +
+    dnorm(cv, 0, 1, log = TRUE) - 0.5 * log_phi
+  log_lik + log_prior
+}
+
+fit_nb_mode <- optim(
+  par = c(0.4, 1.0, 2.0),
+  fn = log_post_nb,
+  faults = fabric$faults,
+  length = fabric$length,
+  method = "BFGS",
+  control = list(fnscale = -1),
+  hessian = TRUE
+)
+
+tibble(
+  parameter = c("alpha", "beta", "log_phi"),
+  mode = round(fit_nb_mode$par, 2),
+  se = round(sqrt(diag(solve(-fit_nb_mode$hessian))), 2)
+)
+```
+
+###
+
+Accounting for overdispersion widens the standard error on the log-length slope $\beta$ from `0.18` (Poisson) to `0.22` around a mode of `0.92`, still consistent with a proportional exposure offset of 1. The log-dispersion mode `2.06` corresponds to $\hat{\phi} = e^{2.06} = 7.85$ (matching `glm.nb()` in **[MASS](https://cran.r-project.org/package=MASS)**), far below the $\phi \to \infty$ limit where negative binomial collapses back to Poisson.
+
+### Exercise 8
+
+Delete the `tibble(...)` summary at the bottom of the `fit_nb_mode` chunk so `log_post_nb` and `fit_nb_mode` stay saved silently. Start a new chunk, set the seed to 1, run a 10,000-step random-walk Metropolis chain starting at `fit_nb_mode$par` with proposal Cholesky factor $(2.4 / \sqrt{3}) \, \text{chol}((-H)^{-1})$, discard the first 2,000 warmup draws into a tibble `nb_draws` with `alpha`, `beta`, `log_phi`, `phi = exp(log_phi)`, and `cv = 1 / sqrt(phi)`, and print the posterior median and central 50% and 95% intervals for `alpha`, `beta`, `phi`, and `cv` rounded to 2 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-8
+#| echo: false
+learnr2::question(
+  "Delete the tibble(...) summary at the bottom of the fit_nb_mode chunk so log_post_nb and fit_nb_mode stay saved silently. Start a new chunk, set the seed to 1, run a 10,000-step random-walk Metropolis chain starting at fit_nb_mode$par with proposal Cholesky factor (2.4 / sqrt(3)) * chol(solve(-fit_nb_mode$hessian)), discard the first 2,000 warmup draws into a tibble nb_draws with alpha, beta, log_phi, phi = exp(log_phi), and cv = 1 / sqrt(phi), and print the posterior median and central 50% and 95% intervals for alpha, beta, phi, and cv rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-8-answer
+#| echo: true
+set.seed(1)
+n_nb <- 10000
+chol_nb <- (2.4 / sqrt(3)) * chol(solve(-fit_nb_mode$hessian))
+nb_chain <- matrix(0, nrow = n_nb, ncol = 3)
+curr_nb <- fit_nb_mode$par
+curr_nb_lp <- log_post_nb(curr_nb, fabric$faults, fabric$length)
+
+for (s in seq_len(n_nb)) {
+  prop_nb <- curr_nb + as.vector(rnorm(3) %*% chol_nb)
+  prop_nb_lp <- log_post_nb(prop_nb, fabric$faults, fabric$length)
+  if (log(runif(1)) < prop_nb_lp - curr_nb_lp) {
+    curr_nb <- prop_nb
+    curr_nb_lp <- prop_nb_lp
+  }
+  nb_chain[s, ] <- curr_nb
+}
+
+nb_draws <- nb_chain[2001:n_nb, ] |>
+  as_tibble(.name_repair = "minimal") |>
+  set_names(c("alpha", "beta", "log_phi")) |>
+  mutate(phi = exp(log_phi), cv = 1 / sqrt(phi))
+
+nb_draws |>
+  pivot_longer(c(alpha, beta, phi, cv), names_to = "parameter") |>
+  reframe(
+    level = c(0.50, 0.95),
+    median = median(value),
+    lower = quantile(value, (1 - level) / 2),
+    upper = quantile(value, (1 + level) / 2),
+    .by = parameter
+  ) |>
+  mutate(across(c(median, lower, upper), \(x) round(x, 2)))
+```
+
+###
+
+The slope $\beta$ has posterior median `0.93` with a 95% interval from `0.49` to `1.40`, comfortably containing 1. Roll-to-roll heterogeneity is substantial: $\phi$ has median `7.44` (`95%` interval `3.00` to `22.20`), meaning underlying fault rates vary across rolls with a posterior median coefficient of variation of `0.37` (37% of the mean rate, `95%` interval `0.21` to `0.58`).
+
+### Exercise 9
+
+Compare posterior predictive intervals and tail probabilities between the Poisson offset model and the overdispersed negative binomial model. Delete the summary pipe at the bottom of the `nb_draws` chunk, then start a new chunk that sets the seed to 1, draws 8,000 Poisson rates `lambda_8000` to match `nrow(nb_draws)`, computes 95% posterior predictive intervals across all 32 rolls under both models (`rpois()` versus `rnbinom()`), and summarizes each model's average 95% interval width, count of observed rolls outside its 95% predictive interval, and posterior predictive probability of seeing 25 or more faults on a new 900-meter roll (rounding widths and probabilities to 3 decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-9
+#| echo: false
+learnr2::question(
+  "Delete the summary pipe at the bottom of the nb_draws chunk, then start a new chunk that sets the seed to 1, draws 8,000 Poisson rates lambda_8000 to match nrow(nb_draws), computes 95% posterior predictive intervals across all 32 rolls under both models (rpois() versus rnbinom()), and summarizes each model's average 95% interval width, count of observed rolls outside its 95% predictive interval, and posterior predictive probability of seeing 25 or more faults on a new 900-meter roll (rounding widths and probabilities to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-9-answer
+#| echo: true
+set.seed(1)
+lambda_8000 <- rgamma(nrow(nb_draws), shape = sum(fabric$faults), rate = sum(fabric$length / 100))
+
+roll_checks <- map(seq_len(nrow(fabric)), \(i) {
+  len_i <- fabric$length[i]
+  y_pois <- rpois(nrow(nb_draws), lambda_8000 * (len_i / 100))
+  mu_nb <- exp(nb_draws$alpha + nb_draws$beta * log(len_i / 100))
+  y_nb <- rnbinom(nrow(nb_draws), size = nb_draws$phi, mu = mu_nb)
+  tibble(
+    faults = fabric$faults[i],
+    pois_lo = quantile(y_pois, 0.025),
+    pois_hi = quantile(y_pois, 0.975),
+    nb_lo = quantile(y_nb, 0.025),
+    nb_hi = quantile(y_nb, 0.975)
+  )
+}) |>
+  list_rbind()
+
+y900_pois <- rpois(nrow(nb_draws), lambda_8000 * 9)
+y900_nb <- rnbinom(nrow(nb_draws), size = nb_draws$phi, mu = exp(nb_draws$alpha + nb_draws$beta * log(9)))
+
+tibble(
+  model = c("Poisson (offset)", "Negative binomial"),
+  mean_95_width = c(
+    mean(roll_checks$pois_hi - roll_checks$pois_lo),
+    mean(roll_checks$nb_hi - roll_checks$nb_lo)
+  ),
+  outside_95 = c(
+    sum(roll_checks$faults < roll_checks$pois_lo | roll_checks$faults > roll_checks$pois_hi),
+    sum(roll_checks$faults < roll_checks$nb_lo | roll_checks$faults > roll_checks$nb_hi)
+  ),
+  prob_25plus_at_900m = c(mean(y900_pois >= 25), mean(y900_nb >= 25))
+) |>
+  mutate(across(c(mean_95_width, prob_25plus_at_900m), \(x) round(x, 3)))
+```
+
+###
+
+Widening the average 95% predictive band from `11.500` to `18.062` faults brings coverage across the 32 rolls into line (`0` rolls missed instead of `4`, where discrete negative binomial tails conservatively enclose the 32 counts). More strikingly, for a 900-meter roll the Poisson model gives 25 or more faults a `0.005` (0.5%) chance, whereas the negative binomial model gives `0.062` (6.2%)—over twelve times higher, matching a factory that already saw 28 faults on an 895-meter roll.
+
+### Exercise 10
+
+Replace the summary in that chunk with a rough plot comparing the two models' 95% posterior predictive bands across roll lengths from 100 to 1,000 meters (in steps of 25 meters, setting the seed to 1): draw shaded ribbons (`alpha = 0.2`) and median lines colored and filled by `model`, overlaid with the 32 observed rolls from `fabric` as points. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-10
+#| echo: false
+learnr2::question(
+  "Replace the summary in that chunk with a rough plot comparing the two models' 95% posterior predictive bands across roll lengths from 100 to 1,000 meters (in steps of 25 meters, setting the seed to 1): draw shaded ribbons (alpha = 0.2) and median lines colored and filled by model, overlaid with the 32 observed rolls from fabric as points. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-10-answer
+#| echo: true
+#| fig-alt: "Ribbon and scatterplot of fabric faults from 0 to 32 on the y-axis against roll length from 100 to 1,000 meters on the x-axis. Both models share nearly the same rising median line, while the narrower Poisson 95% predictive ribbon misses four observed rolls and the wider negative binomial 95% ribbon fans out with roll length to enclose all 32 points."
+set.seed(1)
+lambda_8000 <- rgamma(nrow(nb_draws), shape = sum(fabric$faults), rate = sum(fabric$length / 100))
+
+pred_grid <- map(seq(100, 1000, by = 25), \(len) {
+  y_pois <- rpois(nrow(nb_draws), lambda_8000 * (len / 100))
+  mu_nb <- exp(nb_draws$alpha + nb_draws$beta * log(len / 100))
+  y_nb <- rnbinom(nrow(nb_draws), size = nb_draws$phi, mu = mu_nb)
+  tibble(
+    length = len,
+    model = c("Poisson", "Negative Binomial"),
+    median = c(median(y_pois), median(y_nb)),
+    lo_95 = c(quantile(y_pois, 0.025), quantile(y_nb, 0.025)),
+    hi_95 = c(quantile(y_pois, 0.975), quantile(y_nb, 0.975))
+  )
+}) |>
+  list_rbind()
+
+pred_grid |>
+  ggplot(aes(x = length)) +
+  geom_ribbon(aes(ymin = lo_95, ymax = hi_95, fill = model), alpha = 0.2) +
+  geom_line(aes(y = median, color = model)) +
+  geom_point(data = fabric, aes(y = faults))
+```
+
+###
+
+Notice how the two predictive bands behave as roll length grows: the Poisson band widens slowly like $\sqrt{\mu_i}$, whereas the negative binomial band fans out nearly linearly because roll-to-roll rate differences add $\mu_i^2 / \phi$ to the variance. Near 900 meters, the Poisson upper bound stops at 21 faults while the negative binomial upper bound reaches 30.
+
+### Exercise 11
+
+Improve the plot. Format the x-axis with `scales::label_comma()`, add a Title Case title, a takeaway subtitle stating how overdispersion reshapes the 95% predictive intervals across the 32 rolls, human-readable axis and legend titles with units, a source caption, and `theme_minimal()`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Format the x-axis with scales::label_comma(), add a Title Case title, a takeaway subtitle stating how overdispersion reshapes the 95% predictive intervals across the 32 rolls, human-readable axis and legend titles with units, a source caption, and theme_minimal(). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: overdispersed-poisson-regression-with-an-offset-11-answer
+#| echo: true
+#| fig-alt: "Ribbon and scatterplot of observed fault counts on 32 fabric rolls against roll length from 100 to 1,000 meters, comparing 95% posterior predictive bands from the Poisson offset model and the overdispersed negative binomial model. Four rolls fall outside the narrow Poisson band, including 28 faults at 895 meters, while the negative binomial band widens in proportion to roll length and covers all 32 rolls."
+set.seed(1)
+lambda_8000 <- rgamma(nrow(nb_draws), shape = sum(fabric$faults), rate = sum(fabric$length / 100))
+
+pred_grid <- map(seq(100, 1000, by = 25), \(len) {
+  y_pois <- rpois(nrow(nb_draws), lambda_8000 * (len / 100))
+  mu_nb <- exp(nb_draws$alpha + nb_draws$beta * log(len / 100))
+  y_nb <- rnbinom(nrow(nb_draws), size = nb_draws$phi, mu = mu_nb)
+  tibble(
+    length = len,
+    model = c("Poisson (Offset)", "Negative Binomial"),
+    median = c(median(y_pois), median(y_nb)),
+    lo_95 = c(quantile(y_pois, 0.025), quantile(y_nb, 0.025)),
+    hi_95 = c(quantile(y_pois, 0.975), quantile(y_nb, 0.975))
+  )
+}) |>
+  list_rbind()
+
+pred_grid |>
+  ggplot(aes(x = length)) +
+  geom_ribbon(aes(ymin = lo_95, ymax = hi_95, fill = model), alpha = 0.22) +
+  geom_line(aes(y = median, color = model), linewidth = 0.8) +
+  geom_point(data = fabric, aes(y = faults), size = 2.2) +
+  scale_x_continuous(labels = scales::label_comma()) +
+  theme_minimal() +
+  labs(
+    title = "Observed and Predicted Faults Across 32 Rolls of Fabric",
+    subtitle = "Poisson 95% predictive intervals miss 4 of 32 rolls, while the overdispersed\nnegative binomial band widens with roll length and covers every roll",
+    x = "Roll length (meters)",
+    y = "Fault count (faults)",
+    color = "Model",
+    fill = "Model",
+    caption = "Lines: posterior predictive medians, shaded bands: 95% posterior predictive intervals (8,000 draws)\nSource: Hinde (1982), Bayesian Data Analysis web site, fabric.asc"
+  )
+```
+
+###
+
+Chapter 16 stresses that excess dispersion is the rule rather than an anomaly in count data. Checking standardized residuals and posterior predictive intervals exposes the hidden variance assumption that a standard Poisson fit bakes in.
+
+## Summary
+
+This tutorial covered Chapter 16: Generalized Linear Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how generalized linear models pair link functions with non-normal sampling distributions, how to convert logistic regression draws into average predictive comparisons and stabilize separated subgroups with a $\text{Cauchy}(0, 2.5)$ prior, and how to replace an overconfident offset Poisson model with an overdispersed negative binomial regression.
+
+For the theory and motivation behind default Student-$t$ and Cauchy priors in generalized linear models, read Gelman, Jakulin, Pittau, and Su's "[A Weakly Informative Default Prior Distribution for Logistic and Other Regression Models](https://doi.org/10.1214/08-AOAS191)," in *The Annals of Applied Statistics*. For the hierarchical overdispersed Poisson study of New York City police stops in Section 16.4, read Gelman, Fagan, and Kiss's "[An Analysis of the New York City Police Department's 'Stop-and-Frisk' Policy in the Context of Claims of Racial Bias](https://doi.org/10.1198/016214506000001040)," in the *Journal of the American Statistical Association*.
+
+### Exercise 1
+
+Render one last time. Your page should show your two finished plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two finished plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/generalized-linear-models/blob/main/analysis.qmd
+```
+
+###
+
+Sections 16.5 through 16.7 extend these exact tools to multilevel polling with poststratification, paired comparisons in World Cup chess via baseline-category logits, and contingency-table loglinear models sampled by Bayesian iterative proportional fitting.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/generalized-linear-models/
+```
+
+###
+
+Both halves of your published analysis show why Bayesian modeling improves routine generalized linear models: weakly informative priors keep sparse binary estimates finite, and posterior predictive checks catch missing count dispersion before anyone trusts narrow intervals.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "generalized-linear-models")
+```

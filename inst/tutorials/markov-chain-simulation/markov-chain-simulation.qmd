@@ -1,0 +1,1260 @@
+---
+title: "Basics of Markov Chain Simulation"
+subtitle: "Gibbs sampling, random-walk Metropolis, and split R-hat, then a hierarchical Gibbs sampler for blood coagulation times."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 11
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+library(posterior)
+coagulation <- read_csv("data/coagulation.csv", show_col_types = FALSE)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 11: Basics of Markov Chain Simulation from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how Gibbs sampling and the Metropolis algorithm build Markov chains whose stationary distribution is the target posterior, how multiple overdispersed chains and split-$\widehat{R}$ catch non-convergence that a single chain hides, how proposal jump scales govern effective sample size, and how a conditional-conjugate Gibbs sampler fits a hierarchical normal model.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `markov-chain-simulation`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Basics of Markov Chain Simulation"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named markov-chain-simulation. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Basics of Markov Chain Simulation\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Direct draws and dense parameter grids break down once a model has more than a handful of unknowns. Markov chain simulation steps sequentially from each draw $\theta^{t-1}$ to the next draw $\theta^t$ through a transition rule designed so that the chain settles into the posterior $p(\theta \mid y)$.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)** and **[posterior](https://mc-stan.org/posterior/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads tidyverse and posterior, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+library(posterior)
+```
+
+###
+
+We write each sampler directly in R, organize its chains with **[dplyr](https://dplyr.tidyverse.org/)**, **[purrr](https://purrr.tidyverse.org/)**, and **[tidyr](https://tidyr.tidyverse.org/)**, and plot diagnostics with **[ggplot2](https://ggplot2.tidyverse.org/)**. After building the chapter's convergence diagnostic by hand, we check it against `rhat()` and `ess_bulk()` from **posterior**.
+
+## Gibbs, Metropolis, and split R-hat
+
+Consider the chapter's bivariate normal target with zero means, unit variances, and correlation $\rho = 0.8$:
+
+$$
+\begin{pmatrix} \theta_1 \\ \theta_2 \end{pmatrix} \mid y \sim \text{N}\!\left(\begin{pmatrix} 0 \\ 0 \end{pmatrix}, \begin{pmatrix} 1 & \rho \\ \rho & 1 \end{pmatrix}\right), \qquad \rho = 0.8.
+$$
+
+We know the exact answer here, which lets us test both Gibbs sampling and random-walk Metropolis from four overdispersed starting corners at $(\pm 2.5, \pm 2.5)$ and see when iterative simulation misleads us.
+
+### Exercise 1
+
+In a bivariate normal with unit variances and correlation $\rho$, each coordinate given the other is normal: $\theta_1 \mid \theta_2, y \sim \text{N}(\rho\theta_2, 1 - \rho^2)$ and $\theta_2 \mid \theta_1, y \sim \text{N}(\rho\theta_1, 1 - \rho^2)$, with conditional standard deviation $\sqrt{1 - 0.8^2} = 0.6$.
+
+Start a new chunk that defines `starts` with columns `chain` (`1:4`), `theta1_0` (`c(-2.5, -2.5, 2.5, 2.5)`), and `theta2_0` (`c(-2.5, 2.5, -2.5, 2.5)`), and writes `run_gibbs(n_iter = 2000, rho = 0.8)` to run four chains that alternate drawing `theta1` given `theta2` and `theta2` given `theta1`. Set the seed to 1 with `set.seed(1)`, save `gibbs_draws <- run_gibbs()`, and print its first 8 rows rounded to 2 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that defines starts with columns chain (1:4), theta1_0 (c(-2.5, -2.5, 2.5, 2.5)), and theta2_0 (c(-2.5, 2.5, -2.5, 2.5)), and writes run_gibbs(n_iter = 2000, rho = 0.8) to run four chains that alternate drawing theta1 given theta2 and theta2 given theta1. Set the seed to 1 with set.seed(1), save gibbs_draws <- run_gibbs(), and print its first 8 rows rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-1-answer
+#| echo: true
+starts <- tibble(
+  chain = 1:4,
+  theta1_0 = c(-2.5, -2.5, 2.5, 2.5),
+  theta2_0 = c(-2.5, 2.5, -2.5, 2.5)
+)
+
+run_gibbs <- function(n_iter = 2000, rho = 0.8) {
+  cond_sd <- sqrt(1 - rho^2)
+  map(1:4, function(ch) {
+    t1 <- numeric(n_iter)
+    t2 <- numeric(n_iter)
+    cur1 <- starts$theta1_0[ch]
+    cur2 <- starts$theta2_0[ch]
+    z1 <- rnorm(n_iter, sd = cond_sd)
+    z2 <- rnorm(n_iter, sd = cond_sd)
+    for (t in seq_len(n_iter)) {
+      cur1 <- rho * cur2 + z1[t]
+      cur2 <- rho * cur1 + z2[t]
+      t1[t] <- cur1
+      t2[t] <- cur2
+    }
+    tibble(chain = ch, iter = seq_len(n_iter), theta1 = t1, theta2 = t2)
+  }) |>
+    list_rbind()
+}
+
+set.seed(1)
+gibbs_draws <- run_gibbs()
+
+gibbs_draws |>
+  slice_head(n = 8) |>
+  mutate(across(c(theta1, theta2), \(x) round(x, 2)))
+```
+
+###
+
+Chain 1 starts far in the lower-left corner at $(-2.5, -2.5)$, lingers at $(-2.38, -2.43)$ on iteration 1, and reaches $(0.07, 0.37)$ near the center by iteration 4. Because every conditional draw comes from the exact full conditional posterior, Gibbs sampling is a special case of Metropolis-Hastings whose acceptance ratio equals 1 at every step.
+
+### Exercise 2
+
+To wash out the arbitrary starting corners, we discard the first half of each chain (`iter <= 1000`) as warm-up. Add a new chunk that filters `gibbs_draws` to `iter > 1000` and summarizes the 4,000 kept draws: the means and standard deviations of `theta1` and `theta2`, their correlation, and the 2.5% and 97.5% quantiles of `theta1`, all rounded to 2 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-2
+#| echo: false
+learnr2::question(
+  "Add a new chunk that filters gibbs_draws to iter > 1000 and summarizes the 4,000 kept draws: the means and standard deviations of theta1 and theta2, their correlation, and the 2.5% and 97.5% quantiles of theta1, all rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-2-answer
+#| echo: true
+gibbs_draws |>
+  filter(iter > 1000) |>
+  summarize(
+    mean_1 = mean(theta1),
+    sd_1 = sd(theta1),
+    mean_2 = mean(theta2),
+    sd_2 = sd(theta2),
+    cor_12 = cor(theta1, theta2),
+    q2.5 = quantile(theta1, 0.025),
+    q97.5 = quantile(theta1, 0.975)
+  ) |>
+  mutate(across(everything(), \(x) round(x, 2)))
+```
+
+###
+
+Across the 4,000 post-warmup draws, `theta1` and `theta2` have means of -0.01, standard deviations of 1.01 and 1.02, and a correlation of 0.80, matching the exact target parameters. The 95% central interval for `theta1` runs from -1.96 to 1.97, right on top of the exact standard normal bounds $[-1.96, 1.96]$.
+
+### Exercise 3
+
+When full conditional distributions have no closed form, random-walk Metropolis proposes a symmetric jump $\theta^* \sim \text{N}(\theta^{t-1}, s^2 I_2)$ and accepts it with probability $\min(1, p(\theta^* \mid y) / p(\theta^{t-1} \mid y))$. Up to an additive constant, our target's log density is $-(\theta_1^2 - 2\rho\theta_1\theta_2 + \theta_2^2) / (2(1 - \rho^2))$.
+
+Start a new chunk that defines `log_target()` and `run_metropolis(scale, n_iter = 2000, rho = 0.8)` from the same four `starts`, keeping the previous draw whenever a jump is rejected and recording `accepted`. Set `set.seed(1)`, run `tiny_draws <- run_metropolis(0.05)` with a tiny jump scale $s = 0.05$, and summarize post-warmup `accept_rate` (3 decimals) and the mean and SD of `theta1` (2 decimals) by `chain`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-3
+#| echo: false
+learnr2::question(
+  "Start a new chunk that defines log_target() and run_metropolis(scale, n_iter = 2000, rho = 0.8) from the same four starts, keeping the previous draw whenever a jump is rejected and recording accepted. Set set.seed(1), run tiny_draws <- run_metropolis(0.05) with a tiny jump scale s = 0.05, and summarize post-warmup accept_rate (3 decimals) and the mean and SD of theta1 (2 decimals) by chain. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-3-answer
+#| echo: true
+log_target <- function(theta1, theta2, rho = 0.8) {
+  -(theta1^2 - 2 * rho * theta1 * theta2 + theta2^2) / (2 * (1 - rho^2))
+}
+
+run_metropolis <- function(scale, n_iter = 2000, rho = 0.8) {
+  map(1:4, function(ch) {
+    t1 <- numeric(n_iter)
+    t2 <- numeric(n_iter)
+    acc <- logical(n_iter)
+    cur1 <- starts$theta1_0[ch]
+    cur2 <- starts$theta2_0[ch]
+    cur_lp <- log_target(cur1, cur2, rho)
+    p1 <- rnorm(n_iter, sd = scale)
+    p2 <- rnorm(n_iter, sd = scale)
+    lu <- log(runif(n_iter))
+    for (t in seq_len(n_iter)) {
+      prop1 <- cur1 + p1[t]
+      prop2 <- cur2 + p2[t]
+      prop_lp <- log_target(prop1, prop2, rho)
+      if (lu[t] < prop_lp - cur_lp) {
+        cur1 <- prop1
+        cur2 <- prop2
+        cur_lp <- prop_lp
+        acc[t] <- TRUE
+      }
+      t1[t] <- cur1
+      t2[t] <- cur2
+    }
+    tibble(chain = ch, iter = seq_len(n_iter), theta1 = t1, theta2 = t2, accepted = acc)
+  }) |>
+    list_rbind()
+}
+
+set.seed(1)
+tiny_draws <- run_metropolis(0.05)
+
+tiny_draws |>
+  filter(iter > 1000) |>
+  summarize(
+    accept_rate = round(mean(accepted), 3),
+    mean_theta1 = round(mean(theta1), 2),
+    sd_theta1 = round(sd(theta1), 2),
+    .by = chain
+  )
+```
+
+###
+
+Every chain accepts more than 95% of its proposals (96.4% overall), yet high acceptance is a symptom of baby steps, not healthy exploration. Chain 4 still averages 1.72 while chains 1 through 3 average -0.52 to -0.77, with within-chain standard deviations of just 0.24 to 0.48 instead of 1.00.
+
+### Exercise 4
+
+Suppose you had run only Chain 1 and checked a trace plot of its post-warmup draws. Start a new chunk that filters `tiny_draws` to `chain == 1` and `iter > 1000` and plots `theta1` against `iter` as a line. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-4
+#| echo: false
+learnr2::question(
+  "Start a new chunk that filters tiny_draws to chain == 1 and iter > 1000 and plots theta1 against iter as a line. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-4-answer
+#| echo: true
+#| fig-alt: "Line chart of theta1 on the y-axis, ranging from about -1.55 to 0.40, against iteration from 1001 to 2000 on the x-axis for Chain 1 alone. The single trace meanders smoothly up and down around -0.5 without an obvious trend, hiding the fact that it never explored positive values above 0.4."
+tiny_draws |>
+  filter(chain == 1, iter > 1000) |>
+  ggplot(aes(x = iter, y = theta1)) +
+  geom_line()
+```
+
+###
+
+Looked at in isolation, Chain 1 meanders between -1.55 and 0.40 with no obvious upward trend and could easily fool an analyst into stopping early. A single slow-moving chain lacks any external reference for how wide the posterior should be.
+
+### Exercise 5
+
+In that chunk, drop `chain == 1` from the filter and map `color = factor(chain)` so all four post-warmup chains appear together. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-5
+#| echo: false
+learnr2::question(
+  "In that chunk, drop chain == 1 from the filter and map color = factor(chain) so all four post-warmup chains appear together. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-5-answer
+#| echo: true
+#| fig-alt: "Line chart of theta1 on the y-axis, from about -1.6 to 2.7, against iteration from 1001 to 2000 on the x-axis for all four chains in separate colors. Chain 4 stays high between 1.0 and 2.7 while Chains 1, 2, and 3 stay below 0.4, showing that the four chains have not mixed."
+tiny_draws |>
+  filter(iter > 1000) |>
+  ggplot(aes(x = iter, y = theta1, color = factor(chain))) +
+  geom_line()
+```
+
+###
+
+Putting all four chains on one plot exposes the failure at once: Chain 4 stays high between about 1.0 and 2.7 while the other three chains stay below 0.40. Variance between chains far exceeds variance within each chain, which is the exact comparison behind $\widehat{R}$.
+
+### Exercise 6
+
+Section 11.4 defines split-$\widehat{R}$ by discarding warm-up, cutting each saved chain into its first and second half (so 4 chains become $m = 8$ half-chains of length $n = 500$), computing between-chain variance $B$ and within-chain variance $W$, forming $\widehat{\text{var}}^+ = \frac{n-1}{n}W + \frac{1}{n}B$, and taking $\widehat{R} = \sqrt{\widehat{\text{var}}^+ / W}$.
+
+Replace the trace plot in that chunk with functions `split_rhat(draws_df, col = "theta1")` and `to_chain_mat(draws_df, col = "theta1")`, then compare `split_rhat()`, `rhat_basic()`, `rhat()`, and `ess_bulk()` on `gibbs_draws` and `tiny_draws`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-6
+#| echo: false
+learnr2::question(
+  "Replace the trace plot in that chunk with functions split_rhat(draws_df, col = \"theta1\") and to_chain_mat(draws_df, col = \"theta1\"), then compare split_rhat(), rhat_basic(), rhat(), and ess_bulk() on gibbs_draws and tiny_draws. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-6-answer
+#| echo: true
+split_rhat <- function(draws_df, col = "theta1") {
+  n_iter <- max(draws_df$iter)
+  mat <- draws_df |>
+    filter(iter > n_iter / 2) |>
+    mutate(half = if_else(iter <= n_iter * 0.75, 1L, 2L),
+           split_id = paste0(chain, "_", half)) |>
+    mutate(row = row_number(), .by = split_id) |>
+    select(row, split_id, value = all_of(col)) |>
+    pivot_wider(names_from = split_id, values_from = value) |>
+    select(-row) |>
+    as.matrix()
+  n <- nrow(mat)
+  B <- n * stats::var(colMeans(mat))
+  W <- mean(apply(mat, 2, stats::var))
+  var_plus <- ((n - 1) / n) * W + (1 / n) * B
+  sqrt(var_plus / W)
+}
+
+to_chain_mat <- function(draws_df, col = "theta1") {
+  n_iter <- max(draws_df$iter)
+  matrix(draws_df[[col]][draws_df$iter > n_iter / 2], ncol = 4)
+}
+
+tibble(
+  sampler = c("Gibbs", "Metropolis (s = 0.05)"),
+  draws = list(gibbs_draws, tiny_draws)
+) |>
+  mutate(
+    split_rhat = round(map_dbl(draws, split_rhat), 2),
+    rhat_basic = round(map_dbl(draws, \(d) rhat_basic(to_chain_mat(d))), 2),
+    rhat = round(map_dbl(draws, \(d) rhat(to_chain_mat(d))), 2),
+    ess_bulk = round(map_dbl(draws, \(d) ess_bulk(to_chain_mat(d))), 1)
+  ) |>
+  select(-draws)
+```
+
+###
+
+Our `split_rhat()` matches `rhat_basic()` identically: 1.00 for Gibbs and 3.32 for tiny-step Metropolis. Modern rank-normalized `rhat()` flags the same failure at 1.72 (far above the chapter's 1.1 threshold), and `ess_bulk()` shows those 4,000 tiny-step draws carry the information of only 6.3 independent draws, against 876.4 for Gibbs.
+
+### Exercise 7
+
+Now compare three proposal jump scales side by side: tiny ($s = 0.05$), the normal jumping rule benchmark $s = 2.4 / \sqrt{d}$ rounded to 2 decimals ($1.70$ for $d = 2$), and huge ($s = 10$). Start a new chunk, set `set.seed(1)`, run `run_metropolis()` on `c(0.05, round(2.4 / sqrt(2), 2), 10)`, and report post-warmup `accept_rate`, `split_rhat`, `rhat`, and `ess_bulk`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-7
+#| echo: false
+learnr2::question(
+  "Start a new chunk, set set.seed(1), run run_metropolis() on c(0.05, round(2.4 / sqrt(2), 2), 10), and report post-warmup accept_rate, split_rhat, rhat, and ess_bulk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-7-answer
+#| echo: true
+set.seed(1)
+tibble(scale = c(0.05, round(2.4 / sqrt(2), 2), 10)) |>
+  mutate(draws = map(scale, run_metropolis)) |>
+  mutate(
+    accept_rate = round(map_dbl(draws, \(d) mean(d$accepted[d$iter > 1000])), 3),
+    split_rhat = round(map_dbl(draws, split_rhat), 2),
+    rhat = round(map_dbl(draws, \(d) rhat(to_chain_mat(d))), 2),
+    ess_bulk = round(map_dbl(draws, \(d) ess_bulk(to_chain_mat(d))), 1)
+  ) |>
+  select(-draws)
+```
+
+###
+
+Both extremes fail for opposite reasons: $s = 0.05$ accepts 96.4% of proposals that barely budge (`ess_bulk` = 6.3), while $s = 10$ proposes wild leaps into the tails, accepts only 0.9%, and stands still on 99.1% of iterations (`rhat` = 1.22, `ess_bulk` = 32.3). The middle scale $s = 1.70$ accepts 23.6% of proposals, mixes cleanly (`rhat` = 1.02), and reaches 227.0 effective draws.
+
+### Exercise 8
+
+To find where spherical random-walk Metropolis performs best on this correlated target, start a new chunk, set `set.seed(1)`, and run `run_metropolis()` across 12 jump scales `c(0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 1.0, 1.3, round(2.4 / sqrt(2), 2), 3.0, 6.0, 10.0)`. Save `metro_sweep` with `scale`, `accept_rate`, `rhat`, and `ess_bulk`, and print it sorted from largest to smallest `ess_bulk`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-8
+#| echo: false
+learnr2::question(
+  "Start a new chunk, set set.seed(1), and run run_metropolis() across 12 jump scales c(0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 1.0, 1.3, round(2.4 / sqrt(2), 2), 3.0, 6.0, 10.0). Save metro_sweep with scale, accept_rate, rhat, and ess_bulk, and print it sorted from largest to smallest ess_bulk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-8-answer
+#| echo: true
+set.seed(1)
+metro_sweep <- tibble(
+  scale = c(0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 1.0, 1.3,
+            round(2.4 / sqrt(2), 2), 3.0, 6.0, 10.0)
+) |>
+  mutate(draws = map(scale, run_metropolis)) |>
+  mutate(
+    accept_rate = map_dbl(draws, \(d) mean(d$accepted[d$iter > 1000])),
+    rhat = map_dbl(draws, \(d) rhat(to_chain_mat(d))),
+    ess_bulk = map_dbl(draws, \(d) ess_bulk(to_chain_mat(d)))
+  ) |>
+  select(-draws)
+
+metro_sweep |>
+  arrange(desc(ess_bulk)) |>
+  mutate(
+    accept_rate = round(accept_rate, 3),
+    rhat = round(rhat, 2),
+    ess_bulk = round(ess_bulk, 1)
+  )
+```
+
+###
+
+Effective sample size peaks at 263.0 when $s = 1.0$, where the acceptance rate is 40.3%, right inside the classic 35% to 45% sweet spot for low-dimensional random-walk Metropolis. Scales at both ends ($s \le 0.2$ with acceptance $\ge 83.3\%$ and $s = 10$ with acceptance $1.2\%$) cross $\widehat{R} \ge 1.10$ and collapse below 28 effective draws.
+
+### Exercise 9
+
+Why did $s = 2.4 / \sqrt{2} \approx 1.70$ accept only 23.0% of spherical proposals instead of the ~35% rule cited in Section 11.6? That rule assumes proposals match the target's covariance matrix $\Sigma$, whereas spherical jumps ignore $\rho = 0.8$ and step off the narrow diagonal ridge.
+
+Add a chunk that writes `run_metropolis_shaped(scale = 2.4 / sqrt(2), n_iter = 2000, rho = 0.8)` using correlated normal proposals $(z_1, \rho z_1 + \sqrt{1 - \rho^2} z_2)$ scaled by `scale`, runs it with `set.seed(1)`, and compares its `accept_rate`, `rhat`, and `ess_bulk` against the best spherical scale in `metro_sweep` and `gibbs_draws`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-9
+#| echo: false
+learnr2::question(
+  "Add a chunk that writes run_metropolis_shaped(scale = 2.4 / sqrt(2), n_iter = 2000, rho = 0.8) using correlated normal proposals (z1, rho * z1 + sqrt(1 - rho^2) * z2) scaled by scale, runs it with set.seed(1), and compares its accept_rate, rhat, and ess_bulk against the best spherical scale in metro_sweep and gibbs_draws. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-9-answer
+#| echo: true
+run_metropolis_shaped <- function(scale = 2.4 / sqrt(2), n_iter = 2000, rho = 0.8) {
+  cond_sd <- sqrt(1 - rho^2)
+  map(1:4, function(ch) {
+    t1 <- numeric(n_iter)
+    t2 <- numeric(n_iter)
+    acc <- logical(n_iter)
+    cur1 <- starts$theta1_0[ch]
+    cur2 <- starts$theta2_0[ch]
+    cur_lp <- log_target(cur1, cur2, rho)
+    z1 <- rnorm(n_iter)
+    z2 <- rho * z1 + cond_sd * rnorm(n_iter)
+    lu <- log(runif(n_iter))
+    for (t in seq_len(n_iter)) {
+      prop1 <- cur1 + scale * z1[t]
+      prop2 <- cur2 + scale * z2[t]
+      prop_lp <- log_target(prop1, prop2, rho)
+      if (lu[t] < prop_lp - cur_lp) {
+        cur1 <- prop1
+        cur2 <- prop2
+        cur_lp <- prop_lp
+        acc[t] <- TRUE
+      }
+      t1[t] <- cur1
+      t2[t] <- cur2
+    }
+    tibble(chain = ch, iter = seq_len(n_iter), theta1 = t1, theta2 = t2, accepted = acc)
+  }) |>
+    list_rbind()
+}
+
+set.seed(1)
+shaped_draws <- run_metropolis_shaped()
+
+tibble(
+  method = c("Best spherical Metropolis (s = 1.0)",
+             "Shaped Metropolis (s = 2.4 / sqrt(2))",
+             "Gibbs sampler"),
+  accept_rate = round(c(max(metro_sweep$accept_rate[metro_sweep$scale == 1]),
+                        mean(shaped_draws$accepted[shaped_draws$iter > 1000]),
+                        1), 3),
+  rhat = round(c(metro_sweep$rhat[metro_sweep$scale == 1],
+                 rhat(to_chain_mat(shaped_draws)),
+                 rhat(to_chain_mat(gibbs_draws))), 2),
+  ess_bulk = round(c(max(metro_sweep$ess_bulk),
+                     ess_bulk(to_chain_mat(shaped_draws)),
+                     ess_bulk(to_chain_mat(gibbs_draws))), 1)
+)
+```
+
+###
+
+Aligning the jump covariance with $\Sigma$ brings the $2.4 / \sqrt{2}$ rule's acceptance rate to 33.5% and lifts `ess_bulk` from 263.0 to 470.8. Even so, Gibbs sampling reaches 876.4 effective draws—matching its theoretical efficiency $4000 \times (1 - \rho^2) / (1 + \rho^2) = 878.0$—with zero proposal tuning.
+
+### Exercise 10
+
+Start a new chunk that plots `ess_bulk` against `accept_rate` across `metro_sweep` as a line with points colored by whether `rhat < 1.1`, plus a dashed horizontal line at Gibbs's `ess_bulk` (`ess_bulk(to_chain_mat(gibbs_draws))`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-10
+#| echo: false
+learnr2::question(
+  "Start a new chunk that plots ess_bulk against accept_rate across metro_sweep as a line with points colored by whether rhat < 1.1, plus a dashed horizontal line at Gibbs's ess_bulk (ess_bulk(to_chain_mat(gibbs_draws))). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-10-answer
+#| echo: true
+#| fig-alt: "Line and point chart of bulk effective sample size on the y-axis against Metropolis acceptance rate from 0.01 to 0.96 on the x-axis, with points colored by whether R-hat is below 1.1 and a dashed horizontal line near 876 for the Gibbs sampler. Effective sample size rises from near zero at both extreme acceptance rates to a peak of 263 near an acceptance rate of 0.40, well below the Gibbs line."
+gibbs_ess <- ess_bulk(to_chain_mat(gibbs_draws))
+
+metro_sweep |>
+  ggplot(aes(x = accept_rate, y = ess_bulk)) +
+  geom_hline(yintercept = gibbs_ess, linetype = "dashed") +
+  geom_line() +
+  geom_point(aes(color = rhat < 1.1), size = 3)
+```
+
+###
+
+The curve arches from near-zero effective draws at 1.2% and 96.4% acceptance to a plateau of 253 to 263 effective draws between 23.0% and 40.3% acceptance, while the four non-converged scales ($\widehat{R} \ge 1.1$) cluster at the bottom corners. The dashed Gibbs benchmark at 876.4 sits more than three times as high as the best spherical random-walk scale.
+
+### Exercise 11
+
+Improve the plot. Format the x-axis as percentages with **[scales](https://scales.r-lib.org/)**, add a lightly shaded vertical band across the 35% to 45% target acceptance range, label the dashed Gibbs benchmark line directly on the plot, give the convergence status readable legend labels, apply `theme_minimal()`, and add a Title Case title, takeaway subtitle, axis labels with units, and source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Format the x-axis as percentages with scales, add a lightly shaded vertical band across the 35% to 45% target acceptance range, label the dashed Gibbs benchmark line directly on the plot, give the convergence status readable legend labels, apply theme_minimal(), and add a Title Case title, takeaway subtitle, axis labels with units, and source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-11-answer
+#| echo: true
+#| fig-alt: "Line and point chart of bulk effective sample size, up to about 900 draws out of 4,000 post-warmup draws, against random-walk Metropolis acceptance rate from 0% to 100%, with a shaded band from 35% to 45% acceptance and a dashed line at 876 for Gibbs sampling. Metropolis peaks at 263 effective draws at 40.3% acceptance inside the shaded band, while extreme step sizes near 1% and 96% acceptance fail R-hat < 1.1 and Gibbs beats every Metropolis scale without tuning."
+gibbs_ess <- ess_bulk(to_chain_mat(gibbs_draws))
+
+metro_sweep |>
+  mutate(status = if_else(rhat < 1.1, "Converged (R-hat < 1.1)", "Not converged (R-hat >= 1.1)")) |>
+  ggplot(aes(x = accept_rate, y = ess_bulk)) +
+  annotate("rect", xmin = 0.35, xmax = 0.45, ymin = 0, ymax = Inf,
+           alpha = 0.12, fill = "steelblue") +
+  geom_hline(yintercept = gibbs_ess, linetype = "dashed", color = "gray30") +
+  annotate("text", x = 0.72, y = gibbs_ess - 45,
+           label = "Gibbs sampler (876 effective draws, no tuning)", size = 3.4) +
+  geom_line(color = "gray40") +
+  geom_point(aes(color = status), size = 3) +
+  scale_x_continuous(labels = scales::label_percent()) +
+  theme_minimal() +
+  labs(
+    title = "Effective Sample Size Across Metropolis Acceptance Rates",
+    subtitle = "Spherical Metropolis peaks at 263 effective draws near 40% acceptance, while\n96% acceptance hides R-hat > 1.7 and Gibbs reaches 876 draws without tuning",
+    x = "Post-warmup proposal acceptance rate",
+    y = "Bulk effective sample size (out of 4,000 draws)",
+    color = "Chain diagnostic",
+    caption = "Four overdispersed chains of 2,000 iterations (1,000 warm-up) on a bivariate normal with correlation 0.8\nSource: Bayesian Data Analysis, 3rd edition, Sections 11.1-11.5"
+  )
+```
+
+###
+
+A high acceptance rate is never evidence of convergence: at 96.4% acceptance the chain inches along so slowly that four overdispersed runs expose $\widehat{R} = 1.72$ and just 6.3 effective draws. Chapter 12 builds Hamiltonian Monte Carlo to overcome the random-walk ceiling that keeps even tuned Metropolis far below conditional sampling on correlated posteriors.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare Gibbs and Metropolis samplers
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: gibbs-metropolis-and-split-r-hat-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare Gibbs and Metropolis samplers In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+9a4c2e1 (HEAD -> main, origin/main) Compare Gibbs and Metropolis samplers
+6d1f8b3 Add tidyverse and posterior setup
+2e7b0c4 Initial commit
+```
+
+###
+
+Section 11.5 advises running chains until $\widehat{R} < 1.1$ and effective sample size reaches at least $5m$ across the $m$ split half-chains (40 total for four chains). In modern workflows, **posterior** tightens that check with rank-normalized $\widehat{R} < 1.01$ and hundreds of effective draws per parameter.
+
+## Hierarchical Gibbs sampler for blood coagulation
+
+Section 11.6 fits a hierarchical normal model to blood coagulation times $y_{ij}$ (in seconds) from $n = 24$ animals allocated across $J = 4$ diets, extending Chapter 5's model by treating the common within-diet variance $\sigma^2$ as unknown alongside the diet means $\theta_1, \dots, \theta_4$, the population mean $\mu$, and the between-diet standard deviation $\tau$:
+
+$$
+y_{ij} \mid \theta_j, \sigma \sim \text{N}(\theta_j, \sigma^2), \qquad \theta_j \mid \mu, \tau \sim \text{N}(\mu, \tau^2), \qquad p(\mu, \log\sigma, \tau) \propto 1.
+$$
+
+Placing a uniform prior on $\tau$ rather than $\log\tau$ multiplies $p(\theta, \mu, \log\sigma, \log\tau \mid y)$ by $\tau$ and keeps the posterior proper when $J$ is small.
+
+### Exercise 1
+
+Create a `data` directory at the top level of the `markov-chain-simulation` repo. Download `coagulation.csv` into it from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/markov-chain-simulation/data/coagulation.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-1
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the markov-chain-simulation repo. Download coagulation.csv into it from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/markov-chain-simulation/data/coagulation.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+coagulation.csv
+```
+
+###
+
+`coagulation.csv` records Table 11.2 of the book, originally published by Box, Hunter, and Hunter (1978) from an unrestricted randomization that gave the four diets unequal sample sizes.
+
+### Exercise 2
+
+Start a new chunk that reads `data/coagulation.csv` into `coagulation` with `show_col_types = FALSE`, builds `diet_stats` summarizing `n_j = n()`, `ybar_j = mean(time)`, and `sd_j = round(sd(time), 2)` by `diet`, and prints `diet_stats`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/coagulation.csv into coagulation with show_col_types = FALSE, builds diet_stats summarizing n_j = n(), ybar_j = mean(time), and sd_j = round(sd(time), 2) by diet, and prints diet_stats. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-2-answer
+#| echo: true
+coagulation <- read_csv("data/coagulation.csv", show_col_types = FALSE)
+
+diet_stats <- coagulation |>
+  summarize(
+    n_j = n(),
+    ybar_j = mean(time),
+    sd_j = round(sd(time), 2),
+    .by = diet
+  )
+
+diet_stats
+```
+
+###
+
+Diets A through D have 4, 6, 6, and 8 animals, exact integer averages of 61, 66, 68, and 61 seconds (around an overall average of 64.0 seconds across all 24 animals), and within-diet standard deviations between 1.67 and 2.83 seconds. Even before fitting the model, the 5-to-7-second gap between diets A/D and B/C is much larger than the within-diet noise.
+
+### Exercise 3
+
+In Section 11.6's Gibbs sampler, each diet mean $\theta_j$ given $(\mu, \sigma, \tau, y)$ is normal with variance $V_{\theta_j} = 1 / (1/\tau^2 + n_j/\sigma^2)$ and precision-weighted mean $\hat{\theta}_j = V_{\theta_j}(\mu/\tau^2 + n_j \bar{y}_{.j}/\sigma^2)$.
+
+Add a chunk that evaluates `V_theta`, the shrinkage weight `(1 / tau^2) / (1 / tau^2 + n_j / sigma^2)` placed on $\mu$, `theta_hat`, and `cond_sd = sqrt(V_theta)` on `diet_stats` at representative values `mu = 64`, `sigma = 2.4`, and `tau = 5.0`, rounding the last three columns to 3 decimals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-3
+#| echo: false
+learnr2::question(
+  "Add a chunk that evaluates V_theta, the shrinkage weight (1 / tau^2) / (1 / tau^2 + n_j / sigma^2) placed on mu, theta_hat, and cond_sd = sqrt(V_theta) on diet_stats at representative values mu = 64, sigma = 2.4, and tau = 5.0, rounding the last three columns to 3 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-3-answer
+#| echo: true
+diet_stats |>
+  mutate(
+    V_theta = 1 / (1 / 5^2 + n_j / 2.4^2),
+    shrink_weight = (1 / 5^2) / (1 / 5^2 + n_j / 2.4^2),
+    theta_hat = V_theta * (64 / 5^2 + n_j * ybar_j / 2.4^2),
+    cond_sd = sqrt(V_theta)
+  ) |>
+  select(diet, n_j, ybar_j, shrink_weight, theta_hat, cond_sd) |>
+  mutate(across(c(shrink_weight, theta_hat, cond_sd), \(x) round(x, 3)))
+```
+
+###
+
+At $\sigma = 2.4$ and $\tau = 5.0$, the prior precision $1/\tau^2 = 0.04$ is tiny next to the data precision $n_j/\sigma^2$ (0.69 to 1.39), so Diet A puts only 5.4% weight on $\mu$ (`theta_hat` = 61.16) and Diet D puts only 2.8% weight on $\mu$ (`theta_hat` = 61.08). The full Gibbs sampler averages this calculation over the uncertain posterior of $(\mu, \sigma, \tau)$ instead of plugging in fixed numbers.
+
+### Exercise 4
+
+All four conditional posteriors in Section 11.6 are conjugate:
+
+1. $\sigma^2 \mid \theta, y \sim \text{Inv-}\chi^2(n, \hat{\sigma}^2)$, drawn in R as `sum((y - theta[group_idx])^2) / rchisq(1, df = n)`.
+2. $\tau^2 \mid \theta, \mu \sim \text{Inv-}\chi^2(J - 1, \hat{\tau}^2)$ with $J - 1 = 3$ degrees of freedom (because $p(\tau) \propto 1$), drawn as `sum((theta - mu)^2) / rchisq(1, df = J - 1)`.
+3. Each $\theta_j \mid \mu, \sigma, \tau, y \sim \text{N}(\hat{\theta}_j, V_{\theta_j})$ independently for $j = 1, \dots, J$.
+4. $\mu \mid \theta, \tau \sim \text{N}(\bar{\theta}, \tau^2 / J)$.
+
+Start a new chunk that writes `run_coag_gibbs(coag, n_iter = 2000, n_chains = 4)`, initializing each chain's $\theta_j$ with one random observation sampled from diet $j$ and $\mu$ as `mean(theta)`. Set `set.seed(1)`, save `coag_draws <- run_coag_gibbs(coagulation)`, and print the first 6 rows rounded to 2 decimals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-4
+#| echo: false
+learnr2::question(
+  "Start a new chunk that writes run_coag_gibbs(coag, n_iter = 2000, n_chains = 4), initializing each chain's theta_j with one random observation sampled from diet j and mu as mean(theta). Set set.seed(1), save coag_draws <- run_coag_gibbs(coagulation), and print the first 6 rows rounded to 2 decimals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-4-answer
+#| echo: true
+run_coag_gibbs <- function(coag, n_iter = 2000, n_chains = 4) {
+  stats <- coag |>
+    summarize(n_j = n(), ybar_j = mean(time), .by = diet) |>
+    arrange(diet)
+  J <- nrow(stats)
+  n_tot <- nrow(coag)
+  group_idx <- match(coag$diet, stats$diet)
+  y <- coag$time
+
+  map(seq_len(n_chains), function(ch) {
+    theta <- map_dbl(stats$diet, \(d) sample(y[coag$diet == d], 1))
+    mu <- mean(theta)
+    out <- matrix(NA_real_, nrow = n_iter, ncol = J + 3)
+    colnames(out) <- c(paste0("theta_", stats$diet), "mu", "sigma", "tau")
+    for (t in seq_len(n_iter)) {
+      sigma2 <- sum((y - theta[group_idx])^2) / rchisq(1, df = n_tot)
+      sigma <- sqrt(sigma2)
+      tau2 <- sum((theta - mu)^2) / rchisq(1, df = J - 1)
+      tau <- sqrt(tau2)
+      V_theta <- 1 / (1 / tau2 + stats$n_j / sigma2)
+      theta_hat <- V_theta * (mu / tau2 + stats$n_j * stats$ybar_j / sigma2)
+      theta <- rnorm(J, mean = theta_hat, sd = sqrt(V_theta))
+      mu <- rnorm(1, mean = mean(theta), sd = tau / sqrt(J))
+      out[t, ] <- c(theta, mu, sigma, tau)
+    }
+    as_tibble(out) |>
+      mutate(chain = ch, iter = seq_len(n_iter), .before = 1)
+  }) |>
+    list_rbind()
+}
+
+set.seed(1)
+coag_draws <- run_coag_gibbs(coagulation)
+
+coag_draws |>
+  slice_head(n = 6) |>
+  mutate(across(-c(chain, iter), \(x) round(x, 2)))
+```
+
+###
+
+Drawing $\sigma$ and $\tau$ first in each iteration avoids having to invent starting values for the variance components, since random single observations from each diet already give overdispersed starting points for $\theta$ and $\mu$. Even across the first six iterations of Chain 1, `sigma` stays tightly around 1.93 to 2.46 seconds while `tau` swings between 2.80 and 10.80 seconds because an inverse-$\chi^2$ on $J - 1 = 3$ degrees of freedom has a heavy right tail.
+
+### Exercise 5
+
+Discard the first 1,000 iterations of each chain (`coag_post <- coag_draws |> filter(iter > 1000)`). Following Table 11.3's note on positive scale parameters, add `log_sigma = log(sigma)` and `log_tau = log(tau)` and check `rhat()` (2 decimals) and `ess_bulk()` (whole numbers) across all nine columns in a new chunk. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-5
+#| echo: false
+learnr2::question(
+  "Discard the first 1,000 iterations of each chain (coag_post <- coag_draws |> filter(iter > 1000)). Add log_sigma = log(sigma) and log_tau = log(tau) and check rhat() (2 decimals) and ess_bulk() (whole numbers) across all nine columns in a new chunk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-5-answer
+#| echo: true
+coag_post <- coag_draws |>
+  filter(iter > 1000)
+
+coag_post |>
+  mutate(log_sigma = log(sigma), log_tau = log(tau)) |>
+  pivot_longer(-c(chain, iter), names_to = "parameter", values_to = "value") |>
+  mutate(draw = row_number(), .by = c(chain, parameter)) |>
+  reframe(
+    rhat = round(rhat(matrix(value, ncol = 4)), 2),
+    ess_bulk = round(ess_bulk(matrix(value, ncol = 4)), 0),
+    .by = parameter
+  )
+```
+
+###
+
+Every estimand achieves $\widehat{R} = 1.00$, with bulk effective sample sizes above 3,000 out of 4,000 draws for all four diet means and $\mu$, 2,657 for $\sigma$, and 1,601 for $\tau$. Because `rhat()` and `ess_bulk()` in **posterior** rank-normalize draws first, `sigma` and `log_sigma` (and `tau` and `log_tau`) yield identical values, automatically handling the skewness that Section 11.5 remedies with log transformations.
+
+### Exercise 6
+
+Reproduce the location rows of Table 11.3 from `coag_post`: in a new chunk, compute the 2.5%, 25%, 50%, 75%, and 97.5% quantiles for `theta_A`, `theta_B`, `theta_C`, `theta_D`, and `mu`, rounded to 1 decimal place. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-6
+#| echo: false
+learnr2::question(
+  "In a new chunk, compute the 2.5%, 25%, 50%, 75%, and 97.5% quantiles from coag_post for theta_A, theta_B, theta_C, theta_D, and mu, rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-6-answer
+#| echo: true
+coag_post |>
+  pivot_longer(c(starts_with("theta_"), mu), names_to = "parameter", values_to = "value") |>
+  summarize(
+    q2.5 = quantile(value, 0.025),
+    q25 = quantile(value, 0.25),
+    median = median(value),
+    q75 = quantile(value, 0.75),
+    q97.5 = quantile(value, 0.975),
+    .by = parameter
+  ) |>
+  mutate(across(where(is.numeric), \(x) round(x, 1)))
+```
+
+###
+
+Our 4,000 draws closely reproduce Table 11.3 (which used 500 saved draws across 10 short chains): posterior medians are 61.2, 65.9, 67.8, and 61.1 seconds for the four diets and 64.0 seconds for $\mu$. Notice that $\mu$'s 95% interval spans 18.4 seconds (from 54.9 to 73.3), nearly four times as wide as any individual diet's 95% interval (3.4 to 4.9 seconds).
+
+### Exercise 7
+
+Now summarize the two standard deviations, `sigma` and `tau`, in their own block rounded to 2 decimal places: compute their 2.5%, 25%, 50%, 75%, and 97.5% quantiles, their 95% interval width (`q97.5 - q2.5`), and `prob_gt_15 = round(mean(value > 15), 3)` in a new chunk. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-7
+#| echo: false
+learnr2::question(
+  "In a new chunk, summarize sigma and tau from coag_post: their 2.5%, 25%, 50%, 75%, and 97.5% quantiles and 95% interval width rounded to 2 decimal places, plus prob_gt_15 = round(mean(value > 15), 3). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-7-answer
+#| echo: true
+coag_post |>
+  pivot_longer(c(sigma, tau), names_to = "parameter", values_to = "value") |>
+  summarize(
+    q2.5 = round(quantile(value, 0.025), 2),
+    q25 = round(quantile(value, 0.25), 2),
+    median = round(median(value), 2),
+    q75 = round(quantile(value, 0.75), 2),
+    q97.5 = round(quantile(value, 0.975), 2),
+    width_95 = round(quantile(value, 0.975) - quantile(value, 0.025), 2),
+    prob_gt_15 = round(mean(value > 15), 3),
+    .by = parameter
+  )
+```
+
+###
+
+Twenty within-diet degrees of freedom pin $\sigma$ down tightly around a median of 2.40 seconds (95% interval 1.80 to 3.37, width 1.56 seconds). Only $J - 1 = 3$ between-diet degrees of freedom inform $\tau$, giving it a median of 5.03 seconds and a right-skewed 95% interval from 1.99 to 27.80 seconds (width 25.81 seconds), with 8.2% of draws exceeding 15 seconds.
+
+### Exercise 8
+
+How much does partial pooling actually move the four diet means toward $\mu$? Start a new chunk that creates `coag_summary` for `theta_A` through `theta_D` and `mu` with columns `q2.5`, `q25`, `median`, `q75`, `q97.5`, `raw_mean` (`c(diet_stats$ybar_j, mean(coagulation$time))`), and `shift = median - raw_mean`, printing it rounded to 2 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-8
+#| echo: false
+learnr2::question(
+  "Start a new chunk that creates coag_summary for theta_A through theta_D and mu with columns q2.5, q25, median, q75, q97.5, raw_mean (c(diet_stats$ybar_j, mean(coagulation$time))), and shift = median - raw_mean, printing it rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-8-answer
+#| echo: true
+coag_summary <- coag_post |>
+  pivot_longer(c(starts_with("theta_"), mu), names_to = "estimand", values_to = "value") |>
+  summarize(
+    q2.5 = quantile(value, 0.025),
+    q25 = quantile(value, 0.25),
+    median = median(value),
+    q75 = quantile(value, 0.75),
+    q97.5 = quantile(value, 0.975),
+    .by = estimand
+  ) |>
+  mutate(
+    raw_mean = c(diet_stats$ybar_j, mean(coagulation$time)),
+    shift = median - raw_mean
+  )
+
+coag_summary |>
+  mutate(across(where(is.numeric), \(x) round(x, 2)))
+```
+
+###
+
+Every diet mean moves toward the 64.0-second grand mean, yet only modestly: Diet A ($n_1 = 4$) rises by +0.24 seconds from 61.00 to 61.24, while larger Diet D ($n_4 = 8$) rises by half as much, +0.12 seconds from 61.00 to 61.12, and Diets B and C dip by -0.10 and -0.20 seconds.
+
+### Exercise 9
+
+To see why shrinkage stays small despite wide uncertainty in $\tau$, group `coag_post` into three regimes of `tau` (`tau < 3`, `3 <= tau <= 8`, and `tau > 8`) in a new chunk and compute the number of draws and the conditional medians of `theta_A`, `theta_B`, `theta_C`, and `theta_D` rounded to 1 decimal place. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-9
+#| echo: false
+learnr2::question(
+  "Group coag_post into three regimes of tau (tau < 3, 3 <= tau <= 8, and tau > 8) in a new chunk and compute the number of draws and the conditional medians of theta_A, theta_B, theta_C, and theta_D rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-9-answer
+#| echo: true
+coag_post |>
+  mutate(tau_regime = case_when(
+    tau < 3 ~ "Small tau (< 3 s)",
+    tau <= 8 ~ "Middle tau (3 to 8 s)",
+    TRUE ~ "Large tau (> 8 s)"
+  )) |>
+  summarize(
+    draws = n(),
+    med_A = round(median(theta_A), 1),
+    med_B = round(median(theta_B), 1),
+    med_C = round(median(theta_C), 1),
+    med_D = round(median(theta_D), 1),
+    .by = tau_regime
+  )
+```
+
+###
+
+Even on the 638 draws where $\tau$ falls below 3 seconds, Diet A shrinks only to 61.7 seconds and Diet C to 67.4 seconds because the data clearly rule out $\tau$ near zero (only 2.5% of draws fall below 1.99 seconds). On the 1,046 draws with $\tau > 8$ seconds, the medians match the raw diet averages 61.0, 66.0, 68.0, and 61.0 to the tenth of a second.
+
+### Exercise 10
+
+Start a new chunk that plots `coag_summary` horizontally: `estimand` on the y-axis, 95% intervals from `q2.5` to `q97.5` with `geom_linerange()`, posterior `median` as solid points, `raw_mean` as open circles (`shape = 1`), and a dashed vertical line at the grand mean of 64 seconds. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-10
+#| echo: false
+learnr2::question(
+  "Start a new chunk that plots coag_summary horizontally: estimand on the y-axis, 95% intervals from q2.5 to q97.5 with geom_linerange(), posterior median as solid points, raw_mean as open circles (shape = 1), and a dashed vertical line at the grand mean of 64 seconds. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-10-answer
+#| echo: true
+#| fig-alt: "Horizontal point-and-interval chart of coagulation time in seconds, from about 55 to 73 on the x-axis, for mu and theta_A through theta_D on the y-axis, with a dashed vertical line at 64. Each diet's 95% interval is narrow and its solid posterior median sits slightly inside its open-circle raw mean toward 64, while mu has a wide 95% interval spanning from 54.9 to 73.3."
+coag_summary |>
+  ggplot(aes(y = estimand)) +
+  geom_vline(xintercept = 64, linetype = "dashed") +
+  geom_linerange(aes(xmin = q2.5, xmax = q97.5)) +
+  geom_point(aes(x = median), size = 2.5) +
+  geom_point(aes(x = raw_mean), shape = 1, size = 3)
+```
+
+###
+
+Placing all five location parameters on the same axis shows both lessons of a small-$J$ hierarchical model at once. Each diet mean is estimated within $\pm 2$ seconds and nudged slightly inside its open-circle raw average toward 64, while $\mu$'s 95% bar stretches across the entire plot because four diets leave $\tau$ broadly uncertain.
+
+### Exercise 11
+
+Improve the plot. Give the y-axis ordered, human-readable labels (`Population mean (mu)` at the bottom and `Diet A (n = 4)` at the top), layer thick 50% intervals over thin 95% intervals, map point shape to a legend distinguishing `"Hierarchical median"` and `"Raw sample mean"`, apply `theme_minimal()`, and add a Title Case title, takeaway subtitle, axis labels with units, and source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Give the y-axis ordered, human-readable labels (Population mean (mu) at the bottom and Diet A (n = 4) at the top), layer thick 50% intervals over thin 95% intervals, map point shape to a legend distinguishing \"Hierarchical median\" and \"Raw sample mean\", apply theme_minimal(), and add a Title Case title, takeaway subtitle, axis labels with units, and source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hierarchical-gibbs-sampler-for-blood-coagulation-11-answer
+#| echo: true
+#| fig-alt: "Horizontal point-and-interval chart of blood coagulation time from 54 to 74 seconds for Diets A through D and the population mean mu, showing thick 50% and thin 95% credible intervals, solid circles for hierarchical posterior medians, open triangles for raw sample means, and a dashed vertical line at the 64-second grand mean. Partial pooling pulls the four diet medians toward 64 by only 0.10 to 0.24 seconds because between-diet differences clearly exceed within-diet noise, while uncertain tau gives mu a wide 95% interval from 54.9 to 73.3 seconds."
+label_map <- c(
+  mu = "Population mean (mu)",
+  theta_D = "Diet D (n = 8)",
+  theta_C = "Diet C (n = 6)",
+  theta_B = "Diet B (n = 6)",
+  theta_A = "Diet A (n = 4)"
+)
+
+plot_df <- coag_summary |>
+  mutate(label = factor(label_map[estimand], levels = label_map))
+
+points_df <- plot_df |>
+  select(label, `Hierarchical median` = median, `Raw sample mean` = raw_mean) |>
+  pivot_longer(-label, names_to = "estimate", values_to = "seconds")
+
+plot_df |>
+  ggplot(aes(y = label)) +
+  geom_vline(xintercept = 64, linetype = "dashed", color = "gray45") +
+  geom_linerange(aes(xmin = q2.5, xmax = q97.5), linewidth = 0.6, color = "steelblue4") +
+  geom_linerange(aes(xmin = q25, xmax = q75), linewidth = 2.0, color = "steelblue") +
+  geom_point(data = points_df, aes(x = seconds, shape = estimate), size = 2.8) +
+  scale_shape_manual(values = c("Hierarchical median" = 19, "Raw sample mean" = 2)) +
+  theme_minimal() +
+  labs(
+    title = "Hierarchical Posterior Intervals for Blood Coagulation Times by Diet",
+    subtitle = "Partial pooling shifts diet medians by just 0.10 to 0.24 seconds toward 64 s, while\nonly four diets leave tau wide (95% CI 2.0 to 27.8 s) and stretch mu from 54.9 to 73.3 s",
+    x = "Blood coagulation time (seconds)",
+    y = NULL,
+    shape = "Point estimate",
+    caption = "Thick and thin bars: 50% and 95% posterior intervals from 4,000 Gibbs draws; dashed line: 64 s grand mean\nSource: Box, Hunter, and Hunter (1978), Bayesian Data Analysis, 3rd edition, Tables 11.2-11.3"
+  )
+```
+
+###
+
+Compare this with the eight schools of Chapter 5, where noisy within-school standard errors let $\tau$ pile up near zero and pulled extreme estimates halfway to the grand mean. Here between-diet differences (61 to 68 seconds) clearly exceed within-diet noise ($\sigma \approx 2.40$ seconds), so partial pooling leaves the four diet estimates nearly intact while honestly reporting wide uncertainty about $\tau$ and $\mu$.
+
+## Summary
+
+This tutorial covered Chapter 11: Basics of Markov Chain Simulation from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how Gibbs sampling and the Metropolis algorithm construct Markov chains converging to a posterior distribution, how four overdispersed chains and split-$\widehat{R}$ uncover non-convergence hidden by a smooth single-chain trace, how random-walk proposal scales trade acceptance rate against effective sample size, and how a conditional-conjugate Gibbs sampler fits a hierarchical normal model with unknown within- and between-group variances.
+
+For the origin of multiple-sequence convergence monitoring, read Andrew Gelman and Donald Rubin's "[Inference from Iterative Simulation Using Multiple Sequences](https://doi.org/10.1214/ss/1177011136)," in *Statistical Science*. For the modern rank-normalized split-$\widehat{R}$ and bulk/tail effective sample size implemented in **posterior**, read Aki Vehtari, Andrew Gelman, Daniel Simpson, Bob Carpenter, and Paul-Christian Bürkner's "[Rank-Normalization, Folding, and Localization: An Improved $\widehat{R}$ for Assessing Convergence of MCMC](https://doi.org/10.1214/20-BA1221)," in *Bayesian Analysis*.
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/markov-chain-simulation/blob/main/analysis.qmd
+```
+
+###
+
+Gibbs and Metropolis remain the building blocks behind general MCMC software: conditional updates handle conjugate blocks directly, while Metropolis-Hastings handles non-conjugate blocks or approximates intractable conditionals. Checking $\widehat{R}$ and effective sample size across every scalar estimand is what turns an iterative walk into trustworthy posterior inference.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/markov-chain-simulation/
+```
+
+###
+
+When parameters are strongly correlated or live in high dimensions, both componentwise Gibbs and random-walk Metropolis slow down to a crawl. Chapter 12 introduces reparameterization and Hamiltonian Monte Carlo, the gradient-guided sampler at the heart of [Stan](https://mc-stan.org/).
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "markov-chain-simulation")
+```

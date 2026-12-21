@@ -1,6 +1,6 @@
 Package: gelman.bda
 Title: Tutorials for Bayesian Data Analysis
-Version: 0.0.0.9000
+Version: 0.1.0
 Authors@R:
     c(
     person(given = "David",
@@ -26,8 +26,10 @@ Imports:
     learnr2
 Suggests:
     knitr,
+    posterior,
     quarto,
     scales,
+    splines,
     testthat,
     tidyverse
 SystemRequirements: Quarto command line tool

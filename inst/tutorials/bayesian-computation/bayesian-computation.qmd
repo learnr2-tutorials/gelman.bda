@@ -1,0 +1,1217 @@
+---
+title: "Introduction to Bayesian Computation"
+subtitle: "Importance and rejection sampling for a bioassay, and Monte Carlo accuracy and fake-data debugging for eight schools."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 10
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+dir.create("data", showWarnings = FALSE)
+file.copy(system.file("tutorials", "multiparameter-models", "data",
+                      "bioassay.csv", package = "gelman.bda"), "data")
+file.copy(system.file("tutorials", "hierarchical-models", "data",
+                      "schools.csv", package = "gelman.bda"), "data")
+library(tidyverse)
+bioassay <- read_csv("data/bioassay.csv", show_col_types = FALSE)
+schools <- read_csv("data/schools.csv", show_col_types = FALSE)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 10: Introduction to Bayesian Computation from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how to approximate posterior expectations by deterministic quadrature, rejection sampling, and importance sampling, how to measure effective sample size and Monte Carlo standard error, and how to expose hidden bugs in a posterior sampler by checking calibration on fake data.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `bayesian-computation`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Introduction to Bayesian Computation"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named bayesian-computation. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Introduction to Bayesian Computation\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Almost every algorithm in Bayesian computation starts from an unnormalized target density $q(\theta \mid y) = p(\theta)\,p(y \mid \theta)$ whose normalizing constant $p(y)$ is unknown. Working on the log scale, $\log q(\theta \mid y)$, and exponentiating only after subtracting the largest log value keeps products of small probabilities from underflowing to zero.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+```
+
+###
+
+All our grids, proposals, and calibration checks run in base R and **[dplyr](https://dplyr.tidyverse.org/)**, plotted with **[ggplot2](https://ggplot2.tidyverse.org/)**. Section 10.6 explains why general engines such as Bugs and [Stan](https://mc-stan.org/) automate higher-dimensional models, while **[posterior](https://mc-stan.org/posterior/)** summarizes draws from any sampler.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `bayesian-computation` repo. Download `bioassay.csv` into it from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/multiparameter-models/data/bioassay.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the bayesian-computation repo. Download bioassay.csv into it from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/multiparameter-models/data/bioassay.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+bioassay.csv
+```
+
+###
+
+`bioassay.csv` records deaths out of five animals at each of four log doses from Table 3.1 of the book. With only 20 animals in all, its logistic posterior stretches into a skewed upper-right tail where Gaussian approximations struggle.
+
+## Rejection and importance sampling on bioassay
+
+Every posterior summary is an integral, $\text{E}(h(\theta) \mid y) = \int h(\theta)\,p(\theta \mid y)\,d\theta$. When you cannot draw from $p(\theta \mid y)$ directly, Sections 10.1 through 10.4 compare three alternatives: summing over a deterministic grid, rejecting draws from an envelope $M g(\theta) \ge q(\theta \mid y)$, and weighting draws from a proposal $g(\theta)$ by the importance ratio $w(\theta^s) = q(\theta^s \mid y) / g(\theta^s)$.
+
+### Exercise 1
+
+Section 10.2 recommends starting with a fast, crude estimate of where the posterior sits. Under the flat prior $p(\alpha, \beta) \propto 1$ for the bioassay logistic model $\text{logit}(\theta_i) = \alpha + \beta x_i$, the posterior mode and curvature match the maximum likelihood fit from `glm()`.
+
+Start a new chunk that reads `data/bioassay.csv` into `bioassay` without column-type messages, fits the binomial logistic regression of `cbind(deaths, animals - deaths)` on `dose`, and extracts a one-row tibble named `modal` from `coef()` and `vcov()` with five columns: `a_hat`, `b_hat`, `s_a`, `s_b`, and the correlation `rho`. Print `modal`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/bioassay.csv into bioassay without column-type messages, fits the binomial logistic regression of cbind(deaths, animals - deaths) on dose, and extracts a one-row tibble named modal from coef() and vcov() with five columns: a_hat, b_hat, s_a, s_b, and the correlation rho. Print modal. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-1-answer
+#| echo: true
+bioassay <- read_csv("data/bioassay.csv", show_col_types = FALSE)
+
+fit <- glm(cbind(deaths, animals - deaths) ~ dose,
+           family = binomial, data = bioassay)
+V <- vcov(fit)
+
+modal <- tibble(
+  a_hat = unname(coef(fit)[1]),
+  b_hat = unname(coef(fit)[2]),
+  s_a = sqrt(V[1, 1]),
+  s_b = sqrt(V[2, 2]),
+  rho = V[1, 2] / sqrt(V[1, 1] * V[2, 2])
+)
+
+modal
+```
+
+###
+
+The posterior mode sits at $(\hat{\alpha}, \hat{\beta}) = (0.847, 7.75)$, with standard errors of 1.02 and 4.87 and a positive correlation of 0.714. Those five numbers define a centered, tilted ellipse around the peak that will guide our proposal distributions.
+
+### Exercise 2
+
+Delete the line that prints `modal`, so the chunk only creates `bioassay` and `modal`. Start a new chunk that evaluates the unnormalized log posterior `log_q` on a deterministic two-dimensional grid, `bio_grid`, using **[tidyr](https://tidyr.tidyverse.org/)**'s `crossing()` over `alpha` from -5 to 10 by 0.1 and `beta` from -10 to 40 by 0.25, along with normalized equal-area quadrature weights `prob`. Summarize `bio_grid` into four benchmark targets: `mean_alpha`, `mean_beta`, `sd_beta`, and `prob_beta_20` for $\Pr(\beta > 20 \mid y)$. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-2
+#| echo: false
+learnr2::question(
+  "Delete the line that prints modal, so the chunk only creates bioassay and modal. Start a new chunk that evaluates the unnormalized log posterior log_q on a deterministic two-dimensional grid, bio_grid, using crossing() over alpha from -5 to 10 by 0.1 and beta from -10 to 40 by 0.25, along with normalized equal-area quadrature weights prob. Summarize bio_grid into four benchmark targets: mean_alpha, mean_beta, sd_beta, and prob_beta_20 for Pr(beta > 20 | y). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-2-answer
+#| echo: true
+bio_grid <- crossing(alpha = seq(-5, 10, by = 0.1),
+                     beta = seq(-10, 40, by = 0.25)) |>
+  cross_join(bioassay) |>
+  summarize(log_q = sum(dbinom(deaths, animals,
+                               plogis(alpha + beta * dose),
+                               log = TRUE)),
+            .by = c(alpha, beta)) |>
+  mutate(prob = exp(log_q - max(log_q)) / sum(exp(log_q - max(log_q))))
+
+bio_grid |>
+  summarize(
+    mean_alpha = sum(alpha * prob),
+    mean_beta = sum(beta * prob),
+    sd_beta = sqrt(sum((beta - mean_beta)^2 * prob)),
+    prob_beta_20 = sum((beta > 20) * prob)
+  )
+```
+
+###
+
+Deterministic quadrature puts $\text{E}(\alpha \mid y)$ at 1.31 and $\text{E}(\beta \mid y)$ at 11.6, well above the mode $(0.847, 7.75)$ because 8.39% of the posterior mass stretches beyond $\beta = 20$. Equal-spaced grids have zero Monte Carlo noise in two dimensions, though $100^d$ grid cells become impossible once $d$ passes four or five.
+
+### Exercise 3
+
+Rejection sampling (Section 10.3) requires a proposal $g(\theta)$ whose ratio $q(\theta \mid y) / g(\theta)$ never exceeds a finite bound $M$. At any $(\alpha, \beta)$, let $u_\alpha = (\alpha - \hat{\alpha}) / s_\alpha$ and $u_\beta = (\beta - \hat{\beta}) / s_\beta$, with squared Mahalanobis distance $Q = (u_\alpha^2 - 2\rho u_\alpha u_\beta + u_\beta^2) / (1 - \rho^2)$. A bivariate normal proposal has $\log g_{\text{norm}} = -\log(2\pi s_\alpha s_\beta \sqrt{1 - \rho^2}) - 0.5 Q$, while a bivariate $t_4$ proposal with the same center and scale matrix has $\log g_{t_4} = -\log(2\pi s_\alpha s_\beta \sqrt{1 - \rho^2}) - 3 \log(1 + Q / 4)$.
+
+Replace the summary of `bio_grid` with one that joins `modal` and computes the maximum log ratio `log_q - log_g` across the grid for both proposals, plus `M_t4 = exp(max_log_r_t4)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-3
+#| echo: false
+learnr2::question(
+  "Replace the summary of bio_grid with one that joins modal and computes the maximum log ratio log_q - log_g across the grid for both the bivariate normal and bivariate t_4 proposals, plus M_t4 = exp(max_log_r_t4). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-3-answer
+#| echo: true
+bio_grid <- crossing(alpha = seq(-5, 10, by = 0.1),
+                     beta = seq(-10, 40, by = 0.25)) |>
+  cross_join(bioassay) |>
+  summarize(log_q = sum(dbinom(deaths, animals,
+                               plogis(alpha + beta * dose),
+                               log = TRUE)),
+            .by = c(alpha, beta)) |>
+  mutate(prob = exp(log_q - max(log_q)) / sum(exp(log_q - max(log_q))))
+
+bio_grid |>
+  cross_join(modal) |>
+  mutate(
+    u_a = (alpha - a_hat) / s_a,
+    u_b = (beta - b_hat) / s_b,
+    quad = (u_a^2 - 2 * rho * u_a * u_b + u_b^2) / (1 - rho^2),
+    log_det = log(2 * pi * s_a * s_b * sqrt(1 - rho^2)),
+    log_r_norm = log_q - (-log_det - 0.5 * quad),
+    log_r_t4 = log_q - (-log_det - 3 * log(1 + quad / 4))
+  ) |>
+  summarize(
+    max_log_r_norm = max(log_r_norm),
+    max_log_r_t4 = max(log_r_t4),
+    M_t4 = exp(max_log_r_t4)
+  )
+```
+
+###
+
+For the Gaussian proposal, $\log(q / g)$ already hits 103 ($e^{103} \approx 5 \times 10^{44}$) on the grid and grows without bound beyond it, because the binomial log-likelihood decays linearly in $|\beta|$ while a Gaussian log-density drops quadratically. The $t_4$ proposal decays polynomially, slower than the likelihood in every direction, capping $\log(q / g_{t_4})$ globally at 3.06 ($M = 21.3$).
+
+### Exercise 4
+
+Keep only the code that builds `bio_grid` in that chunk. Start a new chunk to draw from the bivariate $t_4$ proposal and run rejection sampling. Set the seed to 1. Generate 10,000 standard normal pairs `(z1, z2)` and scales `sqrt(4 / rchisq(10000, df = 4))`, map them via `modal` to `(alpha, beta)` using the Cholesky factor $(\alpha, \beta) = (\hat{\alpha} + \text{scale} \cdot s_\alpha z_1,\; \hat{\beta} + \text{scale} \cdot s_\beta (\rho z_1 + \sqrt{1 - \rho^2} z_2))$, and compute `log_g`, `log_q`, `log_w = log_q - log_g`, and normalized weights `w_tilde`. Save all 10,000 rows as `t4_draws`. Then set the seed to 1 again, accept rows where `runif(n()) < exp(log_w - 3.10)`, and summarize `accepted`, `acc_rate`, `mean_alpha`, `mean_beta`, `sd_beta`, and `prob_beta_20`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-4
+#| echo: false
+learnr2::question(
+  "Keep only the code that builds bio_grid in that chunk. Start a new chunk to draw from the bivariate t_4 proposal and run rejection sampling. Set the seed to 1. Generate 10,000 standard normal pairs (z1, z2) and scales sqrt(4 / rchisq(10000, df = 4)), map them via modal to (alpha, beta), and compute log_g, log_q, log_w = log_q - log_g, and normalized weights w_tilde. Save all 10,000 rows as t4_draws. Then set the seed to 1 again, accept rows where runif(n()) < exp(log_w - 3.10), and summarize accepted, acc_rate, mean_alpha, mean_beta, sd_beta, and prob_beta_20. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-4-answer
+#| echo: true
+set.seed(1)
+t4_draws <- tibble(draw = 1:10000,
+                   z1 = rnorm(10000),
+                   z2 = rnorm(10000),
+                   scale = sqrt(4 / rchisq(10000, df = 4))) |>
+  cross_join(modal) |>
+  mutate(
+    alpha = a_hat + scale * s_a * z1,
+    beta = b_hat + scale * s_b * (rho * z1 + sqrt(1 - rho^2) * z2),
+    quad = scale^2 * (z1^2 + z2^2),
+    log_g = -log(2 * pi * s_a * s_b * sqrt(1 - rho^2)) - 3 * log(1 + quad / 4)
+  ) |>
+  select(draw, alpha, beta, log_g) |>
+  cross_join(bioassay) |>
+  summarize(log_q = sum(dbinom(deaths, animals,
+                               plogis(alpha + beta * dose),
+                               log = TRUE)),
+            log_g = first(log_g),
+            .by = c(draw, alpha, beta)) |>
+  mutate(log_w = log_q - log_g,
+         w_tilde = exp(log_w - max(log_w)) / sum(exp(log_w - max(log_w))))
+
+set.seed(1)
+t4_draws |>
+  filter(runif(n()) < exp(log_w - 3.10)) |>
+  summarize(
+    accepted = n(),
+    acc_rate = n() / 10000,
+    mean_alpha = mean(alpha),
+    mean_beta = mean(beta),
+    sd_beta = sd(beta),
+    prob_beta_20 = mean(beta > 20)
+  )
+```
+
+###
+
+Rejection sampling accepts 1,422 of the 10,000 $t_4$ proposals (14.2%), and those accepted draws are exact independent samples from $p(\alpha, \beta \mid y)$, giving $\text{E}(\beta \mid y) = 11.6$ and $\Pr(\beta > 20 \mid y) = 0.0795$. As the book notes, rejection sampling is self-monitoring because a loose envelope immediately shows up as a tiny acceptance rate.
+
+### Exercise 5
+
+Delete the rejection-sampling block, keeping only `t4_draws`. Start a new chunk that sets the seed to 1 and draws 10,000 proposals from the bivariate normal approximation (`scale = 1` and `-0.5 * quad` in `log_g`), saving `draw`, `alpha`, `beta`, `log_q`, `log_g`, `log_w`, and `w_tilde` in `norm_draws`. Print the five rows of `norm_draws` with the largest normalized weights `w_tilde`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-5
+#| echo: false
+learnr2::question(
+  "Delete the rejection-sampling block, keeping only t4_draws. Start a new chunk that sets the seed to 1 and draws 10,000 proposals from the bivariate normal approximation, saving draw, alpha, beta, log_q, log_g, log_w, and w_tilde in norm_draws. Print the five rows of norm_draws with the largest normalized weights w_tilde. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-5-answer
+#| echo: true
+set.seed(1)
+norm_draws <- tibble(draw = 1:10000,
+                     z1 = rnorm(10000),
+                     z2 = rnorm(10000)) |>
+  cross_join(modal) |>
+  mutate(
+    alpha = a_hat + s_a * z1,
+    beta = b_hat + s_b * (rho * z1 + sqrt(1 - rho^2) * z2),
+    quad = z1^2 + z2^2,
+    log_g = -log(2 * pi * s_a * s_b * sqrt(1 - rho^2)) - 0.5 * quad
+  ) |>
+  select(draw, alpha, beta, log_g) |>
+  cross_join(bioassay) |>
+  summarize(log_q = sum(dbinom(deaths, animals,
+                               plogis(alpha + beta * dose),
+                               log = TRUE)),
+            log_g = first(log_g),
+            .by = c(draw, alpha, beta)) |>
+  mutate(log_w = log_q - log_g,
+         w_tilde = exp(log_w - max(log_w)) / sum(exp(log_w - max(log_w))))
+
+norm_draws |>
+  slice_max(w_tilde, n = 5)
+```
+
+###
+
+Every one of the five heaviest Gaussian draws sits out in the upper-right tail with $\beta > 20$, led by draw 2,424 at $(\alpha, \beta) = (2.06, 24.6)$. That single draw carries a normalized weight of 0.0108, which is 108 times the $1/10{,}000$ weight of an unweighted sample.
+
+### Exercise 6
+
+Section 10.4 measures weight concentration with the effective sample size of equation (10.4):
+
+$$
+S_{\text{eff}} = \frac{1}{\sum_{s=1}^S (\tilde{w}(\theta^s))^2}
+$$
+
+Delete the `slice_max()` call from the previous chunk so it only creates `norm_draws`. Start a new chunk that stacks `norm_draws` and `t4_draws` into `is_draws` using `bind_rows()` with `.id = "proposal"` (`"Normal"` and `"Student-t (df = 4)"`), and summarizes `s_eff`, `max_weight`, and `top10_share` (the sum of the 10 largest `w_tilde` values) for each proposal. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-6
+#| echo: false
+learnr2::question(
+  "Delete the slice_max() call from the previous chunk so it only creates norm_draws. Start a new chunk that stacks norm_draws and t4_draws into is_draws using bind_rows() with .id = \"proposal\" (\"Normal\" and \"Student-t (df = 4)\"), and summarizes s_eff, max_weight, and top10_share (the sum of the 10 largest w_tilde values) for each proposal. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-6-answer
+#| echo: true
+is_draws <- bind_rows(`Normal` = norm_draws,
+                      `Student-t (df = 4)` = t4_draws,
+                      .id = "proposal")
+
+is_draws |>
+  summarize(
+    s_eff = 1 / sum(w_tilde^2),
+    max_weight = max(w_tilde),
+    top10_share = sum(sort(w_tilde, decreasing = TRUE)[1:10]),
+    .by = proposal
+  )
+```
+
+###
+
+Switching from the Gaussian proposal to $t_4$ more than doubles $S_{\text{eff}}$ from 2,814 to 6,616 out of 10,000 draws, cuts the single largest weight 18-fold from 0.0108 to 0.000604, and drops the top 10 draws' share of the posterior from 3.34% to 0.575%. Unlike rejection sampling, importance sampling uses all 10,000 evaluations instead of throwing 85.8% away.
+
+### Exercise 7
+
+In that chunk, keep `is_draws` and replace the weight summary with a three-row table comparing deterministic grid quadrature (`bio_grid`) against self-normalized importance sampling (equation 10.3) under both proposals in `is_draws` on `mean_alpha`, `mean_beta`, `sd_beta`, and `prob_beta_20`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-7
+#| echo: false
+learnr2::question(
+  "In that chunk, keep is_draws and replace the weight summary with a three-row table comparing deterministic grid quadrature (bio_grid) against self-normalized importance sampling under both proposals in is_draws on mean_alpha, mean_beta, sd_beta, and prob_beta_20. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-7-answer
+#| echo: true
+is_draws <- bind_rows(`Normal` = norm_draws,
+                      `Student-t (df = 4)` = t4_draws,
+                      .id = "proposal")
+
+bind_rows(
+  bio_grid |>
+    summarize(
+      method = "Grid quadrature",
+      mean_alpha = sum(alpha * prob),
+      mean_beta = sum(beta * prob),
+      sd_beta = sqrt(sum((beta - mean_beta)^2 * prob)),
+      prob_beta_20 = sum((beta > 20) * prob)
+    ),
+  is_draws |>
+    summarize(
+      mean_alpha = sum(alpha * w_tilde),
+      mean_beta = sum(beta * w_tilde),
+      sd_beta = sqrt(sum((beta - mean_beta)^2 * w_tilde)),
+      prob_beta_20 = sum((beta > 20) * w_tilde),
+      .by = proposal
+    ) |>
+    rename(method = proposal)
+)
+```
+
+###
+
+Gaussian importance sampling understates both the spread and the upper tail of $\beta$, estimating `sd_beta` at 5.13 instead of 5.71 and $\Pr(\beta > 20 \mid y)$ at 0.0773 instead of 0.0839, because even 10,000 Gaussian draws rarely visit $\beta > 25$. The heavier-tailed $t_4$ proposal tracks the deterministic grid closely at `mean_beta` = 11.5, `sd_beta` = 5.57, and `prob_beta_20` = 0.0855.
+
+### Exercise 8
+
+Importance resampling, or SIR (Section 10.4), turns weighted draws into $k < S$ unweighted draws by sampling with probabilities `w_tilde`, and the book recommends sampling *without* replacement when weights are skewed. Keep only `is_draws` in the previous chunk, then start a new chunk. Set the seed to 1. Resample $k = 1,000$ rows from `norm_draws` with replacement, from `norm_draws` without replacement, and from `t4_draws` without replacement, stack the three sets, and summarize `distinct_draws`, `mean_beta`, `sd_beta`, and `prob_beta_20` for each. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-8
+#| echo: false
+learnr2::question(
+  "Keep only is_draws in the previous chunk, then start a new chunk. Set the seed to 1. Resample k = 1,000 rows from norm_draws with replacement, from norm_draws without replacement, and from t4_draws without replacement, stack the three sets, and summarize distinct_draws, mean_beta, sd_beta, and prob_beta_20 for each. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-8-answer
+#| echo: true
+set.seed(1)
+bind_rows(
+  `Normal (with replace)` = norm_draws |>
+    slice_sample(n = 1000, weight_by = w_tilde, replace = TRUE),
+  `Normal (no replace)` = norm_draws |>
+    slice_sample(n = 1000, weight_by = w_tilde, replace = FALSE),
+  `Student-t (no replace)` = t4_draws |>
+    slice_sample(n = 1000, weight_by = w_tilde, replace = FALSE),
+  .id = "sir_method"
+) |>
+  summarize(
+    distinct_draws = n_distinct(draw),
+    mean_beta = mean(beta),
+    sd_beta = sd(beta),
+    prob_beta_20 = mean(beta > 20),
+    .by = sir_method
+  )
+```
+
+###
+
+Resampling `norm_draws` with replacement duplicates its extreme tail draws so often that only 887 of the 1,000 draws are unique, while resampling `norm_draws` without replacement runs out of tail proposals altogether (only 80 Gaussian draws ever exceeded $\beta = 20$) and pulls `prob_beta_20` down to 0.051. With the $t_4$ proposal, all 1,000 draws without replacement are distinct and `prob_beta_20` stays accurate at 0.090.
+
+### Exercise 9
+
+To see why the two proposals behave so differently in the tail, replace the SIR summary in that chunk with code on `is_draws` that defines `rel_weight = w_tilde * n()` within each proposal (each draw's weight as a multiple of the uniform weight $1/10{,}000$), splits draws into `"beta <= 20"` and `"beta > 20"`, and reports `draws`, `mean_rel`, and `max_rel` by `proposal` and `region`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-9
+#| echo: false
+learnr2::question(
+  "Replace the SIR summary in that chunk with code on is_draws that defines rel_weight = w_tilde * n() within each proposal, splits draws into \"beta <= 20\" and \"beta > 20\", and reports draws, mean_rel, and max_rel by proposal and region. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-9-answer
+#| echo: true
+is_draws |>
+  mutate(rel_weight = w_tilde * n(), .by = proposal) |>
+  mutate(region = if_else(beta > 20, "beta > 20", "beta <= 20")) |>
+  summarize(
+    draws = n(),
+    mean_rel = mean(rel_weight),
+    max_rel = max(rel_weight),
+    .by = c(proposal, region)
+  )
+```
+
+###
+
+Only 80 of the 10,000 Gaussian proposals reach $\beta > 20$, so each one has to stand in for nearly 10 unweighted draws on average (`mean_rel` = 9.66) and up to 108 at the extreme. The $t_4$ proposal places 336 draws above $\beta = 20$, keeping their average relative weight at 2.54 and their maximum at 6.04.
+
+### Exercise 10
+
+Replace the table in that chunk with a scatterplot of `rel_weight` (`w_tilde * n()` within each proposal) on the y-axis against `beta` on the x-axis, colored by `proposal` with partly transparent points, a dashed horizontal line at 1, and `coord_cartesian(xlim = c(-10, 40))`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-10
+#| echo: false
+learnr2::question(
+  "Replace the table in that chunk with a scatterplot of rel_weight (w_tilde * n() within each proposal) on the y-axis against beta on the x-axis, colored by proposal with partly transparent points, a dashed horizontal line at 1, and coord_cartesian(xlim = c(-10, 40)). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-10-answer
+#| echo: true
+#| fig-alt: "Scatterplot of relative importance weights against beta from -10 to 40 for 10,000 draws each from Normal and Student-t (df = 4) proposals, with a dashed line at 1. Student-t weights stay below 6 across the full range of beta, while Normal weights shoot upward past 20, reaching 108 near beta = 25."
+is_draws |>
+  mutate(rel_weight = w_tilde * n(), .by = proposal) |>
+  ggplot(aes(x = beta, y = rel_weight, color = proposal)) +
+  geom_point(alpha = 0.4) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  coord_cartesian(xlim = c(-10, 40))
+```
+
+###
+
+Below $\beta = 15$, both proposals stay near the dashed equal-weight line at 1. Above $\beta = 20$, the Gaussian weights rocket upward to 108 as the proposal thins out faster than the likelihood, while the $t_4$ band bends back toward zero and stays below 6.04 everywhere.
+
+### Exercise 11
+
+Improve the plot. Format the y-axis with **[scales](https://scales.r-lib.org/)**'s `label_number(suffix = "x")` so relative weights read as multiples of equal weight, add a label `"Equal weight (1x)"` near the dashed line, and apply `theme_minimal()`. Add a Title Case title, a subtitle stating the effective-sample-size and max-weight contrast, human-readable axis and legend labels with units, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Format the y-axis with scales::label_number(suffix = \"x\") so relative weights read as multiples of equal weight, add a label \"Equal weight (1x)\" near the dashed line, and apply theme_minimal(). Add a Title Case title, a subtitle stating the effective-sample-size and max-weight contrast, human-readable axis and legend labels with units, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot of relative importance weight multiples from 0x to 108x against logistic slope beta from -10 to 40 per log g/ml for Normal and Student-t (df = 4) proposals. Normal tail weights spike to 108x above beta = 20 and cut effective sample size to 2,814, whereas Student-t weights stay below 6x and lift effective sample size to 6,616."
+is_draws |>
+  mutate(rel_weight = w_tilde * n(), .by = proposal) |>
+  ggplot(aes(x = beta, y = rel_weight, color = proposal)) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  geom_point(alpha = 0.4, size = 1.3) +
+  annotate("text", x = -4, y = 6, label = "Equal weight (1x)", size = 3.3) +
+  scale_y_continuous(labels = scales::label_number(suffix = "x")) +
+  coord_cartesian(xlim = c(-10, 40)) +
+  theme_minimal() +
+  labs(
+    title = "Importance Weights by Slope Proposal in the Bioassay Model",
+    subtitle = "Gaussian tail weights spike to 108x (S_eff = 2,814 of 10,000),\nwhile a bivariate t_4 proposal caps weights at 6x and lifts S_eff to 6,616",
+    x = "Logistic slope beta (log-odds per log g/ml)",
+    y = "Relative importance weight",
+    color = "Proposal",
+    caption = "10,000 draws per proposal centered at the posterior mode.\nSource: Racine et al. (1986), Bayesian Data Analysis, 3rd edition, Sections 3.7 and 10.4"
+  )
+```
+
+###
+
+A proposal whose tails decay faster than the posterior looks harmless near the mode yet hands huge weights to the few draws that reach the far tail. In a footnote added to the online edition, the book's authors recommend Pareto smoothed importance sampling, implemented in **[loo](https://mc-stan.org/loo/)**, to diagnose and stabilize heavy right tails in importance weights automatically.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Compare importance and rejection proposals on bioassay
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: rejection-and-importance-sampling-on-bioassay-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Compare importance and rejection proposals on bioassay In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+9b4e1d2 (HEAD -> main, origin/main) Compare importance and rejection proposals on bioassay
+4f82c10 Create analysis.qmd
+1a3d7e9 Initial commit
+```
+
+###
+
+Importance sampling also lets you perturb an existing model without refitting it from scratch, such as swapping a normal prior for a $t$ prior or computing leave-one-out cross-validation weights from a single posterior sample.
+
+## Monte Carlo accuracy and fake-data debugging
+
+Once a sampler produces independent posterior draws, two practical questions remain: how many draws $S$ do you need so simulation noise is negligible beside posterior uncertainty (Section 10.5), and how do you catch a bug in the sampler when its point estimates still look plausible (Section 10.7)?
+
+### Exercise 1
+
+Download `schools.csv` into your `data` directory from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/hierarchical-models/data/schools.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-1
+#| echo: false
+learnr2::question(
+  "Download schools.csv into your data directory from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/hierarchical-models/data/schools.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+bioassay.csv  schools.csv
+```
+
+###
+
+`schools.csv` holds the estimated SAT coaching effects `y` and known standard errors `sigma` for Schools A through H from Table 5.2, which Section 10.5 revisits to study simulation precision.
+
+### Exercise 2
+
+Start a new chunk that reads `data/schools.csv` into `schools` without column-type messages and builds `tau_grid` for `tau` from 0.01 to 50 by 0.01 under the hierarchical model $\theta_j \sim \text{N}(\mu, \tau^2)$ with uniform priors on $\mu$ and $\tau$. At each `tau`, compute the conditional mean `mu_hat` and variance `V_mu` of $\mu \mid \tau, y$, the marginal log posterior `0.5 * log(V_mu) + sum(dnorm(y, mu_hat, sqrt(sigma^2 + tau^2), log = TRUE))`, and normalized weights `posterior`. Print the first five rows of `tau_grid`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/schools.csv into schools without column-type messages and builds tau_grid for tau from 0.01 to 50 by 0.01 under the hierarchical model with uniform priors on mu and tau. At each tau, compute mu_hat, V_mu, log_post, and normalized weights posterior. Print the first five rows of tau_grid. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-2-answer
+#| echo: true
+schools <- read_csv("data/schools.csv", show_col_types = FALSE)
+
+tau_grid <- tibble(tau = seq(0.01, 50, by = 0.01)) |>
+  cross_join(schools) |>
+  summarize(
+    mu_hat = sum(y / (sigma^2 + tau^2)) / sum(1 / (sigma^2 + tau^2)),
+    V_mu = 1 / sum(1 / (sigma^2 + tau^2)),
+    log_post = 0.5 * log(V_mu) +
+      sum(dnorm(y, mu_hat, sqrt(sigma^2 + tau^2), log = TRUE)),
+    .by = tau
+  ) |>
+  mutate(posterior = exp(log_post - max(log_post)) /
+           sum(exp(log_post - max(log_post))))
+
+tau_grid |>
+  slice_head(n = 5)
+```
+
+###
+
+Near $\tau = 0$, the conditional mean $\hat{\mu} = 7.69$ and variance $V_\mu = 16.6$ match complete pooling, and the marginal density of $\tau$ is at its peak of 0.00103 per 0.01 grid step.
+
+### Exercise 3
+
+Delete `slice_head()` so the previous chunk only builds `schools` and `tau_grid`. Start a new chunk to draw independent posterior samples across four sample sizes, $S \in \{100, 400, 1600, 6400\}$. Set the seed to 1. For each `S`, sample `S` rows of `tau_grid` with probability `posterior`, draw `mu` from $\text{N}(\hat{\mu}, V_\mu)$, pair each draw with Schools A and C from `schools`, and compute conditional variance `V_j = 1 / (1 / sigma^2 + 1 / tau^2)`, conditional mean `theta_hat = (y / sigma^2 + mu / tau^2) * V_j`, and draw `theta` from $\text{N}(\hat{\theta}_j, V_j)$. Save the result as `mc_draws` and print its first six rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-3
+#| echo: false
+learnr2::question(
+  "Delete slice_head() so the previous chunk only builds schools and tau_grid. Start a new chunk to draw independent posterior samples across four sample sizes, S in c(100, 400, 1600, 6400). Set the seed to 1. For each S, sample S rows of tau_grid with probability posterior, draw mu from N(mu_hat, V_mu), pair each draw with Schools A and C from schools, and compute V_j, theta_hat, and theta. Save the result as mc_draws and print its first six rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-3-answer
+#| echo: true
+set.seed(1)
+mc_draws <- tibble(S = c(100, 400, 1600, 6400)) |>
+  reframe(
+    tau_grid |>
+      slice_sample(n = S, weight_by = posterior, replace = TRUE) |>
+      mutate(draw = row_number(),
+             mu = rnorm(n(), mu_hat, sqrt(V_mu))) |>
+      select(draw, tau, mu),
+    .by = S
+  ) |>
+  cross_join(schools |> filter(school %in% c("A", "C"))) |>
+  mutate(
+    V_j = 1 / (1 / sigma^2 + 1 / tau^2),
+    theta_hat = (y / sigma^2 + mu / tau^2) * V_j,
+    theta = rnorm(n(), theta_hat, sqrt(V_j))
+  )
+
+mc_draws |>
+  slice_head(n = 6)
+```
+
+###
+
+In draw 1 (`tau` = 10.2), School A's conditional variance `V_j` is 70.9 and its simulated effect is 16.7, whereas in draw 2 (`tau` = 1.71), strong pooling shrinks `V_j` to 2.89 and pulls Schools A and C together at 4.33 and 5.30.
+
+### Exercise 4
+
+Section 10.5 notes that if a scalar parameter has posterior standard deviation $s_\theta$, averaging $S$ independent draws estimates the posterior mean with Monte Carlo standard error $s_\theta / \sqrt{S}$, adding $1/S$ to relative variance and multiplying total standard deviation by $\sqrt{1 + 1/S}$.
+
+Replace `slice_head()` in that chunk with a summary of School A across the four values of `S`: `post_mean`, `post_sd`, `mcse = post_sd / sqrt(first(S))`, `var_added_pct = 100 / first(S)`, and `total_sd_ratio = sqrt(1 + 1 / first(S))`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-4
+#| echo: false
+learnr2::question(
+  "Replace slice_head() in that chunk with a summary of School A across the four values of S: post_mean, post_sd, mcse = post_sd / sqrt(first(S)), var_added_pct = 100 / first(S), and total_sd_ratio = sqrt(1 + 1 / first(S)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-4-answer
+#| echo: true
+set.seed(1)
+mc_draws <- tibble(S = c(100, 400, 1600, 6400)) |>
+  reframe(
+    tau_grid |>
+      slice_sample(n = S, weight_by = posterior, replace = TRUE) |>
+      mutate(draw = row_number(),
+             mu = rnorm(n(), mu_hat, sqrt(V_mu))) |>
+      select(draw, tau, mu),
+    .by = S
+  ) |>
+  cross_join(schools |> filter(school %in% c("A", "C"))) |>
+  mutate(
+    V_j = 1 / (1 / sigma^2 + 1 / tau^2),
+    theta_hat = (y / sigma^2 + mu / tau^2) * V_j,
+    theta = rnorm(n(), theta_hat, sqrt(V_j))
+  )
+
+mc_draws |>
+  filter(school == "A") |>
+  summarize(
+    post_mean = mean(theta),
+    post_sd = sd(theta),
+    mcse = post_sd / sqrt(first(S)),
+    var_added_pct = 100 / first(S),
+    total_sd_ratio = sqrt(1 + 1 / first(S)),
+    .by = S
+  )
+```
+
+###
+
+Already at $S = 100$, simulation error adds just 1% to posterior variance (`total_sd_ratio` = 1.005), because the Monte Carlo standard error of 0.722 points is dwarfed by School A's posterior standard deviation of about 8.3 points. Each fourfold jump in $S$ cuts `mcse` in half, down to 0.104 points at $S = 6{,}400$.
+
+### Exercise 5
+
+Tail probabilities demand far more draws unless you use conditional structure. On page 268, the book contrasts estimating $\Pr(\theta_A > \theta_C \mid y)$ by counting draws against estimating the rare event $\Pr(\theta_A > 50 \mid y)$ both directly (`mean(theta > 50)`) and semi-analytically by averaging the exact conditional normal tail probability `1 - pnorm(50, theta_hat, sqrt(V_j))` across draws of $(\mu, \tau)$.
+
+Keep only the code creating `mc_draws` in the previous chunk. Start a new chunk that computes `prob_A_gt_C` and its binomial MCSE `sqrt(prob_A_gt_C * (1 - prob_A_gt_C) / first(S))`, joins School A's `direct_gt50`, `semi_gt50`, and `semi_mcse` by `S`, and prints the four-row comparison. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-5
+#| echo: false
+learnr2::question(
+  "Keep only the code creating mc_draws in the previous chunk. Start a new chunk that computes prob_A_gt_C and its binomial MCSE, joins School A's direct_gt50, semi_gt50, and semi_mcse by S, and prints the four-row comparison. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-5-answer
+#| echo: true
+left_join(
+  mc_draws |>
+    select(S, draw, school, theta) |>
+    pivot_wider(names_from = school, values_from = theta) |>
+    summarize(
+      prob_A_gt_C = mean(A > C),
+      mcse_AC = sqrt(prob_A_gt_C * (1 - prob_A_gt_C) / first(S)),
+      .by = S
+    ),
+  mc_draws |>
+    filter(school == "A") |>
+    mutate(cond_gt50 = 1 - pnorm(50, theta_hat, sqrt(V_j))) |>
+    summarize(
+      direct_gt50 = mean(theta > 50),
+      semi_gt50 = mean(cond_gt50),
+      semi_mcse = sd(cond_gt50) / sqrt(first(S)),
+      .by = S
+    ),
+  by = "S"
+)
+```
+
+###
+
+Direct counting estimates $\Pr(\theta_A > \theta_C \mid y) \approx 0.68$ to within 0.047 at $S = 100$ and 0.0058 at $S = 6{,}400$, yet returns exactly 0 for the rare event $\Pr(\theta_A > 50 \mid y)$ at $S = 100$, 400, and 1,600. Averaging `1 - pnorm()` analytically over $\theta_A \mid \mu, \tau, y$ pins that tail probability near 0.00083 even at $S = 100$, and at $S = 6{,}400$ achieves an MCSE of 0.0000475, roughly seven times smaller than counting's $\sqrt{0.00082 / 6400} = 0.00036$.
+
+### Exercise 6
+
+Even exact-looking Monte Carlo summaries mean nothing if the sampler has a bug. Section 10.7 debugs Bayesian software with fake data: draw true parameters from a known prior, simulate fake observations $y^{\text{sim}}$, run the posterior sampler on $y^{\text{sim}}$, and check whether the posteriors recover the truth at their stated probabilities.
+
+Suppose a programmer writes a conditional posterior sampler for $\theta_j \mid \mu, \tau, y$ when `rnorm()` uses standard deviation `tau`, and forgets to square `tau` in the shrinkage precision, writing `1 / sigma^2 + 1 / tau` and `(y_sim / sigma^2 + mu / tau) / (1 / sigma^2 + 1 / tau)` instead of `1 / tau^2`. Start a new chunk. Set the seed to 1. Simulate 500 replications in `fake_reps`: draw `mu = rnorm(500, mean = 8, sd = 10)` and `tau = runif(500, min = 5, max = 15)`, cross-join `schools |> select(school, sigma)`, and simulate `theta_true = rnorm(n(), mu, tau)` and `y_sim = rnorm(n(), theta_true, sigma)`. Filter `rep == 1` and print `school`, `sigma`, `theta_true`, `y_sim`, and the exact analytical conditional means `est_correct` and `est_buggy`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-6
+#| echo: false
+learnr2::question(
+  "Start a new chunk. Set the seed to 1. Simulate 500 replications in fake_reps: draw mu = rnorm(500, mean = 8, sd = 10) and tau = runif(500, min = 5, max = 15), cross-join schools |> select(school, sigma), and simulate theta_true = rnorm(n(), mu, tau) and y_sim = rnorm(n(), theta_true, sigma). Filter rep == 1 and print school, sigma, theta_true, y_sim, and the conditional means est_correct and est_buggy. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-6-answer
+#| echo: true
+set.seed(1)
+fake_reps <- tibble(
+  rep = 1:500,
+  mu = rnorm(500, mean = 8, sd = 10),
+  tau = runif(500, min = 5, max = 15)
+) |>
+  cross_join(schools |> select(school, sigma)) |>
+  mutate(
+    theta_true = rnorm(n(), mu, tau),
+    y_sim = rnorm(n(), theta_true, sigma)
+  )
+
+fake_reps |>
+  filter(rep == 1) |>
+  mutate(
+    est_correct = (y_sim / sigma^2 + mu / tau^2) / (1 / sigma^2 + 1 / tau^2),
+    est_buggy = (y_sim / sigma^2 + mu / tau) / (1 / sigma^2 + 1 / tau)
+  ) |>
+  select(school, sigma, theta_true, y_sim, est_correct, est_buggy)
+```
+
+###
+
+On a single dataset, `est_buggy` still moves up and down with `y_sim` (highest at 4.32 for School D where `y_sim` = 34.6, lowest at 0.126 for School F where `y_sim` = -18.8) and actually lands closer to `theta_true` than `est_correct` on School A (2.30 vs 5.88 when `theta_true` = -13.3). Eyeballing one dataset will not catch this bug.
+
+### Exercise 7
+
+Delete the `filter(rep == 1)` pipeline so that chunk only makes `fake_reps`. Start a new chunk that sets the seed to 1, crosses `fake_reps` with `tibble(draw = 1:200)`, draws 200 posterior values `theta_ok` from the correct sampler and `theta_bug` from the buggy sampler (`prec_bug = 1 / sigma^2 + 1 / tau`), and summarizes each `(rep, school)` into `theta_true`, posterior means `est_correct` and `est_buggy`, and posterior quantiles `q_correct = mean(theta_ok < theta_true)` and `q_buggy = mean(theta_bug < theta_true)`, saving the 4,000 rows as `calibration`. Print the correlation with `theta_true` and mean error `mean(theta_true - est)` for both samplers. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-7
+#| echo: false
+learnr2::question(
+  "Delete the filter(rep == 1) pipeline so that chunk only makes fake_reps. Start a new chunk that sets the seed to 1, crosses fake_reps with tibble(draw = 1:200), draws 200 posterior values theta_ok and theta_bug, and summarizes each (rep, school) into theta_true, est_correct, q_correct, est_buggy, and q_buggy, saving the 4,000 rows as calibration. Print the correlation with theta_true and mean error for both samplers. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-7-answer
+#| echo: true
+set.seed(1)
+calibration <- fake_reps |>
+  cross_join(tibble(draw = 1:200)) |>
+  mutate(
+    prec_ok = 1 / sigma^2 + 1 / tau^2,
+    theta_ok = rnorm(n(), (y_sim / sigma^2 + mu / tau^2) / prec_ok, sqrt(1 / prec_ok)),
+    prec_bug = 1 / sigma^2 + 1 / tau,
+    theta_bug = rnorm(n(), (y_sim / sigma^2 + mu / tau) / prec_bug, sqrt(1 / prec_bug))
+  ) |>
+  summarize(
+    theta_true = first(theta_true),
+    est_correct = mean(theta_ok),
+    q_correct = mean(theta_ok < theta_true),
+    est_buggy = mean(theta_bug),
+    q_buggy = mean(theta_bug < theta_true),
+    .by = c(rep, school)
+  )
+
+calibration |>
+  summarize(
+    cor_correct = cor(est_correct, theta_true),
+    cor_buggy = cor(est_buggy, theta_true),
+    bias_correct = mean(theta_true - est_correct),
+    bias_buggy = mean(theta_true - est_buggy)
+  )
+```
+
+###
+
+Even across 4,000 simulated school effects, the buggy sampler's posterior means correlate strongly with `theta_true` ($r = 0.754$ vs $0.857$) and show near-zero average error (0.0578 points vs 0.166). Because both $\theta_j^{\text{true}}$ and $y_j^{\text{sim}}$ are centered on $\mu$, overshrinking toward $\mu$ introduces zero overall bias.
+
+### Exercise 8
+
+When $\theta^{\text{true}}$ is drawn from the prior and $y^{\text{sim}}$ from the likelihood, the posterior quantile $q = \Pr(\theta < \theta^{\text{true}} \mid y^{\text{sim}})$ must follow $\text{Uniform}(0, 1)$, so 50% of `q` values lie in $[0.25, 0.75]$ and 90% lie in $[0.05, 0.95]$.
+
+Keep `calibration` in the previous chunk and replace the correlation summary with a new chunk that reshapes `q_correct` and `q_buggy` using `pivot_longer()` into `sampler` (`"Correct sampler"` and `"Buggy sampler"`) and `q`, then summarizes `cov_50` (`0.25 <= q & q <= 0.75`), `cov_90` (`0.05 <= q & q <= 0.95`), and `extreme_10` (`q < 0.05 | q > 0.95`) by `sampler`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-8
+#| echo: false
+learnr2::question(
+  "Keep calibration in the previous chunk and replace the correlation summary with a new chunk that reshapes q_correct and q_buggy using pivot_longer() into sampler (\"Correct sampler\" and \"Buggy sampler\") and q, then summarizes cov_50, cov_90, and extreme_10 by sampler. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-8-answer
+#| echo: true
+calibration |>
+  pivot_longer(c(q_correct, q_buggy),
+               names_to = "sampler", values_to = "q") |>
+  mutate(sampler = if_else(sampler == "q_correct",
+                           "Correct sampler", "Buggy sampler")) |>
+  summarize(
+    cov_50 = mean(q >= 0.25 & q <= 0.75),
+    cov_90 = mean(q >= 0.05 & q <= 0.95),
+    extreme_10 = mean(q < 0.05 | q > 0.95),
+    .by = sampler
+  )
+```
+
+###
+
+Now the bug stands out: the correct sampler's central 50% intervals contain $\theta^{\text{true}}$ 49.7% of the time, whereas the buggy sampler's 50% intervals cover it only 18.6% of the time and 57.9% of true values fall outside its 90% intervals (`extreme_10` = 0.579 instead of 0.10). Writing $1/\tau$ in place of $1/\tau^2$ inflates prior precision tenfold when $\tau = 10$, making every posterior interval far too narrow.
+
+### Exercise 9
+
+Replace that coverage table with a faceted histogram (`facet_wrap(~ sampler)`) of `q` with 20 bins of width 0.05 starting at `boundary = 0`, plus a dashed horizontal line at 200 (the expected count of $4{,}000 / 20$ per bin under $\text{Uniform}(0, 1)$). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-9
+#| echo: false
+learnr2::question(
+  "Replace that coverage table with a faceted histogram (facet_wrap(~ sampler)) of q with 20 bins of width 0.05 starting at boundary = 0, plus a dashed horizontal line at 200. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-9-answer
+#| echo: true
+#| fig-alt: "Faceted histogram of 4,000 posterior quantiles from 0 to 1 in 20 bins for Buggy sampler and Correct sampler, with a dashed horizontal line at 200. The Correct sampler bars stay level around 200 across all 20 bins, while the Buggy sampler bends into a steep U-shape with spikes near 1,180 at 0 and 1 and counts near 65 in the middle."
+calibration |>
+  pivot_longer(c(q_correct, q_buggy),
+               names_to = "sampler", values_to = "q") |>
+  mutate(sampler = if_else(sampler == "q_correct",
+                           "Correct sampler", "Buggy sampler")) |>
+  ggplot(aes(x = q)) +
+  geom_histogram(binwidth = 0.05, boundary = 0) +
+  geom_hline(yintercept = 200, linetype = "dashed") +
+  facet_wrap(~ sampler)
+```
+
+###
+
+The correct sampler's 20 bars hover smoothly around 200 (ranging from 175 to 245), matching $\text{Uniform}(0, 1)$. The buggy sampler bends into a sharp U-shape, piling nearly 1,200 parameters into each outer bin $[0, 0.05]$ and $[0.95, 1]$ while starving the middle bins down to 62.
+
+### Exercise 10
+
+Improve the plot. Order the facets with `"Correct Sampler (1/tau^2)"` on the left and `"Buggy Sampler (1/tau)"` on the right, give the histogram bars white borders (`color = "white"`), format the y-axis with `scales::label_comma()`, and apply `theme_minimal()`. Add a Title Case title, a subtitle stating how the U-shaped quantile check exposes the bug despite strong point-estimate correlation, human-readable axis labels, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-10
+#| echo: false
+learnr2::question(
+  "Improve the plot. Order the facets with \"Correct Sampler (1/tau^2)\" on the left and \"Buggy Sampler (1/tau)\" on the right, give the histogram bars white borders (color = \"white\"), format the y-axis with scales::label_comma(), and apply theme_minimal(). Add a Title Case title, a subtitle stating how the U-shaped quantile check exposes the bug despite strong point-estimate correlation, human-readable axis labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: monte-carlo-accuracy-and-fake-data-debugging-10-answer
+#| echo: true
+#| fig-alt: "Faceted histogram of posterior calibration quantiles from 0 to 1 across 4,000 simulated school effects for Correct Sampler (1/tau^2) on the left and Buggy Sampler (1/tau) on the right, with a dashed uniform benchmark line at 200. The correct sampler stays flat near 200 per bin, whereas the buggy sampler forms a sharp U-shape peaking near 1,180 at both edges."
+calibration |>
+  pivot_longer(c(q_correct, q_buggy),
+               names_to = "sampler", values_to = "q") |>
+  mutate(sampler = factor(
+    if_else(sampler == "q_correct",
+            "Correct Sampler (1/tau^2)",
+            "Buggy Sampler (1/tau)"),
+    levels = c("Correct Sampler (1/tau^2)", "Buggy Sampler (1/tau)")
+  )) |>
+  ggplot(aes(x = q)) +
+  geom_histogram(binwidth = 0.05, boundary = 0,
+                 fill = "steelblue", color = "white") +
+  geom_hline(yintercept = 200, linetype = "dashed") +
+  scale_y_continuous(labels = scales::label_comma()) +
+  facet_wrap(~ sampler) +
+  theme_minimal() +
+  labs(
+    title = "Fake-Data Posterior Quantiles for Two Hierarchical Samplers",
+    subtitle = "Buggy point estimates still correlate strongly with truth (r = 0.75),\nbut a U-shaped quantile distribution exposes the 18.6% coverage collapse",
+    x = "Posterior quantile of true school effect, Pr(theta < theta_true | y_sim)",
+    y = "Simulated school parameters (count)",
+    caption = "500 fake-data replications across 8 schools (4,000 parameters). Dashed line: Uniform(0, 1) expectation of 200 per bin.\nSource: Bayesian Data Analysis, 3rd edition, Section 10.7, and Cook, Gelman, and Rubin (2006)"
+  )
+```
+
+###
+
+Even the shape of the departure diagnoses the error: a U-shaped histogram proves posterior intervals are too narrow, an inverted-U hump means they are too wide, and a tilt to one side reveals a systematic location bias.
+
+## Summary
+
+This tutorial covered Chapter 10: Introduction to Bayesian Computation from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how to evaluate posterior expectations by deterministic quadrature, rejection sampling, and importance sampling, how proposal tails govern effective sample size $S_{\text{eff}}$, how Monte Carlo standard error scales as $1/\sqrt{S}$ while conditional analytical averaging tames rare-event probabilities, and how fake-data quantile calibration exposes subtle sampler bugs.
+
+For an accessible introduction to rejection sampling and importance resampling, read Adrian Smith and Alan Gelfand's "[Bayesian Statistics Without Tears: A Sampling-Resampling Perspective](https://doi.org/10.1080/00031305.1992.10475856)," in *The American Statistician*. For the theory and graphical diagnostics behind fake-data quantile calibration, read Samantha Cook, Andrew Gelman, and Donald Rubin's "[Validation of Software for Bayesian Models Using Posterior Quantiles](https://doi.org/10.1198/106186006X136976)," in the *Journal of Computational and Graphical Statistics*.
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/bayesian-computation/blob/main/analysis.qmd
+```
+
+###
+
+None of the independent-draw methods in Chapter 10 scales effortlessly to dozens or hundreds of correlated parameters, because grids explode exponentially and fixed proposals miss narrow high-dimensional ridges. That bottleneck motivates Markov chain Monte Carlo in Chapters 11 and 12, where the proposal adapts locally as a chain wanders through the target density.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/bayesian-computation/
+```
+
+###
+
+When posterior output from a complex model looks wrong, Section 10.7 advises stripping the model down step by step, fixing hyperparameters to known constants or unlinking hierarchical groups until the discrepancy disappears, then adding structure back one piece at a time.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "bayesian-computation")
+```

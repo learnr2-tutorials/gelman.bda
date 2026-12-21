@@ -1,0 +1,1345 @@
+---
+title: "Dirichlet Process Models"
+subtitle: "Bayesian histograms, stick-breaking priors, and truncated Dirichlet process mixtures for galaxy velocities and Newcomb's speed of light."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 23
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+dir.create("data", showWarnings = FALSE)
+file.copy(system.file("tutorials", "finite-mixture-models", "data",
+                      "galaxies.csv", package = "gelman.bda"), "data")
+file.copy(system.file("tutorials", "multiparameter-models", "data",
+                      "light.csv", package = "gelman.bda"), "data")
+library(tidyverse)
+galaxies <- read_csv("data/galaxies.csv", show_col_types = FALSE)
+light <- read_csv("data/light.csv", show_col_types = FALSE)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 23: Dirichlet Process Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how to place a prior directly on an unknown probability distribution using Bayesian histograms and the Dirichlet process, why stick-breaking draws from a Dirichlet process are always discrete point masses, and how a truncated Dirichlet process mixture of Gaussians estimates multimodal and outlier-prone densities smoothly without fixing the number of clusters in advance.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `dirichlet-process-models`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Dirichlet Process Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named dirichlet-process-models. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Dirichlet Process Models\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Parametric models restrict an unknown distribution $f(y)$ to a fixed formula with a handful of parameters, whereas *Bayesian nonparametric* models place a prior over an infinite-dimensional space of distributions so complexity can grow with the sample. The Dirichlet process generalizes the finite Dirichlet distribution to infinitely many categories and serves as the building block for infinite mixture models.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+```
+
+###
+
+Every model in this tutorial—conjugate Dirichlet histograms, Sethuraman's stick-breaking construction, and blocked Gibbs sampling for Dirichlet process mixtures—uses base R's random number generators alongside **[dplyr](https://dplyr.tidyverse.org/)** and **[ggplot2](https://ggplot2.tidyverse.org/)**. Dedicated R packages such as **[dirichletprocess](https://cran.r-project.org/package=dirichletprocess)** wrap similar samplers, while **[brms](https://paulbuerkner.com/brms/)** fits finite mixtures in Stan, yet thirty lines of matrix arithmetic make every conditional update transparent and fast.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `dirichlet-process-models` repo. Download `galaxies.csv` into it from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/finite-mixture-models/data/galaxies.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the dirichlet-process-models repo. Download galaxies.csv into it from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/finite-mixture-models/data/galaxies.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+galaxies.csv
+```
+
+###
+
+`galaxies.csv` records recession velocities in kilometers per second for 82 galaxies in the Corona Borealis region, compiled by Kathryn Roeder in 1990 and analyzed in Chapter 22's finite mixture tables. Distinct velocity clusters point to separate gravitational superclusters separated by cosmic voids along the line of sight.
+
+## Bayesian histograms and stick-breaking priors
+
+Section 23.1 begins density estimation by turning an ordinary histogram with fixed knots $\xi_0 < \xi_1 < \dots < \xi_k$ into a conjugate Dirichlet-multinomial model, and Section 23.2 removes the arbitrary knots by requiring that same Dirichlet law to hold across every possible partition at once. Testing both priors on the 82 Corona Borealis galaxy velocities reveals why a raw Dirichlet process cannot produce a smooth density on its own.
+
+### Exercise 1
+
+Start a new chunk that reads `data/galaxies.csv` into a tibble named `galaxies`, keeping the column-type message out of the rendered page, and prints `galaxies`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/galaxies.csv into a tibble named galaxies, keeping the column-type message out of the rendered page, and prints galaxies. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-1-answer
+#| echo: true
+galaxies <- read_csv("data/galaxies.csv", show_col_types = FALSE)
+
+galaxies
+```
+
+###
+
+The 82 rows are sorted in ascending order, starting with seven low-velocity galaxies between 9,172 and 10,406 km/s before jumping past 16,000 km/s. A single Gaussian curve misses that gap completely, which makes these velocities a classic test bed for flexible density estimators.
+
+### Exercise 2
+
+In that chunk, replace the printing with a one-row summary of `velocity_km_s`: the count `n`, `mean`, `sd`, `min`, and `max`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-2
+#| echo: false
+learnr2::question(
+  "In that chunk, replace the printing with a one-row summary of velocity_km_s: the count n, mean, sd, min, and max. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-2-answer
+#| echo: true
+galaxies <- read_csv("data/galaxies.csv", show_col_types = FALSE)
+
+galaxies |>
+  summarize(n = n(),
+            mean = mean(velocity_km_s),
+            sd = sd(velocity_km_s),
+            min = min(velocity_km_s),
+            max = max(velocity_km_s))
+```
+
+###
+
+Velocities run from 9,172 to 34,279 km/s with a mean of 20,828 km/s and a standard deviation of 4,564 km/s. Choosing outer knots $\xi_0 = 8000$ and $\xi_k = 36000$ km/s brackets all 82 observations cleanly with a small margin on each side.
+
+### Exercise 3
+
+Delete the summary lines so that chunk only reads `galaxies`. Start a new chunk for Section 23.1's *Bayesian histogram* on $[8000, 36000]$ with $k = 10$ equal-width bins $(\xi_{h-1}, \xi_h]$ of width 2,800 km/s. Under a uniform prior mean $\pi_0 = (1/k, \dots, 1/k)$ with prior concentration $\alpha = 5$, the bin probabilities $\pi = (\pi_1, \dots, \pi_k)$ have a $\text{Dirichlet}(\alpha/k, \dots, \alpha/k)$ prior and an exact $\text{Dirichlet}(\alpha/k + n_1, \dots, \alpha/k + n_k)$ posterior, where $n_h$ counts galaxies in bin $h$. Build a 10-row tibble with columns `bin`, `left`, `right`, `n_h`, `post_prob` equal to $(\alpha/k + n_h) / (\alpha + n)$, and `post_dens` equal to `post_prob / (right - left)`, and print all 10 rows. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-3
+#| echo: false
+learnr2::question(
+  "Delete the summary lines so that chunk only reads galaxies. Start a new chunk for Section 23.1's Bayesian histogram on [8000, 36000] with k = 10 equal-width bins of width 2,800 km/s. Under a uniform prior mean pi_0 = (1/k, ..., 1/k) with prior concentration alpha = 5, the bin probabilities have a Dirichlet(alpha/k, ..., alpha/k) prior and an exact Dirichlet(alpha/k + n_1, ..., alpha/k + n_k) posterior, where n_h counts galaxies in bin h. Build a 10-row tibble with columns bin, left, right, n_h, post_prob equal to (alpha/k + n_h) / (alpha + n), and post_dens equal to post_prob / (right - left), and print all 10 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-3-answer
+#| echo: true
+breaks_10 <- seq(8000, 36000, length.out = 11)
+
+tibble(
+  bin = 1:10,
+  left = breaks_10[-11],
+  right = breaks_10[-1],
+  n_h = tabulate(findInterval(galaxies$velocity_km_s, breaks_10,
+                              rightmost.closed = TRUE),
+                 nbins = 10)
+) |>
+  mutate(post_prob = (5 / 10 + n_h) / (5 + sum(n_h)),
+         post_dens = post_prob / (right - left)) |>
+  print(n = 10)
+```
+
+###
+
+Prior pseudocounts $a_h = 5 / 10 = 0.5$ prevent empty intervals such as bins 2 and 8 ($n_2 = n_8 = 0$) from getting zero probability, giving each a posterior mean share of $0.5 / 87 = 0.00575$. Bins 5 and 6 between 19,200 and 24,800 km/s capture 60 of the 82 galaxies and $70.1\%$ of the posterior probability.
+
+### Exercise 4
+
+To see how knot choices change the Bayesian histogram, replace the code in that chunk with a step-function plot comparing $k \in \{7, 14, 28\}$ equal-width bins on $[8000, 36000]$ at $\alpha = 5$ (bin widths of 4,000, 2,000, and 1,000 km/s). Draw the posterior mean density across each bin as horizontal bars or rectangles from `left` to `right`, add rug ticks at the observed velocities, and facet into one panel per $k$. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-4
+#| echo: false
+learnr2::question(
+  "To see how knot choices change the Bayesian histogram, replace the code in that chunk with a step-function plot comparing k in {7, 14, 28} equal-width bins on [8000, 36000] at alpha = 5 (bin widths of 4,000, 2,000, and 1,000 km/s). Draw the posterior mean density across each bin as horizontal bars or rectangles from left to right, add rug ticks at the observed velocities, and facet into one panel per k. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-4-answer
+#| echo: true
+#| fig-alt: "Three-panel step-bar chart of Bayesian histogram posterior mean density on the y-axis against galaxy velocity from 8,000 to 36,000 km/s on the x-axis, faceted by k = 7, 14, and 28 bins, with rug ticks along the bottom. At k = 7 the central cluster is two wide flat blocks peaking near 0.00011, while at k = 28 the central peak spikes above 0.00020 and breaks into jagged alternating tall and short bars."
+tibble(k = c(7, 14, 28)) |>
+  reframe(
+    left = seq(8000, 36000, length.out = k + 1)[-(k + 1)],
+    right = seq(8000, 36000, length.out = k + 1)[-1],
+    n_h = tabulate(findInterval(galaxies$velocity_km_s,
+                                seq(8000, 36000, length.out = k + 1),
+                                rightmost.closed = TRUE),
+                   nbins = k),
+    post_dens = ((5 / k + n_h) / (5 + nrow(galaxies))) / (right - left),
+    .by = k
+  ) |>
+  mutate(panel = paste0("k = ", k, " bins")) |>
+  ggplot() +
+  geom_rect(aes(xmin = left, xmax = right, ymin = 0, ymax = post_dens),
+            fill = "steelblue", alpha = 0.7, color = "white") +
+  geom_rug(data = galaxies, aes(x = velocity_km_s), alpha = 0.5) +
+  facet_wrap(~ fct_inorder(panel), ncol = 1)
+```
+
+###
+
+Coarse bins ($k = 7$) merge central subclusters into wide plateaus peaking at $1.14 \times 10^{-4}$, whereas narrow bins ($k = 28$) spike to $2.09 \times 10^{-4}$ with 14 empty bins creating sawtooth gaps. Because a Dirichlet prior makes bin probabilities negatively correlated without borrowing strength across neighbors, no fixed knot grid produces a smooth curve.
+
+### Exercise 5
+
+Section 23.2 bypasses fixed bins by defining a *Dirichlet process* $P \sim \text{DP}(\alpha P_0)$, under which $(P(B_1), \dots, P(B_k)) \sim \text{Dirichlet}(\alpha P_0(B_1), \dots, \alpha P_0(B_k))$ holds for every measurable partition simultaneously. Given observations $y_1, \dots, y_n$, the posterior is $P \mid y \sim \text{DP}(\alpha P_0 + \sum_{i=1}^n \delta_{y_i})$, so for any interval $B$ the random probability $P(B)$ has an exact $\text{Beta}(\alpha P_0(B) + n_B, \alpha(1 - P_0(B)) + n - n_B)$ posterior. Replace the plot in that chunk: set the seed to 1, take a Gaussian baseline $P_0 = \text{N}(\bar{y}, s^2)$ matched to `galaxies`, draw 4,000 posterior values of $P(B)$ for the central band $B = [19000, 22000]$ at each $\alpha \in \{0.5, 2, 10, 50\}$, and show the median and central 50% and 95% intervals rounded to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-5
+#| echo: false
+learnr2::question(
+  "Section 23.2 bypasses fixed bins by defining a Dirichlet process P ~ DP(alpha P_0), under which (P(B_1), ..., P(B_k)) ~ Dirichlet(alpha P_0(B_1), ..., alpha P_0(B_k)) holds for every measurable partition simultaneously. Given observations y_1, ..., y_n, the posterior is P | y ~ DP(alpha P_0 + sum delta_{y_i}), so for any interval B the random probability P(B) has an exact Beta(alpha P_0(B) + n_B, alpha(1 - P_0(B)) + n - n_B) posterior. Replace the plot in that chunk: set the seed to 1, take a Gaussian baseline P_0 = N(y_bar, s^2) matched to galaxies, draw 4,000 posterior values of P(B) for the central band B = [19000, 22000] at each alpha in {0.5, 2, 10, 50}, and show the median and central 50% and 95% intervals rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-5-answer
+#| echo: true
+set.seed(1)
+y_gal <- galaxies$velocity_km_s
+p0_core <- pnorm(22000, mean(y_gal), sd(y_gal)) -
+  pnorm(19000, mean(y_gal), sd(y_gal))
+n_core <- sum(y_gal >= 19000 & y_gal <= 22000)
+
+tibble(alpha = c(0.5, 2, 10, 50)) |>
+  reframe(draw = rbeta(4000,
+                       alpha * p0_core + n_core,
+                       alpha * (1 - p0_core) + (length(y_gal) - n_core)),
+          .by = alpha) |>
+  reframe(level = c(0.50, 0.95),
+          median = round(median(draw), 3),
+          lower = round(quantile(draw, (1 - level) / 2), 3),
+          upper = round(quantile(draw, (1 + level) / 2), 3),
+          .by = alpha)
+```
+
+###
+
+Empirically, 37 of 82 galaxies ($0.451$) lie inside $[19000, 22000]$, whereas the normal baseline $P_0$ assigns that interval only $0.257$. Because the posterior mean is $\frac{\alpha}{\alpha + n} P_0(B) + \frac{n}{\alpha + n} \hat{F}_n(B)$, raising the prior sample size $\alpha$ from $0.5$ to $50$ pulls the posterior median from $0.449$ down to $0.376$ and narrows the 95% interval from $[0.346, 0.562]$ to $[0.298, 0.462]$.
+
+### Exercise 6
+
+Partition probabilities still do not show what a single draw $P \sim \text{DP}(\alpha P_0)$ looks like as a distribution. Sethuraman's *stick-breaking construction* builds $P = \sum_{h=1}^\infty \pi_h \delta_{\theta_h}$ directly by breaking proportions $V_h \sim \text{Beta}(1, \alpha)$ off a unit stick, setting $\pi_h = V_h \prod_{l < h}(1 - V_l)$, and pairing each weight with an independent atom $\theta_h \sim P_0$. Replace the code in that chunk: set the seed to 1, simulate 2,000 stick-breaking weight vectors truncated at $H = 100$ sticks (with $V_{100} = 1$) for each $\alpha \in \{0.5, 2, 10, 50\}$, and summarize for each $\alpha$ the theoretical mean of the first stick $1/(1 + \alpha)$, simulated mean of $\pi_1$, simulated mean of the largest atom weight $\max_h \pi_h$, and mean number of atoms needed (sorted from largest to smallest) to reach 95% cumulative probability. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-6
+#| echo: false
+learnr2::question(
+  "Partition probabilities still do not show what a single draw P ~ DP(alpha P_0) looks like as a distribution. Sethuraman's stick-breaking construction builds P = sum pi_h delta_{theta_h} directly by breaking proportions V_h ~ Beta(1, alpha) off a unit stick, setting pi_h = V_h prod_{l < h}(1 - V_l), and pairing each weight with an independent atom theta_h ~ P_0. Replace the code in that chunk: set the seed to 1, simulate 2,000 stick-breaking weight vectors truncated at H = 100 sticks (with V_100 = 1) for each alpha in {0.5, 2, 10, 50}, and summarize for each alpha the theoretical mean of the first stick 1/(1 + alpha), simulated mean of pi_1, simulated mean of the largest atom weight max_h pi_h, and mean number of atoms needed (sorted from largest to smallest) to reach 95% cumulative probability. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-6-answer
+#| echo: true
+set.seed(1)
+crossing(alpha = c(0.5, 2, 10, 50), sim = 1:2000) |>
+  reframe(
+    v = c(rbeta(99, 1, alpha[1]), 1),
+    pi_h = v * cumprod(c(1, 1 - v[-100])),
+    .by = c(alpha, sim)
+  ) |>
+  summarize(
+    pi_1 = first(pi_h),
+    max_pi = max(pi_h),
+    n_95 = which(cumsum(sort(pi_h, decreasing = TRUE)) >= 0.95)[1],
+    .by = c(alpha, sim)
+  ) |>
+  summarize(
+    theory_pi1 = round(1 / (1 + first(alpha)), 3),
+    mean_pi1 = round(mean(pi_1), 3),
+    mean_max_pi = round(mean(max_pi), 3),
+    mean_n95 = round(mean(n_95), 1),
+    .by = alpha
+  )
+```
+
+###
+
+At $\alpha = 0.5$, the first break alone averages $0.669$ of the whole stick (matching $1/(1 + 0.5) = 0.667$), the single heaviest atom carries $0.760$ of the distribution on average, and just $2.3$ atoms account for 95% of all probability. Even at $\alpha = 50$, where 95% of the mass spreads across $64.5$ atoms, the heaviest single point mass still averages $0.141$.
+
+### Exercise 7
+
+To visualize how discrete those realizations are, replace the summary with a spike plot of one stick-breaking realization from $\text{DP}(\alpha P_0)$ with standard normal baseline $P_0 = \text{N}(0, 1)$ for each $\alpha \in \{0.5, 2, 10, 50\}$. Set the seed to 1, draw $H = 100$ sticks and 100 standard normal locations $\theta_h$ per $\alpha$, and plot vertical line segments from 0 to each atom's weight against $\theta_h$, faceted into four panels by $\alpha$. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-7
+#| echo: false
+learnr2::question(
+  "To visualize how discrete those realizations are, replace the summary with a spike plot of one stick-breaking realization from DP(alpha P_0) with standard normal baseline P_0 = N(0, 1) for each alpha in {0.5, 2, 10, 50}. Set the seed to 1, draw H = 100 sticks and 100 standard normal locations theta_h per alpha, and plot vertical line segments from 0 to each atom's weight against theta_h, faceted into four panels by alpha. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-7-answer
+#| echo: true
+#| fig-alt: "Four-panel spike chart of atom probability weights on the y-axis against standard normal atom locations from about -3 to 3 on the x-axis, faceted by alpha = 0.5, 2, 10, and 50. At alpha = 0.5 and 2 a couple of tall vertical spikes above 0.60 and 0.85 dominate the plot, while at alpha = 10 and 50 dozens of shorter spikes below 0.18 spread across the normal bell range."
+set.seed(1)
+tibble(alpha = c(0.5, 2, 10, 50)) |>
+  reframe(
+    v = c(rbeta(99, 1, alpha), 1),
+    weight = v * cumprod(c(1, 1 - v[-100])),
+    theta = rnorm(100),
+    .by = alpha
+  ) |>
+  mutate(panel = paste0("alpha = ", alpha)) |>
+  ggplot(aes(x = theta, xend = theta, y = 0, yend = weight)) +
+  geom_segment(linewidth = 0.7, color = "firebrick") +
+  facet_wrap(~ fct_inorder(panel))
+```
+
+###
+
+Every realization $P \sim \text{DP}(\alpha P_0)$ is purely atomic with probability 1, placing 100% of its mass on countable point spikes and zero density everywhere between them. Increasing $\alpha$ multiplies the number of visible spikes—from 4 spikes above $0.01$ at $\alpha = 0.5$ to 27 at $\alpha = 50$—yet never turns the spikes into a continuous density.
+
+### Exercise 8
+
+Does conditioning on the 82 galaxy velocities make $P \mid y$ continuous? Under $P \mid y \sim \text{DP}(\alpha P_0 + \sum_{i=1}^n \delta_{y_i})$, the updated precision is $\alpha + n$ and the updated base distribution draws an atom from the 82 observed velocities with probability $n / (\alpha + n)$ and from $P_0 = \text{N}(\bar{y}, s^2)$ with probability $\alpha / (\alpha + n)$. Replace the plot in that chunk: set the seed to 1, simulate 500 posterior stick-breaking realizations ($H = 250$ sticks, $V_{250} = 1$) for each $\alpha \in \{0.5, 2, 10, 50\}$, combine weights that land on identical atoms, and summarize for each $\alpha$ the mean total weight sitting on observed data points, the mean weight of the single heaviest atom, and the mean tie probability $\sum \pi_h^2$ that two draws from the same $P$ are identical. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-8
+#| echo: false
+learnr2::question(
+  "Does conditioning on the 82 galaxy velocities make P | y continuous? Under P | y ~ DP(alpha P_0 + sum delta_{y_i}), the updated precision is alpha + n and the updated base distribution draws an atom from the 82 observed velocities with probability n / (alpha + n) and from P_0 = N(y_bar, s^2) with probability alpha / (alpha + n). Replace the plot in that chunk: set the seed to 1, simulate 500 posterior stick-breaking realizations (H = 250 sticks, V_250 = 1) for each alpha in {0.5, 2, 10, 50}, combine weights that land on identical atoms, and summarize for each alpha the mean total weight sitting on observed data points, the mean weight of the single heaviest atom, and the mean tie probability sum pi_h^2 that two draws from the same P are identical. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-8-answer
+#| echo: true
+set.seed(1)
+y_gal <- galaxies$velocity_km_s
+n_gal <- length(y_gal)
+
+crossing(alpha = c(0.5, 2, 10, 50), sim = 1:500) |>
+  reframe(
+    v = c(rbeta(249, 1, alpha[1] + n_gal), 1),
+    weight = v * cumprod(c(1, 1 - v[-250])),
+    from_data = rbinom(250, 1, n_gal / (alpha[1] + n_gal)) == 1,
+    theta = ifelse(from_data,
+                   sample(y_gal, 250, replace = TRUE),
+                   rnorm(250, mean(y_gal), sd(y_gal))),
+    .by = c(alpha, sim)
+  ) |>
+  summarize(weight = sum(weight),
+            from_data = any(from_data),
+            .by = c(alpha, sim, theta)) |>
+  summarize(data_mass = sum(weight[from_data]),
+            max_atom = max(weight),
+            tie_prob = sum(weight^2),
+            .by = c(alpha, sim)) |>
+  summarize(mean_data_mass = round(mean(data_mass), 3),
+            mean_max_atom = round(mean(max_atom), 3),
+            mean_tie_prob = round(mean(tie_prob), 3),
+            .by = alpha)
+```
+
+###
+
+Conditioning on data leaves $P \mid y$ just as discrete as the prior: at $\alpha = 0.5$, an average of $0.994$ of all posterior probability sits as point spikes directly on the 82 observed galaxy velocities, approaching Donald Rubin's *Bayesian bootstrap* $\text{DP}(\sum_{i=1}^n \delta_{y_i})$ as $\alpha \to 0$. Even at $\alpha = 50$, where $0.380$ of the mass comes from fresh normal atoms, two future draws from the same $P$ still collide at an exact tie with probability $0.036$.
+
+### Exercise 9
+
+Because discrete distributions have cumulative distribution functions $F(t) = P(y \le t)$ even though they have no continuous densities, we can inspect posterior draws of $P \mid y$ through their staircase CDFs. Replace the code in that chunk: set the seed to 1, simulate 25 posterior stick-breaking realizations ($H = 250$) for each $\alpha \in \{0.5, 2, 10, 50\}$, evaluate $F(t) = \sum_{h: \theta_h \le t} \pi_h$ across velocities `t` from 8,000 to 36,000 km/s in steps of 250 km/s, save the tibble as `dp_cdf`, and print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-9
+#| echo: false
+learnr2::question(
+  "Because discrete distributions have cumulative distribution functions F(t) = P(y <= t) even though they have no continuous densities, we can inspect posterior draws of P | y through their staircase CDFs. Replace the code in that chunk: set the seed to 1, simulate 25 posterior stick-breaking realizations (H = 250) for each alpha in {0.5, 2, 10, 50}, evaluate F(t) = sum_{h: theta_h <= t} pi_h across velocities t from 8,000 to 36,000 km/s in steps of 250 km/s, save the tibble as dp_cdf, and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-9-answer
+#| echo: true
+set.seed(1)
+y_gal <- galaxies$velocity_km_s
+n_gal <- length(y_gal)
+t_grid <- seq(8000, 36000, by = 250)
+
+dp_cdf <- crossing(alpha = c(0.5, 2, 10, 50), draw = 1:25) |>
+  reframe(
+    v = c(rbeta(249, 1, alpha[1] + n_gal), 1),
+    weight = v * cumprod(c(1, 1 - v[-250])),
+    theta = ifelse(runif(250) < n_gal / (alpha[1] + n_gal),
+                   sample(y_gal, 250, replace = TRUE),
+                   rnorm(250, mean(y_gal), sd(y_gal))),
+    .by = c(alpha, draw)
+  ) |>
+  reframe(
+    velocity = t_grid,
+    cdf = vapply(t_grid, function(t_val) sum(weight[theta <= t_val]), numeric(1)),
+    .by = c(alpha, draw)
+  )
+
+dp_cdf
+```
+
+###
+
+In draw 1 at $\alpha = 0.5$, `cdf` stays flat at $0$ up to 9,000 km/s before jumping past $0.135$ by 10,250 km/s as the seven low-velocity galaxies enter the sum. Across all 11,300 rows, each curve is a non-decreasing step function rising from 0 to 1.
+
+### Exercise 10
+
+Replace the final line that prints `dp_cdf` with a rough plot of those 25 posterior CDF draws (`velocity` on the x-axis, `cdf` on the y-axis, one partly transparent step line per draw), faceted by $\alpha$, and overlay the baseline normal CDF $P_0(t) = \Phi((t - \bar{y}) / s)$ as a dashed curve. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-10
+#| echo: false
+learnr2::question(
+  "Replace the final line that prints dp_cdf with a rough plot of those 25 posterior CDF draws (velocity on the x-axis, cdf on the y-axis, one partly transparent step line per draw), faceted by alpha, and overlay the baseline normal CDF P_0(t) = Phi((t - y_bar) / s) as a dashed curve. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-10-answer
+#| echo: true
+#| fig-alt: "Four-panel step-line chart of 25 posterior Dirichlet process cumulative distribution draws from 0 to 1 on the y-axis against velocity from 8,000 to 36,000 km/s on the x-axis, faceted by alpha = 0.5, 2, 10, and 50, with a dashed S-shaped normal baseline curve. At alpha = 0.5 the step curves show a flat shelf between 10,500 and 16,000 km/s and a steep cliff near 20,000 km/s, whereas by alpha = 50 they pull halfway toward the smooth dashed normal curve."
+set.seed(1)
+y_gal <- galaxies$velocity_km_s
+n_gal <- length(y_gal)
+t_grid <- seq(8000, 36000, by = 250)
+base_cdf <- tibble(velocity = t_grid,
+                   cdf = pnorm(t_grid, mean(y_gal), sd(y_gal)))
+
+crossing(alpha = c(0.5, 2, 10, 50), draw = 1:25) |>
+  reframe(
+    v = c(rbeta(249, 1, alpha[1] + n_gal), 1),
+    weight = v * cumprod(c(1, 1 - v[-250])),
+    theta = ifelse(runif(250) < n_gal / (alpha[1] + n_gal),
+                   sample(y_gal, 250, replace = TRUE),
+                   rnorm(250, mean(y_gal), sd(y_gal))),
+    .by = c(alpha, draw)
+  ) |>
+  reframe(
+    velocity = t_grid,
+    cdf = vapply(t_grid, function(t_val) sum(weight[theta <= t_val]), numeric(1)),
+    .by = c(alpha, draw)
+  ) |>
+  ggplot(aes(x = velocity, y = cdf)) +
+  geom_step(aes(group = draw), alpha = 0.25, color = "steelblue") +
+  geom_line(data = base_cdf, linetype = "dashed") +
+  facet_wrap(~ alpha)
+```
+
+###
+
+At $\alpha = 0.5$ and $\alpha = 2$, the posterior realizations lock onto the flat void between 10,500 and 16,000 km/s and climb almost vertically through the central galaxy core near 20,500 km/s. By $\alpha = 50$, shrinkage $\frac{50}{50 + 82} = 0.379$ toward $P_0$ pulls the staircase bundle noticeably closer to the dashed single-normal S-curve.
+
+### Exercise 11
+
+Improve the plot. Add the empirical CDF of `galaxies` as a solid dark step curve alongside the dashed normal baseline $P_0$ and the 25 blue posterior draws, label the four panels `"alpha = 0.5"` through `"alpha = 50"`, format velocities with commas and cumulative probabilities as percentages using **[scales](https://scales.r-lib.org/)**, apply a minimal theme, and add a title, axis labels with units, a subtitle stating the takeaway about discrete DP realizations, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Add the empirical CDF of galaxies as a solid dark step curve alongside the dashed normal baseline P_0 and the 25 blue posterior draws, label the four panels \"alpha = 0.5\" through \"alpha = 50\", format velocities with commas and cumulative probabilities as percentages using scales, apply a minimal theme, and add a title, axis labels with units, a subtitle stating the takeaway about discrete DP realizations, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-11-answer
+#| echo: true
+#| fig-alt: "Four-panel step-line chart of posterior cumulative distribution draws from 0% to 100% against galaxy recession velocity from 8,000 to 36,000 km/s across alpha = 0.5, 2, 10, and 50, overlaid with the solid empirical step curve and dashed normal baseline. Every draw steps in discrete jumps, hugging the empirical staircase at alpha = 0.5 and pulling toward the dashed normal S-curve at alpha = 50 without ever smoothing the three galaxy modes."
+set.seed(1)
+y_gal <- galaxies$velocity_km_s
+n_gal <- length(y_gal)
+t_grid <- seq(8000, 36000, by = 250)
+ref_cdf <- tibble(
+  velocity = t_grid,
+  baseline = pnorm(t_grid, mean(y_gal), sd(y_gal)),
+  empirical = ecdf(y_gal)(t_grid)
+)
+
+crossing(alpha = c(0.5, 2, 10, 50), draw = 1:25) |>
+  reframe(
+    v = c(rbeta(249, 1, alpha[1] + n_gal), 1),
+    weight = v * cumprod(c(1, 1 - v[-250])),
+    theta = ifelse(runif(250) < n_gal / (alpha[1] + n_gal),
+                   sample(y_gal, 250, replace = TRUE),
+                   rnorm(250, mean(y_gal), sd(y_gal))),
+    .by = c(alpha, draw)
+  ) |>
+  reframe(
+    velocity = t_grid,
+    cdf = vapply(t_grid, function(t_val) sum(weight[theta <= t_val]), numeric(1)),
+    .by = c(alpha, draw)
+  ) |>
+  mutate(panel = paste0("alpha = ", alpha)) |>
+  ggplot(aes(x = velocity, y = cdf)) +
+  geom_step(aes(group = draw), alpha = 0.25, color = "steelblue") +
+  geom_step(data = ref_cdf, aes(y = empirical), linewidth = 0.5, color = "grey20") +
+  geom_line(data = ref_cdf, aes(y = baseline), linetype = "dashed", color = "firebrick") +
+  scale_x_continuous(labels = scales::label_comma()) +
+  scale_y_continuous(labels = scales::label_percent()) +
+  facet_wrap(~ fct_inorder(panel)) +
+  theme_minimal() +
+  labs(
+    title = "Posterior Dirichlet Process CDFs for 82 Galaxy Velocities",
+    subtitle = "Every DP draw is a discrete step function, jumping at observed galaxies\nfor small alpha and shrinking toward the normal baseline as alpha grows",
+    x = "Recession velocity (km/s)",
+    y = "Cumulative probability",
+    caption = "Blue: 25 stick-breaking draws from DP(alpha P0 + sum delta_yi). Solid dark: empirical CDF. Dashed red: normal P0.\nSource: Roeder (1990), Bayesian Data Analysis, 3rd edition, Sections 22.4 and 23.2"
+  )
+```
+
+###
+
+Placing a Dirichlet process directly on $y_i$ traps continuous density estimation between two extremes: small $\alpha$ places discrete spikes on the observed galaxies with zero smoothing across empty intervals, while large $\alpha$ shrinks back to the parametric single-normal guess $P_0$. Obtaining a smooth multimodal density requires using the Dirichlet process as a prior on *mixture kernel parameters* rather than on observations directly.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Analyze Bayesian histograms and Dirichlet process priors
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: bayesian-histograms-and-stick-breaking-priors-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Analyze Bayesian histograms and Dirichlet process priors In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+8f21d4c (HEAD -> main, origin/main) Analyze Bayesian histograms and Dirichlet process priors
+4a9c112 Add tidyverse setup
+1b7e038 Initial commit
+```
+
+###
+
+Section 23.3 shows that even for discrete count data—such as mouse implantation counts in a National Toxicology Program study of ethylene glycol—placing $\text{DP}(\alpha P_0)$ directly on the counts creates sharp spikes at observed integers without borrowing information across neighboring counts. Smoothness comes from convolving $P$ with a kernel $K(y \mid \theta)$.
+
+## Truncated stick-breaking Dirichlet process mixtures
+
+Section 23.3 embeds the Dirichlet process inside an infinite kernel mixture $f(y \mid P) = \int K(y \mid \theta)\,dP(\theta) = \sum_{h=1}^\infty \pi_h K(y \mid \theta_h^*)$, where each atom $\theta_h^* = (\mu_h^*, \tau_h^*)$ gives the mean and precision of a Gaussian component. Truncating the stick-breaking sum at a conservative upper bound $H = 20$ turns MCMC into a fast blocked Gibbs sampler that lets the data choose how many clusters to occupy on both `galaxies.csv` and Newcomb's outlier-contaminated `light.csv`.
+
+### Exercise 1
+
+Download `light.csv` into your `data` directory from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/multiparameter-models/data/light.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-1
+#| echo: false
+learnr2::question(
+  "Download light.csv into your data directory from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/multiparameter-models/data/light.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+galaxies.csv  light.csv
+```
+
+###
+
+`light.csv` holds Simon Newcomb's 66 travel-time deviations from 1882, measured in nanoseconds above 24,800. In Chapter 3, two extreme low measurements at -44 and -2 ns pulled a single Gaussian model's mean down to 26.2 ns and inflated its predictive spread.
+
+### Exercise 2
+
+Start a new chunk that reads `data/light.csv` into `light`, keeping the column-type message out of the rendered page, and prints a two-row comparison of `n`, `mean`, `sd`, `min`, and `max` for `galaxies$velocity_km_s` and `light$deviation`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/light.csv into light, keeping the column-type message out of the rendered page, and prints a two-row comparison of n, mean, sd, min, and max for galaxies$velocity_km_s and light$deviation. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-2-answer
+#| echo: true
+light <- read_csv("data/light.csv", show_col_types = FALSE)
+
+bind_rows(
+  tibble(dataset = "galaxies", y = galaxies$velocity_km_s),
+  tibble(dataset = "light", y = light$deviation)
+) |>
+  summarize(n = n(),
+            mean = mean(y),
+            sd = sd(y),
+            min = min(y),
+            max = max(y),
+            .by = dataset)
+```
+
+###
+
+Galaxy velocities have a standard deviation of 4,564 km/s whereas Newcomb's travel times have 10.7 ns, a 425-fold difference in scale. Section 23.3 warns that a base measure $P_0$ with fixed variance behaves completely differently across measurement units unless we standardize $z_i = (y_i - \bar{y}) / s_y$ first and center $P_0$ at zero near unit scale.
+
+### Exercise 3
+
+Delete the summary table so that chunk only reads `light`. Before running MCMC, start a new chunk that checks the Polya urn (*Chinese restaurant process*) prior on cluster counts and the accuracy of truncating stick-breaking at $H = 20$. Under Eq. (23.6), observation $i$ opens a new cluster with prior probability $\alpha / (\alpha + i - 1)$, two random subjects share a cluster with probability $1 / (1 + \alpha)$, and the expected probability mass beyond stick $H = 20$ is $(\alpha / (1 + \alpha))^{20}$. Compute a three-row tibble for $n = 82$ and $\alpha \in \{0.3, 1, 5\}$ showing `same_cluster_prob` (rounded to 3 decimal places), `expected_clusters` equal to $\sum_{i=1}^{82} \alpha / (\alpha + i - 1)$ (rounded to 2 decimal places), and `tail_mass_H20` equal to $(\alpha / (1 + \alpha))^{20}$. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-3
+#| echo: false
+learnr2::question(
+  "Delete the summary table so that chunk only reads light. Before running MCMC, start a new chunk that checks the Polya urn (Chinese restaurant process) prior on cluster counts and the accuracy of truncating stick-breaking at H = 20. Under Eq. (23.6), observation i opens a new cluster with prior probability alpha / (alpha + i - 1), two random subjects share a cluster with probability 1 / (1 + alpha), and the expected probability mass beyond stick H = 20 is (alpha / (1 + alpha))^20. Compute a three-row tibble for n = 82 and alpha in {0.3, 1, 5} showing same_cluster_prob (rounded to 3 decimal places), expected_clusters equal to sum_{i=1}^{82} alpha / (alpha + i - 1) (rounded to 2 decimal places), and tail_mass_H20 equal to (alpha / (1 + alpha))^20. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-3-answer
+#| echo: true
+tibble(alpha = c(0.3, 1, 5)) |>
+  reframe(
+    same_cluster_prob = round(1 / (1 + alpha), 3),
+    expected_clusters = round(sum(alpha / (alpha + seq_len(82) - 1)), 2),
+    tail_mass_H20 = (alpha / (1 + alpha))^20,
+    .by = alpha
+  )
+```
+
+###
+
+Integrating out $P$ induces a prior cluster count growing slowly like $\alpha \log n$: for $n = 82$, expected clusters rise from $2.37$ at $\alpha = 0.3$ to $4.99$ at $\alpha = 1$ and $14.79$ at $\alpha = 5$. At $\alpha = 1$, two randomly chosen galaxies have a $0.500$ prior chance of sharing a cluster and truncating at $H = 20$ discards an expected tail weight of just $9.54 \times 10^{-7}$, versus $0.0261$ at $\alpha = 5$.
+
+### Exercise 4
+
+Replace that table with a function `fit_dpm()` implementing Section 23.3's blocked Gibbs sampler on standardized $z_i = (y_i - \bar{y}) / s_y$ with upper bound `H = 20`, normal-gamma base measure $P_0(\mu_c^*, \tau_c^*) = \text{N}(\mu_c^* \mid 0, (\kappa_0 \tau_c^*)^{-1})\,\text{Gamma}(\tau_c^* \mid a_\tau, b_\tau)$ (`kappa0 = 0.2`, `a_tau = 3`, `b_tau = 0.6`), `n_iter = 1200`, and `burn = 400`. Each iteration updates: (1) cluster indices $S_i \in \{1, \dots, H\}$ with probabilities proportional to $\pi_c\,\text{N}(z_i \mid \mu_c^*, \tau_c^{*-1})$, (2) stick-breaking weights $V_c \sim \text{Beta}(1 + n_c, \alpha + \sum_{l > c} n_l)$ for $c < H$ with $V_H = 1$, (3) cluster atoms $(\mu_c^*, \tau_c^*)$ from their conjugate normal-gamma conditional posteriors (reducing to $P_0$ when $n_c = 0$), and (4) when `update_alpha = TRUE`, $\alpha \sim \text{Gamma}(1 + H - 1, \text{rate} = 2 - \sum_{h=1}^{H-1}\log(1 - V_h))$ under a $\text{Gamma}(1, 2)$ hyperprior. Return post-burn-in draws of the evaluated density on `grid_y` (rescaled by $1 / s_y$), occupied cluster count `k_occ`, highest occupied index `s_max`, `alpha`, dominant-cluster mean `main_mu` in original units, and each observation's probability `non_main_prob` of falling outside the dominant cluster. Set the seed to 1, run `fit_dpm(galaxies$velocity_km_s, alpha = 1)`, and show the median and central 50% and 95% intervals of `k_occ` and `s_max`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-4
+#| echo: false
+learnr2::question(
+  "Replace that table with a function fit_dpm() implementing Section 23.3's blocked Gibbs sampler on standardized z_i = (y_i - y_bar) / s_y with upper bound H = 20, normal-gamma base measure P_0(mu_c*, tau_c*) = N(mu_c* | 0, (kappa_0 tau_c*)^{-1}) Gamma(tau_c* | a_tau, b_tau) (kappa0 = 0.2, a_tau = 3, b_tau = 0.6), n_iter = 1200, and burn = 400. Each iteration updates: (1) cluster indices S_i in {1, ..., H} with probabilities proportional to pi_c N(z_i | mu_c*, tau_c*^{-1}), (2) stick-breaking weights V_c ~ Beta(1 + n_c, alpha + sum_{l > c} n_l) for c < H with V_H = 1, (3) cluster atoms (mu_c*, tau_c*) from their conjugate normal-gamma conditional posteriors (reducing to P_0 when n_c = 0), and (4) when update_alpha = TRUE, alpha ~ Gamma(1 + H - 1, rate = 2 - sum_{h=1}^{H-1} log(1 - V_h)) under a Gamma(1, 2) hyperprior. Return post-burn-in draws of the evaluated density on grid_y (rescaled by 1 / s_y), occupied cluster count k_occ, highest occupied index s_max, alpha, dominant-cluster mean main_mu in original units, and each observation's probability non_main_prob of falling outside the dominant cluster. Set the seed to 1, run fit_dpm(galaxies$velocity_km_s, alpha = 1), and show the median and central 50% and 95% intervals of k_occ and s_max. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-4-answer
+#| echo: true
+fit_dpm <- function(y, H = 20, alpha = 1, update_alpha = FALSE,
+                    kappa0 = 0.2, a_tau = 3, b_tau = 0.6,
+                    n_iter = 1200, burn = 400, grid_y = NULL) {
+  y_mean <- mean(y)
+  y_sd <- sd(y)
+  z <- (y - y_mean) / y_sd
+  z2 <- z^2
+  n <- length(z)
+  if (is.null(grid_y)) {
+    grid_y <- seq(min(y) - 0.1 * diff(range(y)),
+                  max(y) + 0.1 * diff(range(y)),
+                  length.out = 200)
+  }
+  grid_z <- (grid_y - y_mean) / y_sd
+
+  mu_c <- rep(0, H)
+  tau_c <- rep(a_tau / b_tau, H)
+  pi_c <- c(0.8, rep(0.2 / (H - 1), H - 1))
+
+  n_keep <- n_iter - burn
+  dens_keep <- matrix(0, nrow = n_keep, ncol = length(grid_y))
+  k_occ <- integer(n_keep)
+  s_max <- integer(n_keep)
+  alpha_keep <- numeric(n_keep)
+  main_mu <- numeric(n_keep)
+  non_main <- numeric(n)
+
+  for (iter in seq_len(n_iter)) {
+    lp <- -0.5 * tcrossprod(z2, tau_c) + tcrossprod(z, mu_c * tau_c) +
+      rep(-0.5 * (mu_c^2) * tau_c + log(pmax(pi_c, 1e-300)) + 0.5 * log(tau_c),
+          each = n)
+    rmx <- lp[, 1]
+    for (ch in 2:H) rmx <- pmax(rmx, lp[, ch])
+    pr <- exp(lp - rmx)
+    cp <- pr
+    for (ch in 2:H) cp[, ch] <- cp[, ch - 1] + pr[, ch]
+    S <- rowSums(cp < runif(n) * cp[, H]) + 1L
+
+    n_c <- tabulate(S, H)
+    V <- pmin(rbeta(H - 1, 1 + n_c[-H], alpha + rev(cumsum(rev(n_c)))[-1]),
+              1 - 1e-12)
+    pi_c <- c(V, 1) * cumprod(c(1, 1 - V))
+
+    ind <- outer(S, seq_len(H), "==")
+    sz <- as.numeric(crossprod(ind, z))
+    sz2 <- as.numeric(crossprod(ind, z2))
+    zb <- ifelse(n_c > 0, sz / n_c, 0)
+    ss <- pmax(0, sz2 - n_c * zb^2)
+
+    kh <- kappa0 + n_c
+    mh <- sz / kh
+    ah <- a_tau + n_c / 2
+    bh <- b_tau + 0.5 * ss + 0.5 * (kappa0 * n_c / kh) * zb^2
+    tau_c <- rgamma(H, ah, rate = bh)
+    mu_c <- rnorm(H, mh, 1 / sqrt(kh * tau_c))
+
+    if (update_alpha) {
+      alpha <- rgamma(1, 1 + H - 1, rate = 2 - sum(log(1 - V)))
+    }
+
+    if (iter > burn) {
+      idx <- iter - burn
+      k_occ[idx] <- sum(n_c > 0)
+      s_max[idx] <- max(S)
+      alpha_keep[idx] <- alpha
+      dom <- which.max(n_c)
+      main_mu[idx] <- y_mean + y_sd * mu_c[dom]
+      non_main <- non_main + as.numeric(S != dom)
+
+      g_lp <- -0.5 * tcrossprod(grid_z^2, tau_c) +
+        tcrossprod(grid_z, mu_c * tau_c) +
+        rep(-0.5 * (mu_c^2) * tau_c, each = length(grid_z))
+      dens_keep[idx, ] <- as.numeric(
+        exp(g_lp) %*% (pi_c * sqrt(tau_c / (2 * pi)))
+      ) / y_sd
+    }
+  }
+
+  list(grid_y = grid_y, dens = dens_keep, k_occ = k_occ, s_max = s_max,
+       alpha = alpha_keep, main_mu = main_mu, non_main_prob = non_main / n_keep)
+}
+
+set.seed(1)
+fit_g1 <- fit_dpm(galaxies$velocity_km_s, alpha = 1)
+
+tibble(k_occ = fit_g1$k_occ, s_max = fit_g1$s_max) |>
+  pivot_longer(everything(), names_to = "quantity") |>
+  reframe(level = c(0.50, 0.95),
+          median = median(value),
+          lower = quantile(value, (1 - level) / 2),
+          upper = quantile(value, (1 + level) / 2),
+          .by = quantity)
+```
+
+###
+
+Even with $H = 20$ available components, the 82 galaxies occupy a median of 6 clusters (95% interval $[4, 9]$), while the remaining empty components simply redraw from $P_0$. Section 23.3 recommends monitoring $S_{\max} = \max_i S_i$ to check the truncation bound, and here its 95% upper bound is 13, comfortably below 20.
+
+### Exercise 5
+
+Delete the test lines below `fit_dpm()` so that chunk only defines the function. Start a new working chunk that sets the seed to 1 and runs `fit_dpm()` on `galaxies$velocity_km_s` across fixed precision values $\alpha \in \{0.3, 1, 5\}$, reporting for each $\alpha$ the posterior mean of `k_occ` (rounded to 2 decimal places), median, 2.5% and 97.5% quantiles, and the proportion of draws `hit_H20` where `s_max == 20` (rounded to 3 decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-5
+#| echo: false
+learnr2::question(
+  "Delete the test lines below fit_dpm() so that chunk only defines the function. Start a new working chunk that sets the seed to 1 and runs fit_dpm() on galaxies$velocity_km_s across fixed precision values alpha in {0.3, 1, 5}, reporting for each alpha the posterior mean of k_occ (rounded to 2 decimal places), median, 2.5% and 97.5% quantiles, and the proportion of draws hit_H20 where s_max == 20 (rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-5-answer
+#| echo: true
+set.seed(1)
+tibble(alpha = c(0.3, 1, 5)) |>
+  reframe({
+    f <- fit_dpm(galaxies$velocity_km_s, alpha = alpha)
+    tibble(mean_k = round(mean(f$k_occ), 2),
+           median_k = median(f$k_occ),
+           lower_95 = quantile(f$k_occ, 0.025),
+           upper_95 = quantile(f$k_occ, 0.975),
+           hit_H20 = round(mean(f$s_max == 20), 3))
+  }, .by = alpha)
+```
+
+###
+
+At $\alpha = 0.3$ and $\alpha = 1$, occupied clusters average $4.68$ and $5.40$ and `s_max` never touches 20 (`hit_H20 = 0`). At $\alpha = 5$, however, mean occupied clusters jump to $12.7$ and `s_max` hits the ceiling $H = 20$ in $71.4\%$ of draws, demonstrating how $S_{\max}$ flags when $H$ must be raised to 35 or 50.
+
+### Exercise 6
+
+Section 23.3 highlights a subtle trap in choosing $P_0$: setting a very wide prior variance on cluster locations $\mu_c^*$ looks uninformative, yet it dilutes the marginal likelihood of new clusters and penalizes splitting. Replace the code in the working chunk: set the seed to 1 and compare `kappa0 = 0.2` (our unit-scale baseline, prior location spread $\approx 2.2\,s_y$) against `kappa0 = 0.0001` (an overly diffuse baseline, prior location spread $100\,s_y$) on `galaxies$velocity_km_s` at $\alpha = 1$, reporting `mean_k`, `median_k`, `lower_95`, and `upper_95`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-6
+#| echo: false
+learnr2::question(
+  "Section 23.3 highlights a subtle trap in choosing P_0: setting a very wide prior variance on cluster locations mu_c* looks uninformative, yet it dilutes the marginal likelihood of new clusters and penalizes splitting. Replace the code in the working chunk: set the seed to 1 and compare kappa0 = 0.2 (our unit-scale baseline, prior location spread about 2.2 s_y) against kappa0 = 0.0001 (an overly diffuse baseline, prior location spread 100 s_y) on galaxies$velocity_km_s at alpha = 1, reporting mean_k, median_k, lower_95, and upper_95. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-6-answer
+#| echo: true
+set.seed(1)
+tibble(
+  prior = c("Unit-scale P0 (kappa0 = 0.2)", "Diffuse P0 (kappa0 = 0.0001)"),
+  kappa0 = c(0.2, 0.0001)
+) |>
+  reframe({
+    f <- fit_dpm(galaxies$velocity_km_s, alpha = 1, kappa0 = kappa0)
+    tibble(mean_k = round(mean(f$k_occ), 2),
+           median_k = median(f$k_occ),
+           lower_95 = quantile(f$k_occ, 0.025),
+           upper_95 = quantile(f$k_occ, 0.975))
+  }, .by = prior)
+```
+
+###
+
+Stretching $P_0$ out to $\kappa_0 = 0.0001$ cuts the mean number of occupied clusters nearly in half, from $6.16$ (median 6, 95% interval $[4, 9]$) down to $3.14$ (median 3, 95% interval $[3, 4]$). As $P_0$'s variance grows toward infinity, the penalty against opening new clusters forces every observation into a minimal parametric mixture, echoing Chapter 7's warning against vague priors in model comparison.
+
+### Exercise 7
+
+Rather than fixing $\alpha$ by hand, turn on the conjugate $\text{Gamma}(1, 2)$ hyperprior (`update_alpha = TRUE`) so the galaxy data inform $\alpha$ directly. Replace the code in the working chunk: set the seed to 1, fit `fit_dpm()` on `galaxies$velocity_km_s` with `update_alpha = TRUE` over a 200-point `grid_y` from 8,000 to 36,000 km/s, save the result as `fit_gal`, and print the posterior median and central 50% and 95% intervals of `alpha` and `k_occ` rounded to 2 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-7
+#| echo: false
+learnr2::question(
+  "Rather than fixing alpha by hand, turn on the conjugate Gamma(1, 2) hyperprior (update_alpha = TRUE) so the galaxy data inform alpha directly. Replace the code in the working chunk: set the seed to 1, fit fit_dpm() on galaxies$velocity_km_s with update_alpha = TRUE over a 200-point grid_y from 8,000 to 36,000 km/s, save the result as fit_gal, and print the posterior median and central 50% and 95% intervals of alpha and k_occ rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-7-answer
+#| echo: true
+set.seed(1)
+fit_gal <- fit_dpm(galaxies$velocity_km_s, update_alpha = TRUE,
+                   grid_y = seq(8000, 36000, length.out = 200))
+
+tibble(alpha = fit_gal$alpha, k_occ = fit_gal$k_occ) |>
+  pivot_longer(everything(), names_to = "parameter") |>
+  reframe(level = c(0.50, 0.95),
+          median = round(median(value), 2),
+          lower = round(quantile(value, (1 - level) / 2), 2),
+          upper = round(quantile(value, (1 + level) / 2), 2),
+          .by = parameter)
+```
+
+###
+
+Unlike maximum likelihood—which always raises likelihood by adding clusters—Bayesian marginalization over larger parameter spaces automatically penalizes unneeded components. Here the data concentrate $\alpha$ around a median of $0.82$ (95% interval $[0.25, 2.13]$) and settle on a median of 5 occupied clusters (50% interval $[4, 6]$, 95% interval $[3, 9]$) without reversible-jump MCMC.
+
+### Exercise 8
+
+Plot the posterior density estimate from `fit_gal` (mean curve and pointwise 95% credible ribbon across `grid_y`) overlaid on Topic 1's $k = 14$ Bayesian histogram (`alpha = 5`), with rug ticks at the 82 galaxy velocities. Note that component labels switch freely across MCMC iterations, yet $f(y) = \sum_{c=1}^H \pi_c \text{N}(y \mid \mu_c^*, \tau_c^{*-1})$ is invariant to label permutations. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-8
+#| echo: false
+learnr2::question(
+  "Plot the posterior density estimate from fit_gal (mean curve and pointwise 95% credible ribbon across grid_y) overlaid on Topic 1's k = 14 Bayesian histogram (alpha = 5), with rug ticks at the 82 galaxy velocities. Note that component labels switch freely across MCMC iterations, yet f(y) = sum_{c=1}^H pi_c N(y | mu_c*, tau_c*^{-1}) is invariant to label permutations. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-8-answer
+#| echo: true
+#| fig-alt: "Density plot comparing grey k = 14 Bayesian histogram bars against a smooth blue Dirichlet process mixture posterior mean curve and shaded 95% credible ribbon across galaxy velocities from 8,000 to 36,000 km/s, with rug ticks along the x-axis. The smooth curve resolves three distinct modes near 10,250, 21,200, and 30,900 km/s without the flat steps or sharp bin-boundary jumps of the histogram."
+set.seed(1)
+fit_gal <- fit_dpm(galaxies$velocity_km_s, update_alpha = TRUE,
+                   grid_y = seq(8000, 36000, length.out = 200))
+
+breaks_14 <- seq(8000, 36000, length.out = 15)
+hist_14 <- tibble(
+  left = breaks_14[-15],
+  right = breaks_14[-1],
+  n_h = tabulate(findInterval(galaxies$velocity_km_s, breaks_14,
+                              rightmost.closed = TRUE),
+                 nbins = 14)
+) |>
+  mutate(post_dens = ((5 / 14 + n_h) / (5 + nrow(galaxies))) / (right - left))
+
+tibble(
+  velocity = fit_gal$grid_y,
+  mean_dens = colMeans(fit_gal$dens),
+  lower = apply(fit_gal$dens, 2, quantile, 0.025),
+  upper = apply(fit_gal$dens, 2, quantile, 0.975)
+) |>
+  ggplot(aes(x = velocity)) +
+  geom_rect(data = hist_14,
+            aes(xmin = left, xmax = right, ymin = 0, ymax = post_dens),
+            inherit.aes = FALSE, fill = "grey80", color = "white") +
+  geom_ribbon(aes(ymin = lower, ymax = upper), fill = "steelblue", alpha = 0.3) +
+  geom_line(aes(y = mean_dens), color = "steelblue4", linewidth = 0.9) +
+  geom_rug(data = galaxies, aes(x = velocity_km_s), alpha = 0.5)
+```
+
+###
+
+Using only a median of 5 occupied Gaussians out of $H = 20$, the Dirichlet process mixture captures all three velocity modes—peaking near 10,250, 21,230, and 30,930 km/s—smoothly without the Bayesian histogram's artificial stair-steps. Section 23.3 notes a one-caveat lesson for count data: a DP mixture of Poissons forces variance to exceed the mean, so underdispersed counts require rounding latent Gaussian kernels instead.
+
+### Exercise 9
+
+Now apply the exact same hyperprior DP mixture (`update_alpha = TRUE`) to Newcomb's 66 speed-of-light measurements `light$deviation`, where Section 23.4 views a DP mixture as a nonparametric error model that relaxes both normality and symmetric $t$ tails. Replace the galaxy code in the working chunk: set the seed to 1, fit `fit_dpm()` on `light$deviation` over `grid_y` from -50 to 45 ns, save the result as `fit_light`, and print the posterior median and central 50% and 95% intervals of the dominant cluster's mean `main_mu` (rounded to 1 decimal place), alongside the median of `k_occ` in a column `median_k`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-9
+#| echo: false
+learnr2::question(
+  "Now apply the exact same hyperprior DP mixture (update_alpha = TRUE) to Newcomb's 66 speed-of-light measurements light$deviation, where Section 23.4 views a DP mixture as a nonparametric error model that relaxes both normality and symmetric t tails. Replace the galaxy code in the working chunk: set the seed to 1, fit fit_dpm() on light$deviation over grid_y from -50 to 45 ns, save the result as fit_light, and print the posterior median and central 50% and 95% intervals of the dominant cluster's mean main_mu (rounded to 1 decimal place), alongside the median of k_occ in a column median_k. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-9-answer
+#| echo: true
+set.seed(1)
+fit_light <- fit_dpm(light$deviation, update_alpha = TRUE,
+                     grid_y = seq(-50, 45, length.out = 200))
+
+tibble(main_mu = fit_light$main_mu) |>
+  reframe(level = c(0.50, 0.95),
+          median = round(median(main_mu), 1),
+          lower = round(quantile(main_mu, (1 - level) / 2), 1),
+          upper = round(quantile(main_mu, (1 + level) / 2), 1),
+          median_k = median(fit_light$k_occ))
+```
+
+###
+
+Whereas Chapter 3's single normal model let Newcomb's two low outliers drag the mean down to 26.2 ns, the DP mixture occupies a median of just 3 clusters and centers its dominant cluster at a median of 27.8 ns (95% interval $[25.9, 29.7]$ ns). That brings the central cluster much closer to the modern true value of 33.0 ns without manually deleting rows, though Newcomb's systematic experimental bias still leaves 33.0 outside the interval.
+
+### Exercise 10
+
+To verify how the DP mixture handled the outliers automatically, replace the summary at the bottom of that chunk with the 6 observations in `light` having the highest posterior probability `non_main_prob` of falling outside the dominant cluster, showing row number `obs`, `deviation`, and `outside_main` rounded to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-10
+#| echo: false
+learnr2::question(
+  "To verify how the DP mixture handled the outliers automatically, replace the summary at the bottom of that chunk with the 6 observations in light having the highest posterior probability non_main_prob of falling outside the dominant cluster, showing row number obs, deviation, and outside_main rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-10-answer
+#| echo: true
+set.seed(1)
+fit_light <- fit_dpm(light$deviation, update_alpha = TRUE,
+                     grid_y = seq(-50, 45, length.out = 200))
+
+light |>
+  mutate(obs = row_number(),
+         outside_main = round(fit_light$non_main_prob, 3)) |>
+  slice_max(outside_main, n = 6, with_ties = FALSE)
+```
+
+###
+
+Measurements 6 (`-44` ns) and 10 (`-2` ns) are separated from the dominant cluster in 100% of posterior draws (`outside_main = 1`), whereas every measurement from 16 to 40 ns stays inside the main cluster at least $71.9\%$ of the time (`outside_main <= 0.281`). Soft probabilistic clustering isolates asymmetric outliers automatically without forcing a symmetric heavy tail on the positive side.
+
+### Exercise 11
+
+Replace that table with a rough plot comparing the DP mixture posterior density on `light` (mean curve and pointwise 95% credible ribbon across `grid_y` from -50 to 45 ns) against Chapter 3's single normal density $\text{N}(\bar{y}, s^2)$ as a dashed curve, with rug ticks at all 66 measurements. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-11
+#| echo: false
+learnr2::question(
+  "Replace that table with a rough plot comparing the DP mixture posterior density on light (mean curve and pointwise 95% credible ribbon across grid_y from -50 to 45 ns) against Chapter 3's single normal density N(y_bar, s^2) as a dashed curve, with rug ticks at all 66 measurements. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-11-answer
+#| echo: true
+#| fig-alt: "Density plot of Newcomb's travel-time deviations from -50 to 45 nanoseconds on the x-axis with density up to 0.09 on the y-axis, showing a tall narrow blue DP mixture curve and shaded 95% ribbon peaking near 28 against a wide, flat dashed normal curve peaking below 0.04, plus rug ticks at -44, -2, and 16 to 40. The DP mixture concentrates tightly over the main mound of 64 measurements while stretching a low left tail out to -44."
+set.seed(1)
+fit_light <- fit_dpm(light$deviation, update_alpha = TRUE,
+                     grid_y = seq(-50, 45, length.out = 200))
+
+tibble(
+  deviation = fit_light$grid_y,
+  mean_dens = colMeans(fit_light$dens),
+  lower = apply(fit_light$dens, 2, quantile, 0.025),
+  upper = apply(fit_light$dens, 2, quantile, 0.975),
+  normal_dens = dnorm(fit_light$grid_y,
+                      mean(light$deviation),
+                      sd(light$deviation))
+) |>
+  ggplot(aes(x = deviation)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), fill = "steelblue", alpha = 0.3) +
+  geom_line(aes(y = mean_dens), color = "steelblue4", linewidth = 0.9) +
+  geom_line(aes(y = normal_dens), linetype = "dashed", color = "firebrick") +
+  geom_rug(data = light, aes(x = deviation), alpha = 0.5)
+```
+
+###
+
+Trying to cover -44 and -2 with one bell curve flattens the dashed normal density to nearly half the height of the data's true central mound ($0.037$ vs $0.072$) and spills implausible probability above 45 ns. Allocating the two outliers to a small low-precision secondary component lets the DP mixture fit both the narrow central peak near 27.8 ns and the extreme left tail.
+
+### Exercise 12
+
+Improve the plot. Add vertical reference lines at the single-normal mean ($26.2$ ns, dotted red), the DP dominant-cluster median ($27.8$ ns, solid blue), and the modern true value ($33.0$ ns, solid dark grey) with short text labels. Drop the y-axis label, numbers, and tick marks as we do for finished density plots, apply a minimal theme, and add a title, human-readable x-axis label with units, a subtitle stating the main finding, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-12
+#| echo: false
+learnr2::question(
+  "Improve the plot. Add vertical reference lines at the single-normal mean (26.2 ns, dotted red), the DP dominant-cluster median (27.8 ns, solid blue), and the modern true value (33.0 ns, solid dark grey) with short text labels. Drop the y-axis label, numbers, and tick marks as we do for finished density plots, apply a minimal theme, and add a title, human-readable x-axis label with units, a subtitle stating the main finding, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: truncated-stick-breaking-dirichlet-process-mixtures-12-answer
+#| echo: true
+#| fig-alt: "Finished density chart of Newcomb's 66 speed-of-light deviations from -50 to 45 nanoseconds above 24,800, comparing the tall blue Dirichlet process mixture density and 95% credible ribbon against the wide dashed single-normal curve, with labeled vertical lines at 26.2, 27.8, and the true value 33.0. Isolating the two low outliers at -44 and -2 into a secondary tail cluster shifts the main cluster center from 26.2 to 27.8 ns and sharpens the central peak."
+set.seed(1)
+fit_light <- fit_dpm(light$deviation, update_alpha = TRUE,
+                     grid_y = seq(-50, 45, length.out = 200))
+
+tibble(
+  deviation = fit_light$grid_y,
+  mean_dens = colMeans(fit_light$dens),
+  lower = apply(fit_light$dens, 2, quantile, 0.025),
+  upper = apply(fit_light$dens, 2, quantile, 0.975),
+  normal_dens = dnorm(fit_light$grid_y,
+                      mean(light$deviation),
+                      sd(light$deviation))
+) |>
+  ggplot(aes(x = deviation)) +
+  geom_ribbon(aes(ymin = lower, ymax = upper), fill = "steelblue", alpha = 0.3) +
+  geom_line(aes(y = mean_dens), color = "steelblue4", linewidth = 0.9) +
+  geom_line(aes(y = normal_dens), linetype = "dashed", color = "firebrick") +
+  geom_vline(xintercept = 26.2, linetype = "dotted", color = "firebrick") +
+  geom_vline(xintercept = 27.8, color = "steelblue4") +
+  geom_vline(xintercept = 33.0, color = "grey25") +
+  annotate("text", x = 25.4, y = 0.078, label = "Normal: 26.2",
+           hjust = 1, size = 3.2, color = "firebrick") +
+  annotate("text", x = 28.4, y = 0.084, label = "DP main: 27.8",
+           hjust = 0, size = 3.2, color = "steelblue4") +
+  annotate("text", x = 33.6, y = 0.062, label = "True: 33.0",
+           hjust = 0, size = 3.2, color = "grey25") +
+  geom_rug(data = light, aes(x = deviation), alpha = 0.5) +
+  theme_minimal() +
+  theme(axis.text.y = element_blank(),
+        axis.ticks.y = element_blank(),
+        panel.grid.minor.y = element_blank(),
+        panel.grid.major.y = element_blank()) +
+  labs(
+    title = "Dirichlet Process Mixture vs. Single Normal Density for Newcomb's Light Data",
+    subtitle = "Isolating -44 and -2 ns into a secondary cluster sharpens the main mound\nand shifts its center from 26.2 to 27.8 ns without manually dropping outliers",
+    x = "Travel-time deviation (nanoseconds above 24,800)",
+    y = NULL,
+    caption = "Blue curve and band: blocked DP Gaussian mixture (H = 20, Gamma(1, 2) hyperprior on alpha). Dashed red: single normal.\nSource: Simon Newcomb (1882), Bayesian Data Analysis, 3rd edition, Sections 3.2 and 23.3"
+  )
+```
+
+###
+
+Sections 23.5 and 23.6 extend this stick-breaking machinery from one distribution to collections of related distributions: *hierarchical Dirichlet processes* share atoms across groups with group-specific weights, *nested Dirichlet processes* cluster entire group densities, and *probit stick-breaking* lets weights $\pi_h(x) = V_h(x)\prod_{l < h}(1 - V_l(x))$ vary smoothly with predictors $x$ for density regression.
+
+## Summary
+
+This tutorial covered Chapter 23: Dirichlet Process Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how to place a prior directly on an unknown probability distribution using Bayesian histograms and the Dirichlet process, why stick-breaking draws from a Dirichlet process are always discrete point masses, and how a truncated Dirichlet process mixture of Gaussians estimates multimodal and outlier-prone densities smoothly without fixing the number of clusters in advance.
+
+For the constructive stick-breaking representation of the Dirichlet process, read Jayaram Sethuraman's "[A Constructive Definition of Dirichlet Priors](https://www3.stat.sinica.edu.tw/statistica/j4n2/j4n214/j4n214.htm)," in *Statistica Sinica*. For blocked Gibbs sampling with truncated stick-breaking priors and the Corona Borealis galaxy mixture analysis, read Hemant Ishwaran and Lancelot James's "[Gibbs Sampling Methods for Stick-Breaking Priors](https://doi.org/10.1198/016214501750332758)" and Kathryn Roeder's "[Density Estimation with Confidence Sets Exemplified by Superclusters and Voids in the Galaxies](https://doi.org/10.1080/01621459.1990.10474918)," both in *Journal of the American Statistical Association*.
+
+### Exercise 1
+
+Render one last time. Your page should show your two finished plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two finished plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/dirichlet-process-models/blob/main/analysis.qmd
+```
+
+###
+
+In Section 23.4, placing a Dirichlet process prior on subject-specific vectors of basis coefficients $\theta_i$ turns Chapter 20's basis expansions into functional clustering, grouping curves into latent trajectories while shrinking unneeded basis functions toward zero.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/dirichlet-process-models/
+```
+
+###
+
+In Section 23.6's diabetes study of 868 patients, a probit stick-breaking density regression lets the right skew of 2-hour plasma glucose shift smoothly with insulin sensitivity and age while dropping four uninformative risk factors near zero posterior inclusion probability.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "dirichlet-process-models")
+```

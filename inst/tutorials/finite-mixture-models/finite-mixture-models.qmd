@@ -1,0 +1,1423 @@
+---
+title: "Finite Mixture Models"
+subtitle: "Latent-indicator Gibbs sampling and label switching for reaction times, and sparse Dirichlet priors on galaxy velocities."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 22
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+schizophrenia <- read_csv("data/schizophrenia.csv", show_col_types = FALSE) |>
+  mutate(log_rt = log(rt_ms))
+galaxies <- read_csv("data/galaxies.csv", show_col_types = FALSE) |>
+  mutate(vel = velocity_km_s / 1000)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 22: Finite Mixture Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how unobserved component indicators turn a mixture likelihood into conjugate Gibbs steps, why symmetric mixture priors suffer from label switching and how ordering constraints or label-free functionals resolve it, how posterior predictive checks expose heterogeneity that a shared mixing weight misses, and how a sparse Dirichlet prior empties unneeded components in an over-fitted mixture.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `finite-mixture-models`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Finite Mixture Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named finite-mixture-models. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Finite Mixture Models\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+A finite mixture models an observation $y_i$ as coming from one of $H$ simpler component distributions, $p(y_i \mid \omega, \lambda) = \sum_{h=1}^H \lambda_h f(y_i \mid \omega_h)$, with nonnegative mixing weights that sum to 1. Introducing a latent indicator $z_i \in \{1, \dots, H\}$ for the unobserved group membership turns each iteration of posterior simulation into familiar conjugate updates conditional on $z$.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+```
+
+###
+
+All Gibbs samplers in this tutorial use base R random number generators (`rbinom()`, `rnorm()`, `rbeta()`, `rchisq()`, and `rgamma()`), summarized with **[dplyr](https://dplyr.tidyverse.org/)** and **[tidyr](https://tidyr.tidyverse.org/)** and plotted with **[ggplot2](https://ggplot2.tidyverse.org/)**. Conditioning on the latent indicators reduces every mixture update to ordinary normal, beta, or Dirichlet sampling.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `finite-mixture-models` repo. Download `schizophrenia.csv` into it from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/finite-mixture-models/data/schizophrenia.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the finite-mixture-models repo. Download schizophrenia.csv into it from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/finite-mixture-models/data/schizophrenia.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+schizophrenia.csv
+```
+
+###
+
+`schizophrenia.csv` contains 510 reaction-time measurements in milliseconds from a psychology experiment analyzed by Thomas Belin and Donald Rubin: 30 repeated trials on each of 11 non-schizophrenic control subjects (`person` 1 to 11) and 6 schizophrenic patients (`person` 12 to 17).
+
+## Mixture modeling and label switching for reaction times
+
+Psychological theory distinguishes two reasons why schizophrenic patients respond more slowly than controls on an attentional task. General motor slowing shifts every trial upward by $\beta$, while sporadic attentional lapses add an extra delay $\tau > 0$ on a fraction $\lambda$ of trials without recording which trials suffered a lapse.
+
+### Exercise 1
+
+Because reaction times are strictly positive and skewed to the right even for control subjects, Section 22.2 works on the natural logarithm of milliseconds. Start a new chunk that reads `data/schizophrenia.csv` into `schizophrenia` with `show_col_types = FALSE`, adds `log_rt = log(rt_ms)`, and prints `schizophrenia`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/schizophrenia.csv into schizophrenia with show_col_types = FALSE, adds log_rt = log(rt_ms), and prints schizophrenia. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-1-answer
+#| echo: true
+schizophrenia <- read_csv("data/schizophrenia.csv", show_col_types = FALSE) |>
+  mutate(log_rt = log(rt_ms))
+
+schizophrenia
+```
+
+###
+
+Person 1's first trial of 312 milliseconds becomes `log_rt = 5.74`, and all 510 rows carry `person`, `group`, `trial`, `rt_ms`, and `log_rt`. On the natural log scale, adding $\tau$ to `log_rt` multiplies the raw reaction time in milliseconds by $e^\tau$.
+
+### Exercise 2
+
+In that chunk, replace the printing of `schizophrenia` with a summary by `group`: the count of distinct subjects (`n_distinct(person)`), the number of trials (`n()`), the mean and standard deviation of `rt_ms` rounded to whole milliseconds (`round(..., 0)`), and the mean and standard deviation of `log_rt` rounded to 2 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-2
+#| echo: false
+learnr2::question(
+  "In that chunk, replace the printing of schizophrenia with a summary by group: the count of distinct subjects (n_distinct(person)), the number of trials (n()), the mean and standard deviation of rt_ms rounded to whole milliseconds (round(..., 0)), and the mean and standard deviation of log_rt rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-2-answer
+#| echo: true
+schizophrenia <- read_csv("data/schizophrenia.csv", show_col_types = FALSE) |>
+  mutate(log_rt = log(rt_ms))
+
+schizophrenia |>
+  summarize(
+    subjects = n_distinct(person),
+    trials = n(),
+    mean_ms = round(mean(rt_ms), 0),
+    sd_ms = round(sd(rt_ms), 0),
+    mean_log = round(mean(log_rt), 2),
+    sd_log = round(sd(log_rt), 2),
+    .by = group
+  )
+```
+
+###
+
+Schizophrenic patients average 507 ms against 310 ms for controls (`mean_log` of 6.13 against 5.72), and their log-scale standard deviation is more than twice as large, 0.41 against 0.19. Raw millisecond spread jumps fourfold from 65 ms to 263 ms because occasional attentional delays stretch past a full second.
+
+### Exercise 3
+
+Inspect all 17 subjects on a common horizontal axis, matching Figure 22.1 of the chapter. Replace the group summary in that chunk with a histogram of `log_rt` using `binwidth = 0.12`, mapped to `fill = group` and faceted by `person` (`facet_wrap(~ person)`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-3
+#| echo: false
+learnr2::question(
+  "Replace the group summary in that chunk with a histogram of log_rt using binwidth = 0.12, mapped to fill = group and faceted by person (facet_wrap(~ person)). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-3-answer
+#| echo: true
+#| fig-alt: "Faceted histograms of log reaction times from about 5.3 to 7.5 across 17 panels numbered 1 through 17, colored by group. Panels 1 through 11 for non-schizophrenic controls form narrow symmetric mounds around 5.6 to 5.9, while panels 14 through 17 for schizophrenic patients show long upper tails reaching past 7.0 and panels 12 and 13 remain compact."
+schizophrenia <- read_csv("data/schizophrenia.csv", show_col_types = FALSE) |>
+  mutate(log_rt = log(rt_ms))
+
+schizophrenia |>
+  ggplot(aes(x = log_rt, fill = group)) +
+  geom_histogram(binwidth = 0.12) +
+  facet_wrap(~ person)
+```
+
+###
+
+Subjects 1 through 11 each form a single compact, symmetric mound centered between 5.5 and 5.9 log ms. Among the 6 schizophrenic subjects, panels 14 through 17 trail far to the right past 7.0 log ms (over 1,100 ms), whereas subjects 12 and 13 look almost as tight and symmetric as the controls.
+
+### Exercise 4
+
+Quantify that contrast among the 6 schizophrenic patients. Replace the plot in that chunk with code that filters `schizophrenia` to `group == "Schizophrenic"`, summarizes `mean_log = round(mean(log_rt), 3)`, `sd_log = round(sd(log_rt), 3)`, and `max_ms = max(rt_ms)` by `person`, and sorts by `sd_log`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-4
+#| echo: false
+learnr2::question(
+  "Replace the plot in that chunk with code that filters schizophrenia to group == \"Schizophrenic\", summarizes mean_log = round(mean(log_rt), 3), sd_log = round(sd(log_rt), 3), and max_ms = max(rt_ms) by person, and sorts by sd_log. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-4-answer
+#| echo: true
+schizophrenia <- read_csv("data/schizophrenia.csv", show_col_types = FALSE) |>
+  mutate(log_rt = log(rt_ms))
+
+schizophrenia |>
+  filter(group == "Schizophrenic") |>
+  summarize(
+    mean_log = round(mean(log_rt), 3),
+    sd_log = round(sd(log_rt), 3),
+    max_ms = max(rt_ms),
+    .by = person
+  ) |>
+  arrange(sd_log)
+```
+
+###
+
+Within-person standard deviations span more than a fivefold range, from $T_{\min} = 0.111$ for subject 12 (whose slowest trial is 380 ms) and 0.129 for subject 13 up to $T_{\max} = 0.593$ for subject 14 (whose slowest trial reaches 1,700 ms). Keep both extreme numbers in mind when we check the fitted mixture model.
+
+### Exercise 5
+
+Section 22.3 highlights a pitfall of every finite mixture likelihood: permuting component labels leaves the likelihood unchanged, $(1 - \lambda)\text{N}(y \mid \mu_1, \sigma^2) + \lambda\text{N}(y \mid \mu_2, \sigma^2) = \lambda\text{N}(y \mid \mu_2, \sigma^2) + (1 - \lambda)\text{N}(y \mid \mu_1, \sigma^2)$. Under an exchangeable prior ($\lambda \sim \text{Beta}(1, 1)$ and $\mu_h \sim \text{N}(6, 1^2)$), two chains initialized at swapped starting means get trapped in mirror-image modes.
+
+Replace the summary in that chunk with a function `run_sym_mixture(y, mu_start, n_iter = 1000)` that runs a conjugate two-component Gibbs sampler on the 180 schizophrenic `log_rt` values, sets the seed to 1, runs Chain 1 from `c(5.7, 6.6)` and Chain 2 from `c(6.6, 5.7)`, discards the first 500 warmup iterations, and summarizes `mean_mu1`, `sd_mu1`, `mean_mu2`, `sd_mu2`, and `mean_lambda` (rounded to 2 decimal places) by chain alongside both chains pooled together. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-5
+#| echo: false
+learnr2::question(
+  "Replace the summary in that chunk with a function run_sym_mixture(y, mu_start, n_iter = 1000) that runs a conjugate two-component Gibbs sampler on the 180 schizophrenic log_rt values, sets the seed to 1, runs Chain 1 from c(5.7, 6.6) and Chain 2 from c(6.6, 5.7), discards the first 500 warmup iterations, and summarizes mean_mu1, sd_mu1, mean_mu2, sd_mu2, and mean_lambda (rounded to 2 decimal places) by chain alongside both chains pooled together. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-5-answer
+#| echo: true
+schizophrenia <- read_csv("data/schizophrenia.csv", show_col_types = FALSE) |>
+  mutate(log_rt = log(rt_ms))
+
+y_schiz <- schizophrenia |>
+  filter(group == "Schizophrenic") |>
+  pull(log_rt)
+
+run_sym_mixture <- function(y, mu_start, n_iter = 1000) {
+  n <- length(y)
+  mu <- mu_start
+  sigma2 <- var(y) / 2
+  lam <- 0.5
+  out <- matrix(0, nrow = n_iter, ncol = 4)
+  colnames(out) <- c("mu1", "mu2", "sigma", "lambda")
+  for (t in seq_len(n_iter)) {
+    p1 <- (1 - lam) * dnorm(y, mu[1], sqrt(sigma2))
+    p2 <- lam * dnorm(y, mu[2], sqrt(sigma2))
+    z <- rbinom(n, 1L, p2 / (p1 + p2))
+    n2 <- sum(z)
+    n1 <- n - n2
+    lam <- rbeta(1L, 1 + n2, 1 + n1)
+    for (h in 1:2) {
+      idx <- if (h == 1L) (z == 0L) else (z == 1L)
+      prec <- 1 + sum(idx) / sigma2
+      mu[h] <- rnorm(1L, (6 + sum(y[idx]) / sigma2) / prec, sqrt(1 / prec))
+    }
+    res <- y - ifelse(z == 0L, mu[1], mu[2])
+    sigma2 <- (0.16 + sum(res^2)) / rchisq(1L, df = 4 + n)
+    out[t, ] <- c(mu[1], mu[2], sqrt(sigma2), lam)
+  }
+  as_tibble(out) |> mutate(iter = seq_len(n_iter), .before = 1)
+}
+
+set.seed(1)
+sym_draws <- bind_rows(
+  `Chain 1 (5.7, 6.6)` = run_sym_mixture(y_schiz, c(5.7, 6.6)),
+  `Chain 2 (6.6, 5.7)` = run_sym_mixture(y_schiz, c(6.6, 5.7)),
+  .id = "chain"
+) |>
+  filter(iter > 500)
+
+bind_rows(sym_draws, sym_draws |> mutate(chain = "Pooled")) |>
+  summarize(
+    mean_mu1 = round(mean(mu1), 2),
+    sd_mu1 = round(sd(mu1), 2),
+    mean_mu2 = round(mean(mu2), 2),
+    sd_mu2 = round(sd(mu2), 2),
+    mean_lambda = round(mean(lambda), 2),
+    .by = chain
+  )
+```
+
+###
+
+Chain 1 calls the undelayed trials component 1 (`mean_mu1 = 6.03`, `mean_mu2 = 6.88`, `mean_lambda = 0.13`), while Chain 2 swaps the labels (`mean_mu1 = 6.88`, `mean_mu2 = 6.03`, `mean_lambda = 0.87`). Pooling raw draws across both chains blurs `mu1` and `mu2` into identical averages of 6.45 with huge standard deviations of 0.43 and sets `mean_lambda` to 0.50, right in the empty gap between the two subpopulations.
+
+### Exercise 6
+
+Section 22.2 breaks this label symmetry by writing the delayed mean as $\mu_2 = \mu_1 + \tau$ and restricting the attentional delay to $\tau > 0$, since a lapse can only slow a response down. Replace the symmetric sampler in that chunk with `run_ordered_mixture(y, tau_start, n_iter = 1000)` enforcing `tau > 0`, set the seed to 1, run two chains from wide-apart starting shifts (`tau = 0.2` and `tau = 1.5`), and summarize `mean_mu1`, `mean_tau`, `mean_mu2`, and `mean_lambda` (rounded to 2 decimal places) for `iter > 500`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-6
+#| echo: false
+learnr2::question(
+  "Replace the symmetric sampler in that chunk with run_ordered_mixture(y, tau_start, n_iter = 1000) enforcing tau > 0, set the seed to 1, run two chains from wide-apart starting shifts (tau = 0.2 and tau = 1.5), and summarize mean_mu1, mean_tau, mean_mu2, and mean_lambda (rounded to 2 decimal places) for iter > 500. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-6-answer
+#| echo: true
+schizophrenia <- read_csv("data/schizophrenia.csv", show_col_types = FALSE) |>
+  mutate(log_rt = log(rt_ms))
+
+y_schiz <- schizophrenia |>
+  filter(group == "Schizophrenic") |>
+  pull(log_rt)
+
+run_ordered_mixture <- function(y, tau_start, n_iter = 1000) {
+  n <- length(y)
+  mu1 <- 6.0
+  tau <- tau_start
+  sigma2 <- var(y) / 2
+  lam <- 0.5
+  out <- matrix(0, nrow = n_iter, ncol = 4)
+  colnames(out) <- c("mu1", "tau", "mu2", "lambda")
+  for (t in seq_len(n_iter)) {
+    p0 <- (1 - lam) * dnorm(y, mu1, sqrt(sigma2))
+    p1 <- lam * dnorm(y, mu1 + tau, sqrt(sigma2))
+    z <- rbinom(n, 1L, p1 / (p0 + p1))
+    h <- sum(z)
+    lam <- rbeta(1L, 1 + h, 1 + n - h)
+    prec1 <- 1 + n / sigma2
+    mu1 <- rnorm(1L, (6 + sum(y - z * tau) / sigma2) / prec1, sqrt(1 / prec1))
+    prec_tau <- 1 + h / sigma2
+    m_tau <- sum(z * (y - mu1)) / (sigma2 * prec_tau)
+    repeat {
+      cand <- rnorm(1L, m_tau, sqrt(1 / prec_tau))
+      if (cand > 0) {
+        tau <- cand
+        break
+      }
+    }
+    res <- y - mu1 - z * tau
+    sigma2 <- (0.16 + sum(res^2)) / rchisq(1L, df = 4 + n)
+    out[t, ] <- c(mu1, tau, mu1 + tau, lam)
+  }
+  as_tibble(out) |> mutate(iter = seq_len(n_iter), .before = 1)
+}
+
+set.seed(1)
+bind_rows(
+  `Chain 1 (tau = 0.2)` = run_ordered_mixture(y_schiz, 0.2),
+  `Chain 2 (tau = 1.5)` = run_ordered_mixture(y_schiz, 1.5),
+  .id = "chain"
+) |>
+  filter(iter > 500) |>
+  summarize(
+    mean_mu1 = round(mean(mu1), 2),
+    mean_tau = round(mean(tau), 2),
+    mean_mu2 = round(mean(mu2), 2),
+    mean_lambda = round(mean(lambda), 2),
+    .by = chain
+  )
+```
+
+###
+
+With $\tau = \mu_2 - \mu_1 > 0$ tying component 2 to delayed trials, both chains agree to two decimal places: `mean_mu1 = 6.03`, `mean_tau = 0.85`, `mean_mu2 = 6.88`, and `mean_lambda = 0.13`. An ordering constraint works cleanly here because the two log-time components sit nearly a full unit apart (`0.85` vs within-component SD near `0.25`).
+
+### Exercise 7
+
+Now fit Section 22.2's full hierarchical mixture model across all 510 trials and all 17 people:
+$$
+\begin{aligned}
+y_{ij} \mid \alpha_j, z_{ij}, \varphi &\sim \text{N}(\alpha_j + \tau z_{ij}, \sigma_y^2), \\
+\alpha_j \mid \mu, \beta, \sigma_\alpha^2 &\sim \text{N}(\mu + \beta S_j, \sigma_\alpha^2), \\
+z_{ij} \mid \lambda &\sim \text{Bernoulli}(\lambda S_j),
+\end{aligned}
+$$
+where $S_j = 1$ for schizophrenic subjects ($j = 12, \dots, 17$) and $0$ for controls, with $\tau > 0$.
+
+Replace the ordered two-component code in that chunk so that it reads `schizophrenia`, defines `run_hier_mixture(data, n_iter = 2500)` following Section 22.2's four conjugate Gibbs steps, sets the seed to 1, and saves the 2,000 post-warmup draws (`iter > 500`) in `hier_draws` without printing. Then add a new chunk below it that computes the posterior median and central 50% and 95% intervals (rounded to 2 decimal places) of `lambda`, `tau`, and `beta`, reproducing the "Old model" columns of Table 22.1. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-7
+#| echo: false
+learnr2::question(
+  "Replace the ordered two-component code in that chunk so that it reads schizophrenia, defines run_hier_mixture(data, n_iter = 2500) following Section 22.2's four conjugate Gibbs steps, sets the seed to 1, and saves the 2,000 post-warmup draws (iter > 500) in hier_draws without printing. Then add a new chunk below it that computes the posterior median and central 50% and 95% intervals (rounded to 2 decimal places) of lambda, tau, and beta, reproducing the Old model columns of Table 22.1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-7-answer
+#| echo: true
+schizophrenia <- read_csv("data/schizophrenia.csv", show_col_types = FALSE) |>
+  mutate(log_rt = log(rt_ms))
+
+run_hier_mixture <- function(data, n_iter = 2500) {
+  y <- data$log_rt
+  person <- data$person
+  schiz_idx <- which(data$group == "Schizophrenic")
+  person_init <- data |>
+    summarize(
+      is_schiz = as.numeric(first(group) == "Schizophrenic"),
+      mean_log = mean(log_rt),
+      var_log = var(log_rt),
+      .by = person
+    )
+  S <- person_init$is_schiz
+  alpha <- person_init$mean_log
+  sigma_y2 <- mean(person_init$var_log[S == 0])
+  mu <- mean(alpha[S == 0])
+  beta <- mean(alpha[S == 1]) - mu
+  sigma_a2 <- var(alpha - mu - beta * S)
+  lam <- 1 / 3
+  tau <- 0.85
+  z <- integer(length(y))
+
+  draws <- matrix(0, nrow = n_iter, ncol = 5 + 17)
+  colnames(draws) <- c("lambda", "tau", "beta", "sigma_y", "sigma_alpha", paste0("alpha_", 1:17))
+
+  for (t in seq_len(n_iter)) {
+    y_s <- y[schiz_idx]
+    a_s <- alpha[person[schiz_idx]]
+    p0 <- (1 - lam) * dnorm(y_s, a_s, sqrt(sigma_y2))
+    p1 <- lam * dnorm(y_s, a_s + tau, sqrt(sigma_y2))
+    z[schiz_idx] <- rbinom(length(schiz_idx), 1L, p1 / (p0 + p1))
+
+    sum_adj <- rowsum(y - z * tau, person)[, 1]
+    prec_a <- 1 / sigma_a2 + 30 / sigma_y2
+    alpha <- rnorm(17L, ((mu + beta * S) / sigma_a2 + sum_adj / sigma_y2) / prec_a, sqrt(1 / prec_a))
+
+    h <- sum(z[schiz_idx])
+    lam <- min(max(rbeta(1L, h + 1, 180 - h + 1), 0.001), 0.999)
+
+    sigma_y2 <- sum((y - alpha[person] - z * tau)^2) / rchisq(1L, df = length(y) - 2)
+    sigma_a2 <- sum((alpha - mu - beta * S)^2) / rchisq(1L, df = 15)
+
+    if (h > 0L) {
+      m_tau <- sum(z[schiz_idx] * (y_s - alpha[person[schiz_idx]])) / h
+      sd_tau <- sqrt(sigma_y2 / h)
+      repeat {
+        cand <- rnorm(1L, m_tau, sd_tau)
+        if (cand > 0) {
+          tau <- cand
+          break
+        }
+      }
+    }
+    mu <- rnorm(1L, mean(alpha - beta * S), sqrt(sigma_a2 / 17))
+    beta <- rnorm(1L, mean(alpha[S == 1] - mu), sqrt(sigma_a2 / 6))
+    draws[t, ] <- c(lam, tau, beta, sqrt(sigma_y2), sqrt(sigma_a2), alpha)
+  }
+  as_tibble(draws) |> mutate(iter = seq_len(n_iter), .before = 1)
+}
+
+set.seed(1)
+hier_draws <- run_hier_mixture(schizophrenia) |>
+  filter(iter > 500)
+
+hier_draws |>
+  pivot_longer(c(lambda, tau, beta), names_to = "parameter") |>
+  reframe(
+    level = c(0.50, 0.95),
+    median = round(median(value), 2),
+    lower = round(quantile(value, (1 - level) / 2), 2),
+    upper = round(quantile(value, (1 + level) / 2), 2),
+    .by = parameter
+  )
+```
+
+###
+
+Our Gibbs medians match Table 22.1 of the book identically: $\lambda$ has median 0.12 (95% interval `[0.07, 0.18]`), $\tau$ has median 0.85 (`[0.73, 0.98]`), and $\beta$ has median 0.32 (`[0.16, 0.49]`). Averaging over the unobserved trial indicators $z_{ij}$ happens automatically once we summarize the parameter columns alone.
+
+### Exercise 8
+
+Translate $\beta$ and $\tau$ back onto the raw millisecond ratio scale alongside the two hierarchical standard deviations. Replace the code in that last chunk so that it adds `motor_ratio = exp(beta)` and `delay_ratio = exp(tau)` and summarizes the median and central 95% interval (`lower_95`, `upper_95`, rounded to 2 decimal places) of `motor_ratio`, `delay_ratio`, `sigma_y`, and `sigma_alpha`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that last chunk so that it adds motor_ratio = exp(beta) and delay_ratio = exp(tau) and summarizes the median and central 95% interval (lower_95, upper_95, rounded to 2 decimal places) of motor_ratio, delay_ratio, sigma_y, and sigma_alpha. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-8-answer
+#| echo: true
+hier_draws |>
+  mutate(motor_ratio = exp(beta), delay_ratio = exp(tau)) |>
+  pivot_longer(c(motor_ratio, delay_ratio, sigma_y, sigma_alpha), names_to = "quantity") |>
+  summarize(
+    median = round(median(value), 2),
+    lower_95 = round(quantile(value, 0.025), 2),
+    upper_95 = round(quantile(value, 0.975), 2),
+    .by = quantity
+  )
+```
+
+###
+
+Even on undelayed trials, schizophrenic subjects respond 1.38 times as slowly as controls (`[1.17, 1.64]`), and when an attentional lapse strikes (about 12% of trials), reaction time multiplies by another 2.34 (`[2.08, 2.67]`). Trial-to-trial log noise $\sigma_y$ sits tightly at 0.19 (`[0.18, 0.20]`), close to person-to-person spread $\sigma_\alpha = 0.15$ (`[0.11, 0.25]`).
+
+### Exercise 9
+
+Does a single shared delay probability $\lambda$ across all 6 schizophrenic subjects reproduce their individual variability? Run Section 22.2's posterior predictive check on those same 6 individuals, conditioning on each draw's $\alpha_{12}, \dots, \alpha_{17}$ via **[purrr](https://purrr.tidyverse.org/)**.
+
+Replace the code in that second chunk: set the seed to 1, simulate 30 replicated trials for each of the 6 patients across the first 1,000 rows of `hier_draws`, record `t_min`, `t_max`, and `t_mean` (the smallest, largest, and average of the 6 within-person SDs), and compare their predictive median, 95% interval, and posterior predictive $p$-value `mean(value >= observed)` (all rounded to 3 decimal places) against the observed values. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that second chunk: set the seed to 1, simulate 30 replicated trials for each of the 6 patients across the first 1,000 rows of hier_draws, record t_min, t_max, and t_mean (the smallest, largest, and average of the 6 within-person SDs), and compare their predictive median, 95% interval, and posterior predictive p-value mean(value >= observed) (all rounded to 3 decimal places) against the observed values. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-9-answer
+#| echo: true
+obs_schiz_sds <- schizophrenia |>
+  filter(group == "Schizophrenic") |>
+  summarize(s = sd(log_rt), .by = person) |>
+  pull(s)
+
+set.seed(1)
+alpha_mat <- as.matrix(hier_draws[1:1000, paste0("alpha_", 12:17)])
+ppc_sds <- map(seq_len(1000), \(s) {
+  z_rep <- matrix(rbinom(180L, 1L, hier_draws$lambda[s]), nrow = 30L, ncol = 6L)
+  y_rep <- matrix(
+    rnorm(180L, rep(alpha_mat[s, ], each = 30L) + hier_draws$tau[s] * as.vector(z_rep), hier_draws$sigma_y[s]),
+    nrow = 30L,
+    ncol = 6L
+  )
+  sds <- apply(y_rep, 2L, sd)
+  c(t_min = min(sds), t_max = max(sds), t_mean = mean(sds))
+}) |>
+  do.call(what = rbind) |>
+  as_tibble()
+
+obs_tbl <- tibble(
+  stat = c("t_min", "t_max", "t_mean"),
+  observed = c(min(obs_schiz_sds), max(obs_schiz_sds), mean(obs_schiz_sds))
+)
+
+ppc_sds |>
+  pivot_longer(everything(), names_to = "stat") |>
+  left_join(obs_tbl, by = "stat") |>
+  summarize(
+    observed = round(first(observed), 3),
+    pred_median = round(median(value), 3),
+    pred_lower = round(quantile(value, 0.025), 3),
+    pred_upper = round(quantile(value, 0.975), 3),
+    p_value = round(mean(value >= observed), 3),
+    .by = stat
+  )
+```
+
+###
+
+Checking `t_mean` alone would hide the misfit completely (`observed = 0.308` sits comfortably inside `[0.258, 0.398]`, `p_value = 0.709`), because overall within-person spread is already governed by $\sigma_y$ and $\tau$. By contrast, all 1,000 simulated datasets give `t_min` above the observed 0.111 (`p_value = 1`) and zero reach the observed `t_max` of 0.593 (`p_value = 0`).
+
+### Exercise 10
+
+Plot the joint posterior predictive cloud of $(T_{\min}, T_{\max})$ beside the observed data, following Figure 22.2 of the chapter. In that second chunk, keep the simulation of `ppc_sds` and replace the summary table with a scatterplot of `t_max` on the y-axis against `t_min` on the x-axis (`alpha = 0.25`), adding the observed pair `(min(obs_schiz_sds), max(obs_schiz_sds))` as a large cross (`shape = 4`, `size = 4`, `stroke = 1.2`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-10
+#| echo: false
+learnr2::question(
+  "In that second chunk, keep the simulation of ppc_sds and replace the summary table with a scatterplot of t_max on the y-axis against t_min on the x-axis (alpha = 0.25), adding the observed pair (min(obs_schiz_sds), max(obs_schiz_sds)) as a large cross (shape = 4, size = 4, stroke = 1.2). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-10-answer
+#| echo: true
+#| fig-alt: "Scatterplot of 1,000 posterior predictive draws with t_min from about 0.13 to 0.37 on the x-axis and t_max from about 0.28 to 0.55 on the y-axis, plus an X mark in the upper-left corner at (0.111, 0.593). The entire simulated cloud sits well to the right of and below the observed X mark."
+obs_schiz_sds <- schizophrenia |>
+  filter(group == "Schizophrenic") |>
+  summarize(s = sd(log_rt), .by = person) |>
+  pull(s)
+
+set.seed(1)
+alpha_mat <- as.matrix(hier_draws[1:1000, paste0("alpha_", 12:17)])
+ppc_sds <- map(seq_len(1000), \(s) {
+  z_rep <- matrix(rbinom(180L, 1L, hier_draws$lambda[s]), nrow = 30L, ncol = 6L)
+  y_rep <- matrix(
+    rnorm(180L, rep(alpha_mat[s, ], each = 30L) + hier_draws$tau[s] * as.vector(z_rep), hier_draws$sigma_y[s]),
+    nrow = 30L,
+    ncol = 6L
+  )
+  sds <- apply(y_rep, 2L, sd)
+  c(t_min = min(sds), t_max = max(sds))
+}) |>
+  do.call(what = rbind) |>
+  as_tibble()
+
+ppc_sds |>
+  ggplot(aes(x = t_min, y = t_max)) +
+  geom_point(alpha = 0.25) +
+  annotate(
+    "point",
+    x = min(obs_schiz_sds),
+    y = max(obs_schiz_sds),
+    shape = 4,
+    size = 4,
+    stroke = 1.2
+  )
+```
+
+###
+
+The observed cross at `(0.111, 0.593)` sits isolated in the upper-left corner, well outside all 1,000 posterior predictive draws on both axes at once. Because a common $\lambda \approx 0.12$ gives every patient roughly 3 to 4 delayed trials out of 30, simulated minimums cluster near 0.249 and simulated maximums stop near 0.493.
+
+### Exercise 11
+
+Improve the plot so this model-checking failure stands on its own in `analysis.html`. Add dashed reference lines at the observed minimum and maximum SDs, highlight and label the observed cross `"Observed (0.111, 0.593)"`, and add a Title Case title, a takeaway subtitle explaining why a single shared delay rate fails, axis labels with `(log ms)` units, a source caption, and `theme_minimal()`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Add dashed reference lines at the observed minimum and maximum SDs, highlight and label the observed cross \"Observed (0.111, 0.593)\", and add a Title Case title, a takeaway subtitle explaining why a single shared delay rate fails, axis labels with (log ms) units, a source caption, and theme_minimal(). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-11-answer
+#| echo: true
+#| fig-alt: "Scatterplot of 1,000 posterior predictive replications of the largest versus smallest within-person log reaction-time standard deviation across the 6 schizophrenic patients, with dashed lines and a red X mark at the observed (0.111, 0.593). Every simulated draw has a larger minimum SD and a smaller maximum SD than observed, showing that a single shared lapse probability cannot capture person-level differences."
+obs_schiz_sds <- schizophrenia |>
+  filter(group == "Schizophrenic") |>
+  summarize(s = sd(log_rt), .by = person) |>
+  pull(s)
+
+set.seed(1)
+alpha_mat <- as.matrix(hier_draws[1:1000, paste0("alpha_", 12:17)])
+ppc_sds <- map(seq_len(1000), \(s) {
+  z_rep <- matrix(rbinom(180L, 1L, hier_draws$lambda[s]), nrow = 30L, ncol = 6L)
+  y_rep <- matrix(
+    rnorm(180L, rep(alpha_mat[s, ], each = 30L) + hier_draws$tau[s] * as.vector(z_rep), hier_draws$sigma_y[s]),
+    nrow = 30L,
+    ncol = 6L
+  )
+  sds <- apply(y_rep, 2L, sd)
+  c(t_min = min(sds), t_max = max(sds))
+}) |>
+  do.call(what = rbind) |>
+  as_tibble()
+
+ppc_sds |>
+  ggplot(aes(x = t_min, y = t_max)) +
+  geom_vline(xintercept = min(obs_schiz_sds), linetype = "dashed", color = "grey50") +
+  geom_hline(yintercept = max(obs_schiz_sds), linetype = "dashed", color = "grey50") +
+  geom_point(alpha = 0.25) +
+  annotate(
+    "point",
+    x = min(obs_schiz_sds),
+    y = max(obs_schiz_sds),
+    shape = 4,
+    size = 4,
+    stroke = 1.3,
+    color = "firebrick"
+  ) +
+  annotate(
+    "text",
+    x = min(obs_schiz_sds) + 0.008,
+    y = max(obs_schiz_sds) - 0.012,
+    label = "Observed (0.111, 0.593)",
+    hjust = 0,
+    color = "firebrick"
+  ) +
+  theme_minimal() +
+  labs(
+    title = "Posterior Predictive Check of Within-Patient Reaction-Time Spread",
+    subtitle = "A single shared delay probability misses both the steadiest (0.111) and\nmost erratic (0.593) schizophrenic patients across all 1,000 replications",
+    x = "Smallest within-patient SD across 6 patients (log ms)",
+    y = "Largest within-patient SD across 6 patients (log ms)",
+    caption = "1,000 posterior predictive draws under the common-lambda two-component mixture\nSource: Belin and Rubin (1990), Bayesian Data Analysis, 3rd edition, Section 22.2"
+  )
+```
+
+###
+
+That diagnostic plot directly motivates Section 22.2's expanded hierarchical mixture, where person-level susceptibility lets some schizophrenic patients experience zero attentional lapses while others experience frequent, wider-variance delays (lifting Table 22.1's conditional $\lambda$ median from 0.12 to 0.64 among affected patients).
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Analyze reaction time mixture model
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: mixture-modeling-and-label-switching-for-reaction-times-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Analyze reaction time mixture model In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+9a4c1e2 (HEAD -> main, origin/main) Analyze reaction time mixture model
+4d82b10 Create analysis.qmd
+1c7f3a8 Initial commit
+```
+
+###
+
+In Topic 1, psychological theory fixed $H = 2$ components in advance. When the true number of subpopulations is unknown, Section 22.4 sets $H$ as a generous upper bound and lets a sparse Dirichlet prior on the mixing weights zero out redundant components automatically.
+
+## Over-fitted mixtures and Dirichlet priors on galaxy velocities
+
+Astronomers use clusters in galaxy recession velocities to detect superclusters and voids in space. Instead of fitting separate Gaussian mixtures for every candidate $H$ and comparing penalized criteria, Section 22.4 fits an *over-fitted* mixture with upper bound $H = 6$ and places a symmetric $\text{Dirichlet}(\alpha_0, \dots, \alpha_0)$ prior on the weights $\lambda = (\lambda_1, \dots, \lambda_H)$.
+
+### Exercise 1
+
+Download `galaxies.csv` into your `data` directory from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/finite-mixture-models/data/galaxies.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-1
+#| echo: false
+learnr2::question(
+  "Download galaxies.csv into your data directory from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/finite-mixture-models/data/galaxies.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+galaxies.csv  schizophrenia.csv
+```
+
+###
+
+`galaxies.csv` records recession velocities in km/s for 82 galaxies in the Corona Borealis region, studied by Kathryn Roeder in 1990 and analyzed across $H$ Gaussian components in Section 22.4.
+
+### Exercise 2
+
+Following Roeder's convention, divide `velocity_km_s` by 1,000 so velocities are measured in thousands of km/s. Start a new chunk in `analysis.qmd` that reads `data/galaxies.csv` into `galaxies` (`show_col_types = FALSE`), adds `vel = velocity_km_s / 1000`, and summarizes `n = n()`, `min`, `median`, `mean`, `sd`, and `max` of `vel` rounded to 1 decimal place. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk in analysis.qmd that reads data/galaxies.csv into galaxies (show_col_types = FALSE), adds vel = velocity_km_s / 1000, and summarizes n = n(), min, median, mean, sd, and max of vel rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-2-answer
+#| echo: true
+galaxies <- read_csv("data/galaxies.csv", show_col_types = FALSE) |>
+  mutate(vel = velocity_km_s / 1000)
+
+galaxies |>
+  summarize(
+    n = n(),
+    min = round(min(vel), 1),
+    median = round(median(vel), 1),
+    mean = round(mean(vel), 1),
+    sd = round(sd(vel), 1),
+    max = round(max(vel), 1)
+  )
+```
+
+###
+
+All 82 galaxies span 9.2 to 34.3 thousand km/s, with both mean and median at 20.8 thousand km/s and a standard deviation of 4.6 thousand km/s. Equal mean and median could come from one bell curve or from symmetric outer clusters flanking a dense central core.
+
+### Exercise 3
+
+Check the shape directly. Replace the summary in that chunk with a histogram of `vel` using `binwidth = 1`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-3
+#| echo: false
+learnr2::question(
+  "Replace the summary in that chunk with a histogram of vel using binwidth = 1. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-3-answer
+#| echo: true
+#| fig-alt: "Histogram of galaxy velocities in thousands of km/s from about 9 to 35 with 1-unit bins and counts up to 17 on the y-axis. Seven galaxies cluster tightly near 9 to 10, two appear near 16, a tall central core of 70 galaxies spans 18 to 27, and three fast galaxies sit isolated near 32 to 34."
+galaxies <- read_csv("data/galaxies.csv", show_col_types = FALSE) |>
+  mutate(vel = velocity_km_s / 1000)
+
+galaxies |>
+  ggplot(aes(x = vel)) +
+  geom_histogram(binwidth = 1)
+```
+
+###
+
+Empty voids separate at least three distinct groups: 7 slow galaxies near 9.7 thousand km/s, a tall Corona Borealis core of 70 galaxies between 18.4 and 26.9 (with 2 stragglers near 16.1), and 3 fast galaxies near 33.0 thousand km/s. How many Gaussian components remain active when we allow up to $H = 6$ depends sharply on the Dirichlet concentration $\alpha_0$.
+
+### Exercise 4
+
+Section 22.4 constructs $\lambda \sim \text{Dirichlet}(\alpha_0, \dots, \alpha_0)$ by normalizing $H$ independent $\text{Gamma}(\alpha_0, 1)$ draws. Judith Rousseau and Kerrie Mengersen proved that in an over-fitted mixture where each component has $d$ free parameters ($d = 2$ for a univariate Gaussian's mean $\mu_h$ and variance $\sigma_h^2$), setting $\alpha_0 < d / 2 = 1$ asymptotically empties redundant components, whereas $\alpha_0 > d / 2$ splits true clusters across extra components.
+
+Check the prior weights on their own first. Replace the histogram in that chunk: set the seed to 1, draw 2,000 six-component prior vectors for `alpha_0 = 2` and `alpha_0 = 0.1` via `rgamma()`, sort the 6 weights in descending order (`rank` 1 to 6) within each draw, and print all 12 rows (`print(n = 12)`) of the median weight (`median_w`) and share of draws below 0.01 (`prop_below_01`), rounded to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-4
+#| echo: false
+learnr2::question(
+  "Replace the histogram in that chunk: set the seed to 1, draw 2,000 six-component prior vectors for alpha_0 = 2 and alpha_0 = 0.1 via rgamma(), sort the 6 weights in descending order (rank 1 to 6) within each draw, and print all 12 rows (print(n = 12)) of the median weight (median_w) and share of draws below 0.01 (prop_below_01), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-4-answer
+#| echo: true
+galaxies <- read_csv("data/galaxies.csv", show_col_types = FALSE) |>
+  mutate(vel = velocity_km_s / 1000)
+
+set.seed(1)
+bind_rows(
+  `alpha_0 = 2` = tibble(draw = rep(1:2000, each = 6), g = rgamma(12000, shape = 2, rate = 1)),
+  `alpha_0 = 0.1` = tibble(draw = rep(1:2000, each = 6), g = rgamma(12000, shape = 0.1, rate = 1)),
+  .id = "prior"
+) |>
+  mutate(weight = g / sum(g), .by = c(prior, draw)) |>
+  arrange(prior, draw, desc(weight)) |>
+  mutate(rank = row_number(), .by = c(prior, draw)) |>
+  summarize(
+    median_w = round(median(weight), 3),
+    prop_below_01 = round(mean(weight < 0.01), 3),
+    .by = c(prior, rank)
+  ) |>
+  print(n = 12)
+```
+
+###
+
+With $\alpha_0 = 2$ (prior sample size $6 \times 2 = 12$), even the smallest of the 6 prior weights has median 0.050 and falls below 1% in only 3.2% of draws. With $\alpha_0 = 0.1$ (prior sample size $0.6$), one or two components carry nearly all the mass (`median_w` of 0.803 and 0.155) while ranks 4, 5, and 6 sit below 1% in 79.2%, 96.6%, and 99.8% of draws.
+
+### Exercise 5
+
+Now fit the conjugate $H = 6$ Gaussian location-scale mixture of Section 22.3 (equations 22.11 and 22.12):
+$$
+y_i \mid z_i = h \sim \text{N}(\mu_h, \sigma_h^2), \qquad \mu_h \mid \sigma_h^2 \sim \text{N}(\mu_0, \kappa \sigma_h^2), \qquad \sigma_h^2 \sim \text{Inv-Gamma}(a_0, b_0),
+$$
+with weakly informative hyperparameters centered on the data's range ($\mu_0 = 21$, $\kappa = 6$, $a_0 = 3$, $b_0 = 10$, giving prior mean variance $b_0 / (a_0 - 1) = 5$).
+
+Replace the prior simulation in that chunk with `galaxies` and `run_galaxy_mixture()`, set the seed to 1, run 2,000 Gibbs iterations under both `alpha_0 = 2` (`"Dirichlet(2)"`) and `alpha_0 = 0.1` (`"Dirichlet(0.1)"`), and save the post-warmup draws (`iter > 500`) in `galaxy_draws` silently. Add a new chunk below it that prints the first 6 rows of `galaxy_draws`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-5
+#| echo: false
+learnr2::question(
+  "Replace the prior simulation in that chunk with galaxies and run_galaxy_mixture(), set the seed to 1, run 2,000 Gibbs iterations under both alpha_0 = 2 (\"Dirichlet(2)\") and alpha_0 = 0.1 (\"Dirichlet(0.1)\"), and save the post-warmup draws (iter > 500) in galaxy_draws silently. Add a new chunk below it that prints the first 6 rows of galaxy_draws. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-5-answer
+#| echo: true
+galaxies <- read_csv("data/galaxies.csv", show_col_types = FALSE) |>
+  mutate(vel = velocity_km_s / 1000)
+
+run_galaxy_mixture <- function(y, alpha_0, H = 6L, n_iter = 2000L,
+                               mu_0 = 21, kappa = 6, a_0 = 3, b_0 = 10) {
+  n <- length(y)
+  mu <- as.numeric(quantile(y, seq(0.1, 0.9, length.out = H)))
+  sigma2 <- rep(3.0, H)
+  lam <- rep(1 / H, H)
+
+  out_nh <- matrix(0L, nrow = n_iter, ncol = H)
+  out_lam <- matrix(0, nrow = n_iter, ncol = H)
+  out_mu <- matrix(0, nrow = n_iter, ncol = H)
+  out_sig <- matrix(0, nrow = n_iter, ncol = H)
+  u_rand <- matrix(runif(n_iter * n), nrow = n_iter, ncol = n)
+
+  for (t in seq_len(n_iter)) {
+    diff_mat <- outer(y, mu, "-")
+    log_p <- sweep(-0.5 * sweep(diff_mat^2, 2, sigma2, "/"), 2, log(lam) - 0.5 * log(sigma2), "+")
+    log_p <- log_p - do.call(pmax, as.data.frame(log_p))
+    p_mat <- exp(log_p)
+    c1 <- p_mat[, 1]
+    c2 <- c1 + p_mat[, 2]
+    c3 <- c2 + p_mat[, 3]
+    c4 <- c3 + p_mat[, 4]
+    c5 <- c4 + p_mat[, 5]
+    c6 <- c5 + p_mat[, 6]
+    u <- u_rand[t, ] * c6
+    z <- 1L + (u > c1) + (u > c2) + (u > c3) + (u > c4) + (u > c5)
+
+    nh <- tabulate(z, nbins = H)
+    for (h in seq_len(H)) {
+      if (nh[h] == 0L) {
+        sigma2[h] <- 1 / rgamma(1L, shape = a_0, rate = b_0)
+        mu[h] <- rnorm(1L, mean = mu_0, sd = sqrt(kappa * sigma2[h]))
+      } else {
+        yh <- y[z == h]
+        ybar <- mean(yh)
+        ss <- sum((yh - ybar)^2)
+        kappa_hat <- 1 / (1 / kappa + nh[h])
+        mu_hat <- kappa_hat * (mu_0 / kappa + nh[h] * ybar)
+        a_hat <- a_0 + nh[h] / 2
+        b_hat <- b_0 + 0.5 * (ss + (nh[h] / (1 + kappa * nh[h])) * (ybar - mu_0)^2)
+        sigma2[h] <- 1 / rgamma(1L, shape = a_hat, rate = b_hat)
+        mu[h] <- rnorm(1L, mean = mu_hat, sd = sqrt(kappa_hat * sigma2[h]))
+      }
+    }
+    g <- rgamma(H, shape = alpha_0 + nh, rate = 1)
+    lam <- g / sum(g)
+    out_nh[t, ] <- nh
+    out_lam[t, ] <- lam
+    out_mu[t, ] <- mu
+    out_sig[t, ] <- sqrt(sigma2)
+  }
+  tibble(
+    iter = rep(seq_len(n_iter), times = H),
+    h = rep(seq_len(H), each = n_iter),
+    nh = as.vector(out_nh),
+    lambda = as.vector(out_lam),
+    mu = as.vector(out_mu),
+    sigma = as.vector(out_sig)
+  ) |>
+    arrange(iter, h)
+}
+
+set.seed(1)
+galaxy_draws <- bind_rows(
+  `Dirichlet(2)` = run_galaxy_mixture(galaxies$vel, alpha_0 = 2),
+  `Dirichlet(0.1)` = run_galaxy_mixture(galaxies$vel, alpha_0 = 0.1),
+  .id = "prior"
+) |>
+  filter(iter > 500)
+
+galaxy_draws |>
+  slice_head(n = 6)
+```
+
+###
+
+Even in iteration 501 of `Dirichlet(2)`, all 6 components hold between 5 and 35 galaxies (`nh` summing to 82). Notice how an empty component (`nh == 0`) must draw $(\mu_h, \sigma_h^2)$ from a proper prior $P_0$: under an improper flat prior on $\sigma_h^2$, an unoccupied or single-galaxy component collapses to zero variance with infinite density.
+
+### Exercise 6
+
+Section 22.4 defines $H_n = \sum_{h=1}^H \mathbf{1}(n_h > 0)$, the number of occupied clusters in each posterior draw, and notes that counting components with non-trivial weight ($\lambda_h > 0.02$) guards against stray single-point allocations. Replace the `slice_head()` call in that last chunk with the posterior probability distribution of `H_n = sum(nh > 0)` under each `prior` (`prob` rounded to 3 decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-6
+#| echo: false
+learnr2::question(
+  "Replace the slice_head() call in that last chunk with the posterior probability distribution of H_n = sum(nh > 0) under each prior (prob rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-6-answer
+#| echo: true
+galaxy_draws |>
+  summarize(H_n = sum(nh > 0), .by = c(prior, iter)) |>
+  count(prior, H_n) |>
+  mutate(prob = round(n / sum(n), 3), .by = prior)
+```
+
+###
+
+Under `Dirichlet(2)`, 95.7% of posterior draws populate all $H_n = 6$ components and 100% populate at least 5, forcing the 82 galaxies across redundant clusters. Under `Dirichlet(0.1)`, 78.2% of draws leave just 3 or 4 occupied clusters (`0.273` at $H_n = 3$ and `0.509` at $H_n = 4$), and 84.0% of draws give at most 3 or 4 components weight above 0.02.
+
+### Exercise 7
+
+Because raw component indices $h = 1, \dots, 6$ are exchangeable and switch freely, Section 22.4 summarizes component weights by sorting $\lambda_{(1)} \ge \lambda_{(2)} \ge \dots \ge \lambda_{(6)}$ within every iteration. Replace the code in that last chunk so that it sorts `galaxy_draws` by descending `lambda` within `(prior, iter)`, assigns `rank = row_number()`, and prints all 12 rows (`print(n = 12)`) of the posterior `median`, central 95% interval (`lower`, `upper`), and `empty_share = mean(nh == 0)`, all rounded to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-7
+#| echo: false
+learnr2::question(
+  "Replace the code in that last chunk so that it sorts galaxy_draws by descending lambda within (prior, iter), assigns rank = row_number(), and prints all 12 rows (print(n = 12)) of the posterior median, central 95% interval (lower, upper), and empty_share = mean(nh == 0), all rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-7-answer
+#| echo: true
+galaxy_draws |>
+  arrange(prior, iter, desc(lambda)) |>
+  mutate(rank = row_number(), .by = c(prior, iter)) |>
+  summarize(
+    median = round(median(lambda), 3),
+    lower = round(quantile(lambda, 0.025), 3),
+    upper = round(quantile(lambda, 0.975), 3),
+    empty_share = round(mean(nh == 0), 3),
+    .by = c(prior, rank)
+  ) |>
+  print(n = 12)
+```
+
+###
+
+`Dirichlet(2)` fractures the dominant core across several medium components (`median` weights of 0.356, 0.236, 0.154, 0.108, 0.077, and 0.046), leaving even rank 6 empty in just 3.9% of draws. `Dirichlet(0.1)` puts median 0.763 on the main core, 0.133 and 0.066 on the secondary groups, 0.026 on rank 4, and 0.000 on ranks 5 and 6 (completely empty in 77.4% and 97.3% of draws).
+
+### Exercise 8
+
+Where do those 3 or 4 active clusters sit under `Dirichlet(0.1)`? Conditioning on $H_n = 3$ and $H_n = 4$ as Section 22.4 recommends and ordering the occupied components from lowest to highest `mu`, replace the code in that chunk to summarize `draws = n()`, `med_mu = round(median(mu), 2)`, `med_sigma = round(median(sigma), 2)`, `med_weight = round(median(lambda), 3)`, and `med_count = median(nh)` by `(H_n, cluster)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-8
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to filter galaxy_draws to prior == \"Dirichlet(0.1)\" and nh > 0, compute H_n = n() by iter, keep H_n %in% c(3, 4), order by mu within iter to assign cluster = row_number(), and summarize draws = n(), med_mu = round(median(mu), 2), med_sigma = round(median(sigma), 2), med_weight = round(median(lambda), 3), and med_count = median(nh) by (H_n, cluster). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-8-answer
+#| echo: true
+galaxy_draws |>
+  filter(prior == "Dirichlet(0.1)", nh > 0) |>
+  mutate(H_n = n(), .by = iter) |>
+  filter(H_n %in% c(3, 4)) |>
+  arrange(iter, mu) |>
+  mutate(cluster = row_number(), .by = iter) |>
+  summarize(
+    draws = n(),
+    med_mu = round(median(mu), 2),
+    med_sigma = round(median(sigma), 2),
+    med_weight = round(median(lambda), 3),
+    med_count = median(nh),
+    .by = c(H_n, cluster)
+  )
+```
+
+###
+
+In all 410 three-cluster draws, the occupied components recover the slow group at 10.01 thousand km/s (7 galaxies), the Corona Borealis core at 21.30 (71 galaxies), and the fast tail at 31.42 (3 galaxies). In the 763 four-cluster draws, the outer clusters stay anchored at 10.10 (7 galaxies) and 31.83 (3 galaxies) while the wide central core divides into two overlapping sub-components around 20.47 and 21.97.
+
+### Exercise 9
+
+Section 22.3 emphasizes that the predictive mixture density $g(y) = \sum_{h=1}^6 \lambda_h \text{N}(y \mid \mu_h, \sigma_h^2)$ is invariant to component permutations, so averaging $g(y)$ across Gibbs draws requires no relabeling at all. Replace the code in that chunk to evaluate $g(y)$ on `vel = seq(7, 37, by = 0.25)` across `iter <= 1000` and overlay the posterior mean density curves (`color = prior`) on a density-scaled histogram of `galaxies$vel` (`binwidth = 1`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-9
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk to evaluate g(y) on vel = seq(7, 37, by = 0.25) across iter <= 1000 and overlay the posterior mean density curves (color = prior) on a density-scaled histogram of galaxies$vel (binwidth = 1). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-9-answer
+#| echo: true
+#| fig-alt: "Histogram of galaxy velocities on a density scale from 7 to 37 thousand km/s overlaid with two smooth multimodal posterior mean density curves for Dirichlet(0.1) and Dirichlet(2). Both curves show a bump near 10, a tall central peak near 21 reaching about 0.16 for Dirichlet(0.1) and 0.145 for Dirichlet(2), and a small bump near 32."
+dens_grid <- galaxy_draws |>
+  filter(iter <= 1000) |>
+  cross_join(tibble(vel = seq(7, 37, by = 0.25))) |>
+  summarize(
+    g = sum(lambda * dnorm(vel, mean = mu, sd = sigma)),
+    .by = c(prior, iter, vel)
+  ) |>
+  summarize(mean_g = mean(g), .by = c(prior, vel))
+
+ggplot() +
+  geom_histogram(
+    data = galaxies,
+    aes(x = vel, y = after_stat(density)),
+    binwidth = 1,
+    fill = "grey85",
+    color = "white"
+  ) +
+  geom_line(data = dens_grid, aes(x = vel, y = mean_g, color = prior), linewidth = 0.9)
+```
+
+###
+
+Both priors trace nearly the same multimodal density curve—bumps near 9.8 and 32.5 thousand km/s flanking a tall peak of 0.161 (`Dirichlet(0.1)`) or 0.145 (`Dirichlet(2)`) near 21.25—because summing six overlapping Gaussians mimics summing three or four distinct ones. What changes dramatically between the two priors is whether individual components represent distinct clusters or redundant pieces of the same core.
+
+### Exercise 10
+
+Make that contrast in component parsimony the second visual of your report. Replace the density plot in that chunk with a point-and-interval chart (`geom_pointrange()` with `position = position_dodge(width = 0.35)`) showing the posterior median and central 95% interval of the ordered weights $\lambda_{(1)}, \dots, \lambda_{(6)}$ (`rank` 1 to 6 on the x-axis, colored by `prior`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-10
+#| echo: false
+learnr2::question(
+  "Replace the density plot in that chunk with a point-and-interval chart (geom_pointrange() with position = position_dodge(width = 0.35)) showing the posterior median and central 95% interval of the ordered weights lambda_(1) through lambda_(6) (rank 1 to 6 on the x-axis, colored by prior). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-10-answer
+#| echo: true
+#| fig-alt: "Point-and-interval chart of ordered posterior mixture weights from rank 1 to rank 6 on the x-axis and weight from 0 to above 0.9 on the y-axis, comparing Dirichlet(0.1) and Dirichlet(2). Dirichlet(0.1) starts high at 0.76 on rank 1 and drops to zero at ranks 5 and 6, whereas Dirichlet(2) steps down gradually from 0.36 at rank 1 to 0.05 at rank 6."
+galaxy_draws |>
+  arrange(prior, iter, desc(lambda)) |>
+  mutate(rank = row_number(), .by = c(prior, iter)) |>
+  summarize(
+    median = median(lambda),
+    lower = quantile(lambda, 0.025),
+    upper = quantile(lambda, 0.975),
+    .by = c(prior, rank)
+  ) |>
+  ggplot(aes(x = rank, y = median, ymin = lower, ymax = upper, color = prior)) +
+  geom_pointrange(position = position_dodge(width = 0.35))
+```
+
+###
+
+Under `Dirichlet(0.1)`, rank 1 concentrates around 0.763 (`[0.429, 0.916]`) and ranks 5 and 6 collapse right onto zero, whereas `Dirichlet(2)` forces positive weight onto every single rank from 1 through 6.
+
+### Exercise 11
+
+Improve the plot for publication in `analysis.html`. Format the y-axis as percentages with **[scales](https://scales.r-lib.org/)** (`scales::label_percent()`), label integer ranks `1:6` on the x-axis, add a dashed horizontal reference line at 0%, give the legend a clear title, and add a Title Case title, a takeaway subtitle stating the Rousseau–Mengersen pruning result, axis labels, a source caption, and `theme_minimal()`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Format the y-axis as percentages with scales::label_percent(), label integer ranks 1:6 on the x-axis, add a dashed horizontal reference line at 0%, give the legend a clear title, and add a Title Case title, a takeaway subtitle stating the Rousseau-Mengersen pruning result, axis labels, a source caption, and theme_minimal(). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: over-fitted-mixtures-and-dirichlet-priors-on-galaxy-velocities-11-answer
+#| echo: true
+#| fig-alt: "Point-and-interval chart of ordered posterior mixture weights from 0% to above 90% across component ranks 1 through 6 for 82 Corona Borealis galaxies under H = 6 Gaussian components, comparing Dirichlet(0.1) and Dirichlet(2). Under Dirichlet(0.1), components 5 and 6 sit at 0% median weight so 3 to 4 active clusters carry essentially all probability, while Dirichlet(2) spreads 4.6% to 35.6% weight across all 6 components."
+galaxy_draws |>
+  arrange(prior, iter, desc(lambda)) |>
+  mutate(rank = row_number(), .by = c(prior, iter)) |>
+  summarize(
+    median = median(lambda),
+    lower = quantile(lambda, 0.025),
+    upper = quantile(lambda, 0.975),
+    .by = c(prior, rank)
+  ) |>
+  ggplot(aes(x = rank, y = median, ymin = lower, ymax = upper, color = prior)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey60") +
+  geom_pointrange(position = position_dodge(width = 0.35)) +
+  scale_x_continuous(breaks = 1:6) +
+  scale_y_continuous(labels = scales::label_percent()) +
+  theme_minimal() +
+  labs(
+    title = "Ordered Posterior Mixture Weights for 82 Galaxy Velocities (H = 6)",
+    subtitle = "A sparse Dirichlet(0.1) prior empties components 5 and 6 to 0% so 3 to 4 clusters\ncarry the mass, whereas Dirichlet(2) splits the data across all 6 Gaussians",
+    x = "Mixture component rank (ordered from largest to smallest weight)",
+    y = "Posterior component weight",
+    color = "Weight prior",
+    caption = "Medians and central 95% intervals from 1,500 post-warmup Gibbs draws\nSource: Roeder (1990), Bayesian Data Analysis, 3rd edition, Section 22.4"
+  )
+```
+
+###
+
+Setting $\alpha_0 = 0.1 < d / 2$ lets a single $H = 6$ Gibbs run propagate uncertainty over 3 versus 4 velocity clusters while zeroing out components 5 and 6, avoiding fragile model-selection loops across separate fits for each $H$. Letting $H \to \infty$ with total prior concentration held fixed leads directly to the Dirichlet process mixtures of Chapter 23.
+
+## Summary
+
+This tutorial covered Chapter 22: Finite Mixture Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how latent component indicators reduce finite mixture inference to conjugate Gibbs steps, why label switching corrupts raw multi-chain summaries under symmetric priors and how positivity constraints or permutation-invariant densities solve it, how posterior predictive checks catch person-level heterogeneity missed by a shared mixing weight, and how sparse symmetric Dirichlet priors prune redundant components in over-fitted mixtures.
+
+For the full hierarchical mixture analysis of schizophrenic reaction times, read Thomas Belin and Donald Rubin's "[The Analysis of Repeated-Measures Data on Schizophrenic Reaction Times Using Mixture Models](https://doi.org/10.1002/sim.4780140805)," in *Statistics in Medicine*. For the Corona Borealis galaxy velocities, read Kathryn Roeder's "[Density Estimation with Confidence Sets Exemplified by Superclusters and Voids in the Galaxies](https://doi.org/10.1080/01621459.1990.10474918)," in *Journal of the American Statistical Association*, and for the theory of emptying redundant clusters when $\alpha_0 < d / 2$, read Judith Rousseau and Kerrie Mengersen's "[Asymptotic Behaviour of the Posterior Distribution in Overfitted Mixture Models](https://doi.org/10.1111/j.1467-9868.2011.00781.x)," in *Journal of the Royal Statistical Society: Series B*.
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/finite-mixture-models/blob/main/analysis.qmd
+```
+
+###
+
+Section 22.1 contrasts two views of finite mixtures: genuine latent subpopulations versus flexible nonparametric approximations built out of simple Gaussian kernels. Your two plots reflect both roles—testing substantive psychological theory on attentional lapses in the first, and estimating multimodal galaxy structure without pre-committing to a cluster count in the second.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/finite-mixture-models/
+```
+
+###
+
+Section 22.5 extends the same latent-indicator recipe to supervised classification and joint $(y_i, x_i)$ mixture regression, inducing nonlinear regression curves whose slopes and residual variances adapt smoothly across predictor space.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "finite-mixture-models")
+```

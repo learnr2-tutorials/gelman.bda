@@ -1,0 +1,1341 @@
+---
+title: "Parametric Nonlinear Models"
+subtitle: "Four-parameter calibration for serial dilution assays, and a geometry-based model for golf putting."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 19
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+dilution <- read_csv("data/dilution.csv", show_col_types = FALSE)
+golf <- read_csv("data/golf.csv", show_col_types = FALSE)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 19: Parametric Nonlinear Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how to build and fit models in which predictors and parameters combine through saturation curves or physical geometry rather than a linear predictor, how joint Bayesian calibration avoids the failures of point-by-point curve inversion near a detection floor, and how a one-parameter angle model outperforms logistic regression on 5,988 professional golf putts.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `nonlinear-models`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Parametric Nonlinear Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named nonlinear-models. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Parametric Nonlinear Models\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Generalized linear models wrap a linear predictor $X\beta$ inside a single link function, which keeps coefficients additive on the link scale. Parametric nonlinear models drop that linear core whenever scientific structure calls for asymptotes, ratios, differential equations, or trigonometric thresholds, while keeping the three Bayesian steps of specifying a full probability model, sampling the posterior, and checking predictions against data.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+```
+
+###
+
+We will summarize draws and grids with **[dplyr](https://dplyr.tidyverse.org/)** and **[tidyr](https://tidyr.tidyverse.org/)**, maximize log-posteriors with base R's `optim()`, and graph fitted curves with **[ggplot2](https://ggplot2.tidyverse.org/)**. Section 19.2's four-compartment toxicokinetic model for inhaled perchloroethylene solves fifteen coupled differential equations per subject inside a block Metropolis-within-Gibbs sampler, or today in [Stan](https://mc-stan.org/), using the same log-parameterized posterior recipe we build here.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `nonlinear-models` repo. Download `dilution.csv` into it from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/nonlinear-models/data/dilution.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the nonlinear-models repo. Download dilution.csv into it from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/nonlinear-models/data/dilution.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+dilution.csv
+```
+
+###
+
+`dilution.csv` contains 96 optical color readings from an enzyme-linked immunosorbent assay (ELISA) plate measuring cockroach allergen levels in dust from the homes of asthma patients, converted from `dilution.dat` on the book's [data page](https://sites.stat.columbia.edu/gelman/book/data/). Sixteen wells hold serial dilutions of a known calibration standard starting at concentration 0.64, and 80 wells hold ten household samples diluted at factors of 1, 1/3, 1/9, and 1/27 in duplicate.
+
+## Four-parameter calibration for serial dilution assays
+
+Colorimetric assays lose sensitivity at both extremes: tiny allergen concentrations barely tint the well above background, while high concentrations saturate the dye. Diluting every sample across several factors gives at least a few wells a chance to land on the steep middle of the response curve. Section 19.1 models expected optical density at concentration $c$ with a four-parameter logistic curve,
+
+$$
+g(c, \beta) = \beta_1 + \frac{\beta_2}{1 + (c / \beta_3)^{-\beta_4}},
+$$
+
+and normal measurement noise whose standard deviation scales with expected signal level around a reference intensity $A = 30$:
+
+$$
+y_i \mid c_i, \beta, \alpha, \sigma_y \sim \text{N}\!\left(g(c_i, \beta),\; \left(\frac{g(c_i, \beta)}{30}\right)^{2\alpha} \sigma_y^2\right).
+$$
+
+Here $\beta_1 > 0$ is the background reading at zero concentration, $\beta_2 > 0$ is the gain to upper saturation, $\beta_3 > 0$ is the midpoint concentration, $\beta_4 > 0$ controls steepness, $\alpha \in (0, 1)$ governs how fast error grows with intensity, and $\sigma_y > 0$ is the noise standard deviation when $g(c_i, \beta) = 30$.
+
+### Exercise 1
+
+Start a new chunk that reads `data/dilution.csv` into a tibble named `dilution`, keeping the message about column types out of the rendered page, and prints `dilution`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/dilution.csv into a tibble named dilution, keeping the message about column types out of the rendered page, and prints dilution. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-1-answer
+#| echo: true
+dilution <- read_csv("data/dilution.csv", show_col_types = FALSE)
+
+dilution
+```
+
+###
+
+Each row is one well on the 8-by-12 plate, with `known_conc` missing (`NA`) for the 80 household wells (`Unknown 1` through `Unknown 10`) whose undiluted concentrations $\omega_1, \dots, \omega_{10}$ we want to infer. For `Unknown 1`, the duplicate readings drop from 43.6 and 38.1 undiluted (`dilution` = 1) down to 13.1 and 14.6 at `dilution` = 1/27 (`0.0370`).
+
+### Exercise 2
+
+In that chunk, replace the printing with a summary of the `Standard` rows grouped by `known_conc` and `dilution`: the well count `n`, the mean reading `mean_y`, and the absolute difference between the two duplicate wells `rep_gap`, rounded to two decimal places and ordered from lowest to highest `known_conc`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-2
+#| echo: false
+learnr2::question(
+  "In that chunk, replace the printing with a summary of the Standard rows grouped by known_conc and dilution: the well count n, the mean reading mean_y, and the absolute difference between the two duplicate wells rep_gap, rounded to two decimal places and ordered from lowest to highest known_conc. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-2-answer
+#| echo: true
+dilution <- read_csv("data/dilution.csv", show_col_types = FALSE)
+
+dilution |>
+  filter(sample == "Standard") |>
+  summarize(n = n(),
+            mean_y = round(mean(y), 2),
+            rep_gap = round(abs(diff(y)), 2),
+            .by = c(known_conc, dilution)) |>
+  arrange(known_conc)
+```
+
+###
+
+At zero concentration (`known_conc` = 0), the two blank wells average 14.4 and differ by just 0.50 optical units, whereas at top concentration 0.64 they average 112 and differ by 19.6 units. Equal-variance least squares (`alpha` = 0) would let those noisy top wells dominate the fit and overstate how noisy low-concentration readings really are.
+
+### Exercise 3
+
+Replace that summary with a table for `Unknown 8` and `Unknown 9` grouped by `sample` and `dilution`, showing the first duplicate `rep_1`, the second duplicate `rep_2`, and their average `mean_y`, each rounded to two decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-3
+#| echo: false
+learnr2::question(
+  "Replace that summary with a table for Unknown 8 and Unknown 9 grouped by sample and dilution, showing the first duplicate rep_1, the second duplicate rep_2, and their average mean_y, each rounded to two decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-3-answer
+#| echo: true
+dilution <- read_csv("data/dilution.csv", show_col_types = FALSE)
+
+dilution |>
+  filter(sample %in% c("Unknown 8", "Unknown 9")) |>
+  summarize(rep_1 = round(first(y), 2),
+            rep_2 = round(last(y), 2),
+            mean_y = round(mean(y), 2),
+            .by = c(sample, dilution))
+```
+
+###
+
+Every well of `Unknown 8` sits below 25.0, the lowest reading among nonzero standards, so conventional laboratory software flags all eight readings as below the detection limit and reports nothing. Yet `mean_y` steps cleanly down from 19.3 (undiluted) to 15.9 (at 1/3) to 14.8 (at 1/9) before hitting background noise near 15.2 (at 1/27), showing genuine allergen signal in the first six wells.
+
+### Exercise 4
+
+Replace that table with a scatterplot of the 16 `Standard` wells, putting `known_conc` on the x-axis and `y` on the y-axis, with `size = 2.5` and `alpha = 0.7`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-4
+#| echo: false
+learnr2::question(
+  "Replace that table with a scatterplot of the 16 Standard wells, putting known_conc on the x-axis and y on the y-axis, with size = 2.5 and alpha = 0.7. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-4-answer
+#| echo: true
+#| fig-alt: "Scatterplot of 16 standard calibration wells, with known concentration from 0 to 0.64 on the x-axis and optical reading y from about 14 to 121 on the y-axis. Duplicate pairs climb steeply from 14 at concentration 0 to 93 at 0.16 before bending toward a plateau near 112 at 0.32 and 0.64, with wider vertical gaps between duplicates at higher concentrations."
+dilution <- read_csv("data/dilution.csv", show_col_types = FALSE)
+
+dilution |>
+  filter(sample == "Standard") |>
+  ggplot(aes(x = known_conc, y = y)) +
+  geom_point(size = 2.5, alpha = 0.7)
+```
+
+###
+
+Optical density rises steeply between concentrations 0 and 0.16 (from 14.4 to 93.0) and then flattens between 0.32 and 0.64 (from 110 to 112) as the dye nears saturation. Meanwhile, the vertical spread between paired points widens visibly from left to right.
+
+### Exercise 5
+
+Delete the plot code so the first chunk only reads `dilution`. Start a new chunk that fits the calibration curve and variance model to the 16 `Standard` rows alone, mimicking standard two-stage calibration. Parameterize $(\log \beta_1, \log \beta_2, \log \beta_3, \log \beta_4, \text{logit}(\alpha), \log \sigma_y)$ on the unconstrained real line with flat priors on $\log \beta_k$, a $\text{Uniform}(0, 1)$ prior on $\alpha$ (adding Jacobian $\log \alpha + \log(1 - \alpha)$), and a $\text{Uniform}(0, \infty)$ prior on $\sigma_y$ (adding $\log \sigma_y$). Maximize this log-posterior with `optim(..., method = "BFGS")` starting from `c(log(14.5), log(100), log(0.05), log(1.3), qlogis(0.8), log(2))`, save `b_std <- exp(std_fit$par[1:4])`, and print a one-row tibble of the six estimated parameters. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-5
+#| echo: false
+learnr2::question(
+  "Delete the plot code so the first chunk only reads dilution. Start a new chunk that fits the calibration curve and variance model to the 16 Standard rows alone, mimicking standard two-stage calibration. Parameterize (log beta_1, log beta_2, log beta_3, log beta_4, logit(alpha), log sigma_y) on the unconstrained real line with flat priors on log beta_k, a Uniform(0, 1) prior on alpha (adding Jacobian log alpha + log(1 - alpha)), and a Uniform(0, Inf) prior on sigma_y (adding log sigma_y). Maximize this log-posterior with optim(..., method = \"BFGS\") starting from c(log(14.5), log(100), log(0.05), log(1.3), qlogis(0.8), log(2)), save b_std <- exp(std_fit$par[1:4]), and print a one-row tibble of the six estimated parameters. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-5-answer
+#| echo: true
+standards <- filter(dilution, sample == "Standard")
+
+log_post_std <- function(par) {
+  b <- exp(par[1:4])
+  alpha <- plogis(par[5])
+  sigma_y <- exp(par[6])
+  mu <- b[1] + b[2] / (1 + (standards$known_conc / b[3])^(-b[4]))
+  sd_y <- (mu / 30)^alpha * sigma_y
+  sum(dnorm(standards$y, mean = mu, sd = sd_y, log = TRUE)) +
+    log(alpha) + log(1 - alpha) + par[6]
+}
+
+std_fit <- optim(
+  c(log(14.5), log(100), log(0.05), log(1.3), qlogis(0.8), log(2)),
+  \(p) -log_post_std(p),
+  method = "BFGS"
+)
+
+b_std <- exp(std_fit$par[1:4])
+
+tibble(beta1 = round(b_std[1], 2),
+       beta2 = round(b_std[2], 2),
+       beta3 = round(b_std[3], 4),
+       beta4 = round(b_std[4], 3),
+       alpha = round(plogis(std_fit$par[5]), 3),
+       sigma_y = round(exp(std_fit$par[6]), 2))
+```
+
+###
+
+Fitted to the 16 standards alone, the background floor is $\hat{\beta}_1 = 14.3$ (`14.35`), the saturation gain is $\hat{\beta}_2 = 112$, the midpoint concentration is $\hat{\beta}_3 = 0.0781$, and the slope exponent is $\hat{\beta}_4 = 1.05$. At $c = 0$, `(0 / b[3])^(-b[4])` evaluates to `Inf` in R, so `b[2] / (1 + Inf)` cleanly returns 0 without a special case.
+
+### Exercise 6
+
+Solving $y_i = \hat{\beta}_1 + \hat{\beta}_2 / \{1 + (c_i / \hat{\beta}_3)^{-\hat{\beta}_4}\}$ for well concentration $c_i$ gives standard laboratory curve inversion:
+
+$$
+\hat{c}_i = \hat{\beta}_3 \left(\frac{y_i - \hat{\beta}_1}{\hat{\beta}_1 + \hat{\beta}_2 - y_i}\right)^{1 / \hat{\beta}_4}, \qquad \hat{\omega}_i = \frac{\hat{c}_i}{d_i}.
+$$
+
+In that chunk, replace the printed parameter tibble with `naive_wells`, filtering `dilution` to non-standards and computing `well_conc` (set to `NA` whenever $y_i \le \hat{\beta}_1$ or $y_i \ge \hat{\beta}_1 + \hat{\beta}_2$) and `est_conc = well_conc / dilution`. Display the eight rows of `Unknown 8` with `dilution` rounded to 4 decimal places, `y` to 2, `well_conc` to 5, and `est_conc` to 4. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-6
+#| echo: false
+learnr2::question(
+  "Solving y_i = beta_1 + beta_2 / (1 + (c_i / beta_3)^(-beta_4)) for well concentration c_i gives standard laboratory curve inversion: c_i = beta_3 * ((y_i - beta_1) / (beta_1 + beta_2 - y_i))^(1 / beta_4), and omega_i = c_i / d_i. In that chunk, replace the printed parameter tibble with naive_wells, filtering dilution to non-standards and computing well_conc (set to NA whenever y_i <= beta_1 or y_i >= beta_1 + beta_2) and est_conc = well_conc / dilution. Display the eight rows of Unknown 8 with dilution rounded to 4 decimal places, y to 2, well_conc to 5, and est_conc to 4. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-6-answer
+#| echo: true
+naive_wells <- dilution |>
+  filter(sample != "Standard") |>
+  mutate(
+    well_conc = if_else(
+      y > b_std[1] & y < b_std[1] + b_std[2],
+      b_std[3] * ((y - b_std[1]) / (b_std[1] + b_std[2] - y))^(1 / b_std[4]),
+      NA_real_
+    ),
+    est_conc = well_conc / dilution
+  )
+
+naive_wells |>
+  filter(sample == "Unknown 8") |>
+  transmute(sample,
+            dilution = round(dilution, 4),
+            y = round(y, 2),
+            well_conc = round(well_conc, 5),
+            est_conc = round(est_conc, 4))
+```
+
+###
+
+Across the first six wells of `Unknown 8`, `est_conc` stays tightly clustered between 0.0033 and 0.0045, confirming a small positive concentration. At `dilution` = 1/27 (`0.0370`), curve inversion fails in both directions: the reading of 14.3 (`14.27`) dips below $\hat{\beta}_1 = 14.35$ and becomes `NA`, while its partner at 16.1 (`16.06`) sits slightly above background and gets multiplied by 27, blowing `est_conc` up tenfold to 0.0398.
+
+### Exercise 7
+
+Delete the lines that print `Unknown 8` so that chunk defines `standards`, `std_fit`, `b_std`, and `naive_wells` silently. Start a new chunk that summarizes `naive_wells` by `sample` into `n_valid` (count of non-missing `est_conc`), `naive_mean`, `naive_min`, and `naive_max` (each rounded to 4 decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-7
+#| echo: false
+learnr2::question(
+  "Delete the lines that print Unknown 8 so that chunk defines standards, std_fit, b_std, and naive_wells silently. Start a new chunk that summarizes naive_wells by sample into n_valid (count of non-missing est_conc), naive_mean, naive_min, and naive_max (each rounded to 4 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-7-answer
+#| echo: true
+naive_wells |>
+  summarize(n_valid = sum(!is.na(est_conc)),
+            naive_mean = round(mean(est_conc, na.rm = TRUE), 4),
+            naive_min = round(min(est_conc, na.rm = TRUE), 4),
+            naive_max = round(max(est_conc, na.rm = TRUE), 4),
+            .by = sample)
+```
+
+###
+
+Four samples (`Unknown 1`, `Unknown 2`, `Unknown 5`, and `Unknown 8`) lose a diluted well below $\hat{\beta}_1$, and every low-concentration sample suffers an upward spike at 1/27 when background noise is multiplied by 27. For `Unknown 8`, that single 0.0398 outlier drags `naive_mean` to 0.0091, more than double every one of its six informative wells.
+
+### Exercise 8
+
+Now fit Section 19.1's joint Bayesian model to all 96 wells at once. Replace the code in that chunk so it creates `unk_names <- paste("Unknown", 1:10)` and `plate <- mutate(dilution, unk_id = match(sample, unk_names))`, defines `log_post_plate(par)` over all 16 unconstrained parameters (`par[1:4]` = $\log \beta_1, \dots, \log \beta_4$, `par[5]` = $\text{logit}(\alpha)$, `par[6]` = $\log \sigma_y$, `par[7:16]` = $\log \omega_1, \dots, \log \omega_{10}$) with weakly informative positive log-normal priors $\log \omega_j \sim \text{N}(\log 0.05, 3^2)$, maximizes with `optim(..., method = "BFGS", hessian = TRUE, control = list(maxit = 1000))`, sets the seed to 1, and draws 4,000 posterior vectors `plate_draws` from the normal approximation at the mode using `chol(solve(joint_fit$hessian))`. Print the median and central 50% and 95% intervals of `beta1`, `beta2`, `beta3`, `beta4`, `alpha`, and `sigma_y`, rounded to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-8
+#| echo: false
+learnr2::question(
+  "Now fit Section 19.1's joint Bayesian model to all 96 wells at once. Replace the code in that chunk so it creates unk_names <- paste(\"Unknown\", 1:10) and plate <- mutate(dilution, unk_id = match(sample, unk_names)), defines log_post_plate(par) over all 16 unconstrained parameters (par[1:4] = log beta_1..4, par[5] = logit(alpha), par[6] = log sigma_y, par[7:16] = log omega_1..10) with weakly informative positive log-normal priors log omega_j ~ N(log 0.05, 3^2), maximizes with optim(..., method = \"BFGS\", hessian = TRUE, control = list(maxit = 1000)), sets the seed to 1, and draws 4,000 posterior vectors plate_draws from the normal approximation at the mode using chol(solve(joint_fit$hessian)). Print the median and central 50% and 95% intervals of beta1, beta2, beta3, beta4, alpha, and sigma_y, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-8-answer
+#| echo: true
+unk_names <- paste("Unknown", 1:10)
+plate <- mutate(dilution, unk_id = match(sample, unk_names))
+
+log_post_plate <- function(par) {
+  b <- exp(par[1:4])
+  alpha <- plogis(par[5])
+  sigma_y <- exp(par[6])
+  omega <- exp(par[7:16])
+  conc <- if_else(is.na(plate$unk_id),
+                  plate$known_conc,
+                  plate$dilution * omega[plate$unk_id])
+  mu <- b[1] + b[2] / (1 + (conc / b[3])^(-b[4]))
+  sd_y <- (mu / 30)^alpha * sigma_y
+  sum(dnorm(plate$y, mean = mu, sd = sd_y, log = TRUE)) +
+    sum(dnorm(par[7:16], mean = log(0.05), sd = 3, log = TRUE)) +
+    log(alpha) + log(1 - alpha) + par[6]
+}
+
+joint_fit <- optim(
+  c(log(14.7), log(100), log(0.054), log(1.34),
+    qlogis(0.9), log(2.2), rep(log(0.03), 10)),
+  \(p) -log_post_plate(p),
+  method = "BFGS",
+  hessian = TRUE,
+  control = list(maxit = 1000)
+)
+
+set.seed(1)
+plate_draws <- sweep(
+  matrix(rnorm(4000 * 16), nrow = 4000) %*% chol(solve(joint_fit$hessian)),
+  2,
+  joint_fit$par,
+  "+"
+)
+
+tibble(beta1 = exp(plate_draws[, 1]),
+       beta2 = exp(plate_draws[, 2]),
+       beta3 = exp(plate_draws[, 3]),
+       beta4 = exp(plate_draws[, 4]),
+       alpha = plogis(plate_draws[, 5]),
+       sigma_y = exp(plate_draws[, 6])) |>
+  pivot_longer(everything(), names_to = "parameter") |>
+  reframe(level = c(0.50, 0.95),
+          median = round(median(value), 3),
+          lower = round(quantile(value, (1 - level) / 2), 3),
+          upper = round(quantile(value, (1 + level) / 2), 3),
+          .by = parameter)
+```
+
+###
+
+Pooling all 96 wells shifts the posterior medians to $\beta_1 = 14.7$, $\beta_2 = 99.0$, $\beta_3 = 0.054$, $\beta_4 = 1.36$, $\alpha = 0.953$, and $\sigma_y = 2.05$, matching the book's Gibbs-sampled medians (`14.7`, `99.7`, `0.054`, `1.34`, `0.97`, and `2.2`). The 80 unknown wells sharpen the calibration curve itself because their 40 duplicate pairs and ten three-fold dilution ladders tightly constrain background intensity, curve steepness, and $\alpha$.
+
+### Exercise 9
+
+In that chunk, replace the calibration parameter table so it saves `bayes_unknowns`, containing the posterior `median`, `lower`, and `upper` bounds at levels `0.50` and `0.95` for all ten unknown concentrations `exp(plate_draws[, 7:16])`. Then join the 95% rows of `bayes_unknowns` with `naive_wells`'s `naive_mean` and `naive_max` and print all 10 samples rounded to 4 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-9
+#| echo: false
+learnr2::question(
+  "In that chunk, replace the calibration parameter table so it saves bayes_unknowns, containing the posterior median, lower, and upper bounds at levels 0.50 and 0.95 for all ten unknown concentrations exp(plate_draws[, 7:16]). Then join the 95% rows of bayes_unknowns with naive_wells's naive_mean and naive_max and print all 10 samples rounded to 4 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-9-answer
+#| echo: true
+bayes_unknowns <- as_tibble(
+  exp(plate_draws[, 7:16]),
+  .name_repair = ~ unk_names
+) |>
+  pivot_longer(everything(), names_to = "sample", values_to = "conc") |>
+  reframe(level = c(0.50, 0.95),
+          median = median(conc),
+          lower = quantile(conc, (1 - level) / 2),
+          upper = quantile(conc, (1 + level) / 2),
+          .by = sample)
+
+bayes_unknowns |>
+  filter(level == 0.95) |>
+  left_join(
+    summarize(naive_wells,
+              naive_mean = mean(est_conc, na.rm = TRUE),
+              naive_max = max(est_conc, na.rm = TRUE),
+              .by = sample),
+    by = "sample"
+  ) |>
+  transmute(sample,
+            bayes_med = round(median, 4),
+            bayes_low = round(lower, 4),
+            bayes_high = round(upper, 4),
+            naive_mean = round(naive_mean, 4),
+            naive_max = round(naive_max, 4))
+```
+
+###
+
+Joint Bayesian inference pins `Unknown 8` to a posterior median of 0.0059 with a strictly positive, right-skewed 95% interval of `[0.0043, 0.0081]` (0.0016 below the median versus 0.0022 above). Instead of dividing background noise by `1/27`, the likelihood automatically weights each well by its local curve slope $d_i g'(d_i \omega_j, \beta)$ relative to $(g / 30)^\alpha \sigma_y$, giving flat 1/27 wells near background almost zero influence.
+
+### Exercise 10
+
+Delete the `bayes_unknowns |> filter(...)` comparison table at the bottom of that chunk so it silently creates `plate`, `joint_fit`, `plate_draws`, and `bayes_unknowns`. Start a new chunk to check model fit as in Figure 19.5: compute posterior median parameter values across the columns of `plate_draws`, calculate expected reading `y_hat`, noise `sd_hat`, and standardized residual `z = (y - y_hat) / sd_hat` for all 96 wells, and summarize well count, `mean(abs(z))`, `sd(z)`, and the share of wells with `|z| <= 2` separately for `"Standard"` and `"Unknown"` wells. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-10
+#| echo: false
+learnr2::question(
+  "Delete the bayes_unknowns |> filter(...) comparison table at the bottom of that chunk so it silently creates plate, joint_fit, plate_draws, and bayes_unknowns. Start a new chunk to check model fit as in Figure 19.5: compute posterior median parameter values across the columns of plate_draws, calculate expected reading y_hat, noise sd_hat, and standardized residual z = (y - y_hat) / sd_hat for all 96 wells, and summarize well count, mean(abs(z)), sd(z), and the share of wells with |z| <= 2 separately for \"Standard\" and \"Unknown\" wells. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-10-answer
+#| echo: true
+med_par <- apply(plate_draws, 2, median)
+b_med <- exp(med_par[1:4])
+omega_med <- exp(med_par[7:16])
+
+plate |>
+  mutate(
+    group = if_else(sample == "Standard", "Standard", "Unknown"),
+    conc_hat = if_else(is.na(unk_id), known_conc, dilution * omega_med[unk_id]),
+    y_hat = b_med[1] + b_med[2] / (1 + (conc_hat / b_med[3])^(-b_med[4])),
+    sd_hat = (y_hat / 30)^plogis(med_par[5]) * exp(med_par[6]),
+    z = (y - y_hat) / sd_hat
+  ) |>
+  summarize(wells = n(),
+            mean_abs_z = round(mean(abs(z)), 2),
+            sd_z = round(sd(z), 2),
+            within_2sd = round(mean(abs(z) <= 2), 3),
+            .by = group)
+```
+
+###
+
+Across the 80 unknown wells, standardized residuals have standard deviation 0.92 with 93.8% (`75 / 80`) falling inside $\pm 2$, confirming that $(g / 30)^{0.953} \sigma_y$ stabilizes variance across the full intensity range. The 16 standards show slightly wider scatter (`sd_z` = 1.36, `within_2sd` = 0.875), which Section 19.1 notes can also reflect small pipetting errors (~2%) when preparing the initial standard solution.
+
+### Exercise 11
+
+Replace the residual check in that chunk with a rough plot comparing the two methods across all 10 unknowns. Filter `bayes_unknowns` to `level == 0.95`, reorder `sample` by `median` using **[forcats](https://forcats.tidyverse.org/)**'s `fct_reorder()`, and draw Bayesian 95% intervals with `geom_pointrange()` alongside the non-missing well-level inverted estimates from `naive_wells` as partly transparent points on a base-10 logarithmic x-axis (`scale_x_log10()`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-11
+#| echo: false
+learnr2::question(
+  "Replace the residual check in that chunk with a rough plot comparing the two methods across all 10 unknowns. Filter bayes_unknowns to level == 0.95, reorder sample by median using forcats's fct_reorder(), and draw Bayesian 95% intervals with geom_pointrange() alongside the non-missing well-level inverted estimates from naive_wells as partly transparent points on a base-10 logarithmic x-axis (scale_x_log10()). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-11-answer
+#| echo: true
+#| fig-alt: "Dot-and-interval chart of estimated allergen concentrations on a log10 x-axis from about 0.003 to 0.2 across the ten unknown samples ordered from Unknown 8 at the bottom to Unknown 3 at the top. Each sample's horizontal Bayesian 95% interval is narrow, while individual naive inverted well estimates scatter much wider, stretching far to the right for low-concentration samples like Unknown 8, Unknown 10, and Unknown 6."
+bayes_unknowns |>
+  filter(level == 0.95) |>
+  mutate(sample = fct_reorder(sample, median)) |>
+  ggplot(aes(x = median, y = sample)) +
+  geom_point(data = filter(naive_wells, !is.na(est_conc)),
+             aes(x = est_conc, y = sample),
+             alpha = 0.5) +
+  geom_pointrange(aes(xmin = lower, xmax = upper), color = "steelblue") +
+  scale_x_log10()
+```
+
+###
+
+Every Bayesian 95% interval spans only a narrow segment on the log axis, whereas the naive point-by-point estimates fan out over nearly an order of magnitude on low-allergen samples like `Unknown 8`, `Unknown 10`, and `Unknown 6`. Coloring those naive points by dilution factor will reveal exactly which wells cause the rightward spikes.
+
+### Exercise 12
+
+Improve the plot. Color the naive well points by a clean factor for dilution (`"1 (undiluted)"`, `"1/3"`, `"1/9"`, `"1/27"`), draw the Bayesian posterior medians and 95% intervals in black on top, format the log x-axis with **[scales](https://scales.r-lib.org/)**'s `label_number()`, and apply `theme_minimal()`. Add a Title Case title, a subtitle stating the key finding for `Unknown 8`, human-readable x- and y-axis labels with units, a legend title, and a caption noting the 4 below-background wells and data source. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-12
+#| echo: false
+learnr2::question(
+  "Improve the plot. Color the naive well points by a clean factor for dilution (\"1 (undiluted)\", \"1/3\", \"1/9\", \"1/27\"), draw the Bayesian posterior medians and 95% intervals in black on top, format the log x-axis with scales's label_number(), and apply theme_minimal(). Add a Title Case title, a subtitle stating the key finding for Unknown 8, human-readable x- and y-axis labels with units, a legend title, and a caption noting the 4 below-background wells and data source. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-12-answer
+#| echo: true
+#| fig-alt: "Dot-and-interval chart of estimated cockroach allergen concentrations on a log scale across Unknown 1 through Unknown 10, showing black Bayesian 95% posterior intervals overlaid on 76 naive well-level inverted estimates colored by dilution factor 1, 1/3, 1/9, and 1/27. Undiluted and 1/3 points sit near the Bayesian intervals, whereas 1/27 points drift far to the right on almost every sample, reaching 0.0398 on Unknown 8 against its Bayesian interval of 0.0043 to 0.0081."
+bayes_unknowns |>
+  filter(level == 0.95) |>
+  mutate(sample = fct_reorder(sample, median)) |>
+  ggplot(aes(x = median, y = sample)) +
+  geom_point(
+    data = naive_wells |>
+      filter(!is.na(est_conc)) |>
+      mutate(
+        dilution_label = factor(
+          case_when(
+            dilution > 0.9 ~ "1 (undiluted)",
+            dilution > 0.3 ~ "1/3",
+            dilution > 0.1 ~ "1/9",
+            TRUE ~ "1/27"
+          ),
+          levels = c("1 (undiluted)", "1/3", "1/9", "1/27")
+        )
+      ),
+    aes(x = est_conc, y = sample, color = dilution_label),
+    size = 2.2,
+    alpha = 0.85
+  ) +
+  geom_pointrange(aes(xmin = lower, xmax = upper),
+                  color = "black",
+                  linewidth = 0.7,
+                  size = 0.35) +
+  scale_x_log10(labels = scales::label_number()) +
+  theme_minimal() +
+  labs(
+    title = "Cockroach Allergen Concentrations Across Ten Household Samples",
+    subtitle = "Joint Bayesian calibration pins Unknown 8 between 0.0043 and 0.0081,\nwhile naive curve inversion drops one 1/27 well and blows the other up to 0.0398",
+    x = "Estimated concentration (allergen units, log scale)",
+    y = "Household sample",
+    color = "Naive well dilution",
+    caption = "Black bars: joint Bayesian medians and 95% intervals (4,000 draws); 76 of 80 unknown wells shown (4 fell below background)\nSource: Gelman, Chew, and Shnaidman (2004), Bayesian Data Analysis, 3rd edition, Section 19.1"
+  )
+```
+
+###
+
+Coloring by dilution exposes the systematic failure of two-stage curve inversion: on nearly every household sample, the rightmost outlier is a 1/27 well where flat curve slope near $\beta_1$ amplifies small optical noise by 27. Joint forward modeling never inverts $g(c, \beta)$ at all, so noisy background wells contribute almost zero Fisher information while informative undiluted and 1/3 wells determine $\omega_j$.
+
+### Exercise 13
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Calibrate cockroach allergen serial dilution assay
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: four-parameter-calibration-for-serial-dilution-assays-13
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Calibrate cockroach allergen serial dilution assay In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+8d2a4f1 (HEAD -> main, origin/main) Calibrate cockroach allergen serial dilution assay
+3b81f05 Create analysis.qmd
+a92d6e1 Initial commit
+```
+
+###
+
+When Section 19.1 fits this plate with Gibbs sampling rather than a full-Hessian normal approximation, $\omega_j$ and $\beta_3$ mix slowly because shifting $\beta_3$ rescales every concentration together. Defining $\log \gamma_j = \log(\omega_j / \beta_3)$ breaks that ridge for componentwise samplers, whereas `solve(joint_fit$hessian)` captures the joint covariance in one matrix inversion.
+
+## Geometry-based nonlinear model for golf putting
+
+Table 19.1 of the chapter records professional golfers' putting attempts $n_j$ and successes $y_j$ at distances $d_j$ from 2 to 20 feet. A standard generalized linear model writes $\text{logit}(p_j) = a + b d_j$ with two free parameters. Gelman and Nolan (2002) instead derive $p(x)$ from the geometry of a ball of radius $r = 1.68 / 2 = 0.84$ inches rolling on a straight line toward a hole of radius $R = 4.25 / 2 = 2.125$ inches from distance $x = 12 d$ inches: the ball drops in whenever the shot's angular error $\theta \sim \text{N}(0, \sigma_\theta^2)$ satisfies $|\theta| < \arcsin((R - r) / x)$, which occurs with probability
+
+$$
+p(x \mid \sigma_\theta) = 2\Phi\!\left(\frac{\arcsin((R - r) / x)}{\sigma_\theta}\right) - 1,
+$$
+
+governed by a single unknown parameter, the golfer's angular standard deviation $\sigma_\theta$.
+
+### Exercise 1
+
+Download `golf.csv` into your `data` directory from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/nonlinear-models/data/golf.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-1
+#| echo: false
+learnr2::question(
+  "Download golf.csv into your data directory from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/nonlinear-models/data/golf.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+dilution.csv  golf.csv
+```
+
+###
+
+`golf.csv` holds the 19 rows of Table 19.1, originally compiled by Donald Berry (1996) from professional tournament broadcasts and converted from `golf.dat` on the book's data page. Later tutorials on basis functions (Chapter 20) and Gaussian processes (Chapter 21) reuse this file to test nonparametric curves against the physical model we build here.
+
+### Exercise 2
+
+Start a new chunk that reads `data/golf.csv` into `golf` (`show_col_types = FALSE`) and prints all 19 rows (`print(n = 19)`) with two added columns: the observed make proportion `prop = round(y / n, 3)` and its binomial standard error `se = round(sqrt((y / n) * (1 - y / n) / n), 3)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/golf.csv into golf (show_col_types = FALSE) and prints all 19 rows (print(n = 19)) with two added columns: the observed make proportion prop = round(y / n, 3) and its binomial standard error se = round(sqrt((y / n) * (1 - y / n) / n), 3). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-2-answer
+#| echo: true
+golf <- read_csv("data/golf.csv", show_col_types = FALSE)
+
+golf |>
+  mutate(prop = round(y / n, 3),
+         se = round(sqrt((y / n) * (1 - y / n) / n), 3)) |>
+  print(n = 19)
+```
+
+###
+
+Across all 5,988 putts (`3,390` made), success falls steeply from 0.933 (`1,346 / 1,443`, `se` = 0.007) at 2 feet to 0.531 at 7 feet and 0.318 at 9 feet, then flattens out gently between 15 and 20 feet (`0.168` at 15 feet and `0.158` at 20 feet). Notice that nearly a quarter of the entire dataset sits at 2 feet, giving that point enormous leverage in the binomial likelihood.
+
+### Exercise 3
+
+In that chunk, replace the printed table with a geometric check for distances `2, 5, 10, 15, 20`: convert `distance` to inches `x_in = 12 * distance`, compute the maximum allowable aiming error in degrees `tol_deg = round(asin((2.125 - 0.84) / x_in) * 180 / pi, 2)`, and display `distance`, `x_in`, `tol_deg`, and `prop = round(y / n, 3)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-3
+#| echo: false
+learnr2::question(
+  "In that chunk, replace the printed table with a geometric check for distances 2, 5, 10, 15, 20: convert distance to inches x_in = 12 * distance, compute the maximum allowable aiming error in degrees tol_deg = round(asin((2.125 - 0.84) / x_in) * 180 / pi, 2), and display distance, x_in, tol_deg, and prop = round(y / n, 3). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-3-answer
+#| echo: true
+golf <- read_csv("data/golf.csv", show_col_types = FALSE)
+
+golf |>
+  filter(distance %in% c(2, 5, 10, 15, 20)) |>
+  transmute(distance,
+            x_in = 12 * distance,
+            tol_deg = round(asin((2.125 - 0.84) / x_in) * 180 / pi, 2),
+            prop = round(y / n, 3))
+```
+
+###
+
+Because $R - r = 2.125 - 0.84 = 1.285$ inches, a 2-foot putt (`24` inches) can miss the center of the cup by up to $\pm 3.07^\circ$ and still drop in, whereas a 20-foot putt (`240` inches) must stay within $\pm 0.31^\circ$, ten times tighter. That $1/x$ geometric narrowing explains why make rates plunge rapidly between 2 and 8 feet and then decay slowly beyond 12 feet.
+
+### Exercise 4
+
+Delete the geometric table so that chunk only reads `golf`. Start a new chunk that fits two-parameter logistic regression, $\text{logit}(p_j) = a + b d_j$, under a flat prior $p(a, b) \propto 1$: maximize the binomial log-likelihood with `optim(c(2, -0.25), ..., method = "BFGS", hessian = TRUE)` saving `logit_fit`, set the seed to 1, draw 4,000 posterior pairs `logit_draws` with columns `a` and `b` from the normal approximation at the mode, and print their medians and central 50% and 95% intervals rounded to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-4
+#| echo: false
+learnr2::question(
+  "Delete the geometric table so that chunk only reads golf. Start a new chunk that fits two-parameter logistic regression, logit(p_j) = a + b d_j, under a flat prior p(a, b) proportional to 1: maximize the binomial log-likelihood with optim(c(2, -0.25), ..., method = \"BFGS\", hessian = TRUE) saving logit_fit, set the seed to 1, draw 4,000 posterior pairs logit_draws with columns a and b from the normal approximation at the mode, and print their medians and central 50% and 95% intervals rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-4-answer
+#| echo: true
+logit_fit <- optim(
+  c(2, -0.25),
+  \(par) -sum(dbinom(golf$y,
+                     size = golf$n,
+                     prob = plogis(par[1] + par[2] * golf$distance),
+                     log = TRUE)),
+  method = "BFGS",
+  hessian = TRUE
+)
+
+set.seed(1)
+logit_draws <- as_tibble(
+  sweep(matrix(rnorm(4000 * 2), nrow = 4000) %*% chol(solve(logit_fit$hessian)),
+        2,
+        logit_fit$par,
+        "+"),
+  .name_repair = ~ c("a", "b")
+)
+
+logit_draws |>
+  pivot_longer(everything(), names_to = "parameter") |>
+  reframe(level = c(0.50, 0.95),
+          median = round(median(value), 3),
+          lower = round(quantile(value, (1 - level) / 2), 3),
+          upper = round(quantile(value, (1 + level) / 2), 3),
+          .by = parameter)
+```
+
+###
+
+With 5,988 putts, both logistic parameters look tightly determined: $a$ has median 2.23 (`95%` interval `[2.11, 2.35]`) and $b$ has median `-0.256` per foot (`[-0.269, -0.242]`), implying 22.6% lower odds of making the putt per extra foot. Tight parameter intervals only measure precision *inside* the chosen parametric family, not whether the logistic curve actually matches the data.
+
+### Exercise 5
+
+In the same chunk, replace the printed logistic summary with a one-dimensional grid posterior `angle_grid` for the physical model over `sigma_deg = seq(1.20, 1.85, by = 0.0005)` under a uniform prior on $\sigma_\theta$: cross-join with `golf`, sum the binomial log-likelihood at `prob = 2 * pnorm(asin((2.125 - 0.84) / (12 * distance)) / (sigma_deg * pi / 180)) - 1` by `sigma_deg`, and normalize `posterior`. Print a one-row comparison showing the grid mode `sigma_deg` (rounded to 3 decimal places), `log_lik_geom`, `log_lik_logit` (`-logit_fit$value`), and `log_lik_gain` (each rounded to 2 decimal places). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-5
+#| echo: false
+learnr2::question(
+  "In the same chunk, replace the printed logistic summary with a one-dimensional grid posterior angle_grid for the physical model over sigma_deg = seq(1.20, 1.85, by = 0.0005) under a uniform prior on sigma_theta: cross-join with golf, sum the binomial log-likelihood at prob = 2 * pnorm(asin((2.125 - 0.84) / (12 * distance)) / (sigma_deg * pi / 180)) - 1 by sigma_deg, and normalize posterior. Print a one-row comparison showing the grid mode sigma_deg (rounded to 3 decimal places), log_lik_geom, log_lik_logit (-logit_fit$value), and log_lik_gain (each rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-5-answer
+#| echo: true
+angle_grid <- tibble(sigma_deg = seq(1.20, 1.85, by = 0.0005)) |>
+  cross_join(golf) |>
+  summarize(
+    log_lik = sum(dbinom(
+      y,
+      size = n,
+      prob = 2 * pnorm(asin((2.125 - 0.84) / (12 * distance)) /
+                         (sigma_deg * pi / 180)) - 1,
+      log = TRUE
+    )),
+    .by = sigma_deg
+  ) |>
+  mutate(posterior = exp(log_lik - max(log_lik)) /
+           sum(exp(log_lik - max(log_lik))))
+
+angle_grid |>
+  slice_max(log_lik, n = 1) |>
+  transmute(sigma_deg = round(sigma_deg, 3),
+            log_lik_geom = round(log_lik, 2),
+            log_lik_logit = round(-logit_fit$value, 2),
+            log_lik_gain = round(log_lik - (-logit_fit$value), 2))
+```
+
+###
+
+With just one free parameter ($\hat{\sigma}_\theta = 1.53^\circ$), the physical geometry model achieves a binomial log-likelihood of `-83.4` (`-83.45`) against `-181` (`-180.96`) for two-parameter logistic regression, an improvement of 97.5 log-likelihood units with one fewer parameter! Replacing an arbitrary linear predictor with the geometry of the cup gains more than $e^{97.5}$ in relative likelihood.
+
+### Exercise 6
+
+In that same chunk, replace the printed `slice_max()` comparison so it sets the seed to 1, draws 4,000 rows `angle_draws` from `angle_grid` weighted by `posterior` (with replacement) adding `sigma_rad = sigma_deg * pi / 180`, and prints the median and central 50% and 95% intervals of `sigma_deg` rounded to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-6
+#| echo: false
+learnr2::question(
+  "In that same chunk, replace the printed slice_max() comparison so it sets the seed to 1, draws 4,000 rows angle_draws from angle_grid weighted by posterior (with replacement) adding sigma_rad = sigma_deg * pi / 180, and prints the median and central 50% and 95% intervals of sigma_deg rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-6-answer
+#| echo: true
+set.seed(1)
+angle_draws <- angle_grid |>
+  slice_sample(n = 4000, weight_by = posterior, replace = TRUE) |>
+  mutate(sigma_rad = sigma_deg * pi / 180) |>
+  select(sigma_deg, sigma_rad)
+
+angle_draws |>
+  reframe(level = c(0.50, 0.95),
+          median = round(median(sigma_deg), 3),
+          lower = round(quantile(sigma_deg, (1 - level) / 2), 3),
+          upper = round(quantile(sigma_deg, (1 + level) / 2), 3))
+```
+
+###
+
+Professional golfers' angular error standard deviation has a posterior median of $1.53^\circ$, a 50% interval of `[1.51, 1.54]` degrees, and a 95% interval of `[1.48, 1.57]` degrees. Because $\sigma_\theta$ is a physical angle rather than a log-odds slope, its value carries an immediate interpretation: roughly two-thirds of tournament putts start within $1.53^\circ$ of the intended line.
+
+### Exercise 7
+
+Delete the lines that print the interval summary so that chunk silently creates `logit_fit`, `logit_draws`, `angle_grid`, and `angle_draws`. Start a new chunk that computes posterior median predictions `p_logit` and `p_geom` and standardized binomial residuals $z_j = (y_j - n_j \hat{p}_j) / \sqrt{n_j \hat{p}_j (1 - \hat{p}_j)}$ across `golf`, and prints the four shortest distances (`distance <= 5`) and four longest distances (`distance >= 17`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-7
+#| echo: false
+learnr2::question(
+  "Delete the lines that print the interval summary so that chunk silently creates logit_fit, logit_draws, angle_grid, and angle_draws. Start a new chunk that computes posterior median predictions p_logit and p_geom and standardized binomial residuals z_j = (y_j - n_j p_hat_j) / sqrt(n_j p_hat_j (1 - p_hat_j)) across golf, and prints the four shortest distances (distance <= 5) and four longest distances (distance >= 17). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-7-answer
+#| echo: true
+a_med <- median(logit_draws$a)
+b_g_med <- median(logit_draws$b)
+s_med <- median(angle_draws$sigma_rad)
+
+golf |>
+  mutate(
+    obs = y / n,
+    p_logit = plogis(a_med + b_g_med * distance),
+    p_geom = 2 * pnorm(asin((2.125 - 0.84) / (12 * distance)) / s_med) - 1,
+    z_logit = (y - n * p_logit) / sqrt(n * p_logit * (1 - p_logit)),
+    z_geom = (y - n * p_geom) / sqrt(n * p_geom * (1 - p_geom))
+  ) |>
+  filter(distance <= 5 | distance >= 17) |>
+  transmute(distance,
+            obs = round(obs, 3),
+            p_logit = round(p_logit, 3),
+            p_geom = round(p_geom, 3),
+            z_logit = round(z_logit, 2),
+            z_geom = round(z_geom, 2))
+```
+
+###
+
+Logistic regression misses both ends of the green: it underpredicts 2-foot putts (`0.848` against `0.933`, $z = 8.97$), overpredicts 5-foot putts (`0.721` against `0.589`, $z = -5.54$), and plunges to `0.053` at 20 feet where pros still make `0.158` ($z = 5.78$). The one-parameter angle model tracks 5 feet at `0.578` ($z = 0.42$) and 20 feet at `0.159` ($z = -0.04$).
+
+### Exercise 8
+
+Replace the filtered table in that chunk with an overall residual summary across all 19 distances for both models: the sum of squared standardized residuals `sum_sq_z = round(sum(z^2), 1)`, the mean absolute residual `mean_abs_z = round(mean(abs(z)), 2)`, and the largest absolute residual `max_abs_z = round(max(abs(z)), 2)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-8
+#| echo: false
+learnr2::question(
+  "Replace the filtered table in that chunk with an overall residual summary across all 19 distances for both models: the sum of squared standardized residuals sum_sq_z = round(sum(z^2), 1), the mean absolute residual mean_abs_z = round(mean(abs(z)), 2), and the largest absolute residual max_abs_z = round(max(abs(z)), 2). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-8-answer
+#| echo: true
+a_med <- median(logit_draws$a)
+b_g_med <- median(logit_draws$b)
+s_med <- median(angle_draws$sigma_rad)
+
+golf |>
+  mutate(
+    p_logit = plogis(a_med + b_g_med * distance),
+    p_geom = 2 * pnorm(asin((2.125 - 0.84) / (12 * distance)) / s_med) - 1,
+    Logistic = (y - n * p_logit) / sqrt(n * p_logit * (1 - p_logit)),
+    Geometry = (y - n * p_geom) / sqrt(n * p_geom * (1 - p_geom))
+  ) |>
+  pivot_longer(c(Logistic, Geometry), names_to = "model", values_to = "z") |>
+  summarize(sum_sq_z = round(sum(z^2), 1),
+            mean_abs_z = round(mean(abs(z)), 2),
+            max_abs_z = round(max(abs(z)), 2),
+            .by = model)
+```
+
+###
+
+Switching from logistic regression to physical geometry cuts $\sum z_j^2$ more than fourfold, from 259 to 62.4, and cuts mean $|z_j|$ from 2.95 to 1.40. Even so, $\sum z_j^2 = 62.4$ across 19 distances exceeds what pure binomial noise around 18 degrees of freedom would produce, driven largely by 2-foot putts (`0.955` predicted vs `0.933` observed, $z = -4.17$) where speed errors and green imperfections can still rim out a well-aimed ball.
+
+### Exercise 9
+
+A nonlinear model built from domain mechanics should also behave sensibly outside the range of the training data. Replace the code in that chunk with a tibble of distances `c(0.5, 1, 2, 10, 20, 30, 50)` feet and posterior median make probabilities `logistic` and `geometry` rounded to 5 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-9
+#| echo: false
+learnr2::question(
+  "A nonlinear model built from domain mechanics should also behave sensibly outside the range of the training data. Replace the code in that chunk with a tibble of distances c(0.5, 1, 2, 10, 20, 30, 50) feet and posterior median make probabilities logistic and geometry rounded to 5 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-9-answer
+#| echo: true
+a_med <- median(logit_draws$a)
+b_g_med <- median(logit_draws$b)
+s_med <- median(angle_draws$sigma_rad)
+
+tibble(distance = c(0.5, 1, 2, 10, 20, 30, 50)) |>
+  mutate(
+    logistic = round(plogis(a_med + b_g_med * distance), 5),
+    geometry = round(
+      2 * pnorm(asin((2.125 - 0.84) / (12 * distance)) / s_med) - 1,
+      5
+    )
+  )
+```
+
+###
+
+On a 6-inch tap-in (`0.5` feet), logistic regression predicts professionals miss 10.9% of the time (`0.891`), while at 50 feet its exponential tail predicts just `0.00003` (1 make in 33,000 tries). The geometry curve approaches `1.000` at 0.5 and 1 foot and decays inversely with distance to `0.106` at 30 feet and `0.064` at 50 feet.
+
+### Exercise 10
+
+Check fit with posterior predictive replications $\tilde{y}_j \sim \text{Bin}(n_j, p_j)$ at the two extremes of the dataset: 2 feet (`n` = 1,443, observed rate `0.933`) and 20 feet (`n` = 152, observed rate `0.158`). Replace the code in that chunk, set the seed to 1, simulate 4,000 replicated proportions `rep_2` and `rep_20` from `logit_draws` and `angle_draws` using `rbinom()`, and print the median and central 95% predictive intervals rounded to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-10
+#| echo: false
+learnr2::question(
+  "Check fit with posterior predictive replications y_tilde_j ~ Bin(n_j, p_j) at the two extremes of the dataset: 2 feet (n = 1,443, observed rate 0.933) and 20 feet (n = 152, observed rate 0.158). Replace the code in that chunk, set the seed to 1, simulate 4,000 replicated proportions rep_2 and rep_20 from logit_draws and angle_draws using rbinom(), and print the median and central 95% predictive intervals rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-10-answer
+#| echo: true
+set.seed(1)
+bind_rows(
+  tibble(
+    model = "Logistic (2 parameters)",
+    p_2 = plogis(logit_draws$a + logit_draws$b * 2),
+    p_20 = plogis(logit_draws$a + logit_draws$b * 20)
+  ),
+  tibble(
+    model = "Geometry (1 parameter)",
+    p_2 = 2 * pnorm(asin(1.285 / 24) / angle_draws$sigma_rad) - 1,
+    p_20 = 2 * pnorm(asin(1.285 / 240) / angle_draws$sigma_rad) - 1
+  )
+) |>
+  mutate(rep_2 = rbinom(n(), size = 1443, prob = p_2) / 1443,
+         rep_20 = rbinom(n(), size = 152, prob = p_20) / 152) |>
+  pivot_longer(c(rep_2, rep_20), names_to = "putt", values_to = "rep_rate") |>
+  summarize(pred_med = round(median(rep_rate), 3),
+            pred_low = round(quantile(rep_rate, 0.025), 3),
+            pred_high = round(quantile(rep_rate, 0.975), 3),
+            .by = c(putt, model))
+```
+
+###
+
+At 20 feet, logistic regression's 95% posterior predictive interval runs from `0.020` to `0.092`, falling completely short of the observed `0.158`, whereas the geometry model's predictive interval `[0.105, 0.217]` centers right on `0.158`. At 2 feet (`n` = 1,443), the geometry interval `[0.942, 0.967]` sits slightly above `0.933`, pinpointing where adding a distance-control factor in Chapter 20 can refine the model further.
+
+### Exercise 11
+
+Replace the predictive table in that chunk with a rough plot of both fitted curves from `0.5` to `25` feet (in steps of `0.25`) colored by model, overlaid with the 19 observed proportions and $\pm 1\text{ SE}$ error bars (`geom_pointrange()`). Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-11
+#| echo: false
+learnr2::question(
+  "Replace the predictive table in that chunk with a rough plot of both fitted curves from 0.5 to 25 feet (in steps of 0.25) colored by model, overlaid with the 19 observed proportions and plus-or-minus 1 SE error bars (geom_pointrange()). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-11-answer
+#| echo: true
+#| fig-alt: "Line chart of putting make probability from 0 to 1 against distance from 0.5 to 25 feet, comparing the one-parameter geometry curve and the two-parameter logistic curve against 19 black observed points with standard error bars. The geometry curve climbs to 1 near 0.5 feet, drops steeply from 2 to 8 feet, and levels off through the 15-to-20-foot points, whereas the logistic curve starts below 0.9, arches above the mid-range data, and plunges below all points past 16 feet."
+tibble(distance = seq(0.5, 25, by = 0.25)) |>
+  mutate(
+    `Geometry (1 parameter)` = 2 * pnorm(
+      asin((2.125 - 0.84) / (12 * distance)) / median(angle_draws$sigma_rad)
+    ) - 1,
+    `Logistic (2 parameters)` = plogis(
+      median(logit_draws$a) + median(logit_draws$b) * distance
+    )
+  ) |>
+  pivot_longer(-distance, names_to = "model", values_to = "prob") |>
+  ggplot(aes(x = distance, y = prob, color = model)) +
+  geom_line() +
+  geom_pointrange(
+    data = mutate(golf,
+                  prop = y / n,
+                  se = sqrt(prop * (1 - prop) / n)),
+    aes(x = distance, y = prop, ymin = prop - se, ymax = prop + se),
+    inherit.aes = FALSE
+  )
+```
+
+###
+
+Graphing the two curves over the raw data makes the 97.5-unit log-likelihood gap unmistakable. Forced into a symmetric S-shape on the distance scale, logistic regression bows below 2 feet, arches too high from 5 to 11 feet, and dives below every point from 17 to 20 feet, whereas the $1/x$ geometry curve bends sharply early and flattens naturally.
+
+### Exercise 12
+
+Improve the plot. Show observed rates with 95% binomial error bars (`prop +/- 1.96 * se`), thicken the model curves (`linewidth = 0.9`), format the y-axis from 0% to 100% with `scales::label_percent()`, and apply `theme_minimal()`. Add a Title Case title, a subtitle highlighting the one-parameter $\sigma_\theta = 1.53^\circ$ fit and its 97.5-unit log-likelihood advantage, human-readable axis labels with units, a legend title, and a source caption. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-12
+#| echo: false
+learnr2::question(
+  "Improve the plot. Show observed rates with 95% binomial error bars (prop +/- 1.96 * se), thicken the model curves (linewidth = 0.9), format the y-axis from 0% to 100% with scales::label_percent(), and apply theme_minimal(). Add a Title Case title, a subtitle highlighting the one-parameter sigma_theta = 1.53 degrees fit and its 97.5-unit log-likelihood advantage, human-readable axis labels with units, a legend title, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: geometry-based-nonlinear-model-for-golf-putting-12-answer
+#| echo: true
+#| fig-alt: "Line chart of professional golf putting make probabilities from 0% to 100% across distances from 0.5 to 25 feet, comparing the one-parameter physical angle model (sigma = 1.53 degrees) and two-parameter logistic regression against 19 observed tournament proportions with 95% binomial intervals. The geometry curve follows the sharp initial drop from 93% at 2 feet and the gentle tail near 16% at 20 feet, while logistic regression underpredicts both short tap-ins and putts beyond 16 feet."
+tibble(distance = seq(0.5, 25, by = 0.25)) |>
+  mutate(
+    `Geometry (1 parameter)` = 2 * pnorm(
+      asin((2.125 - 0.84) / (12 * distance)) / median(angle_draws$sigma_rad)
+    ) - 1,
+    `Logistic (2 parameters)` = plogis(
+      median(logit_draws$a) + median(logit_draws$b) * distance
+    )
+  ) |>
+  pivot_longer(-distance, names_to = "model", values_to = "prob") |>
+  ggplot(aes(x = distance, y = prob, color = model)) +
+  geom_line(linewidth = 0.9) +
+  geom_pointrange(
+    data = mutate(golf,
+                  prop = y / n,
+                  se = sqrt(prop * (1 - prop) / n)),
+    aes(x = distance,
+        y = prop,
+        ymin = prop - 1.96 * se,
+        ymax = prop + 1.96 * se),
+    inherit.aes = FALSE,
+    size = 0.3
+  ) +
+  scale_y_continuous(labels = scales::label_percent(), limits = c(0, 1)) +
+  theme_minimal() +
+  labs(
+    title = "Professional Golf Putting Success Rates by Distance to the Cup",
+    subtitle = "A one-parameter physical angle model (sigma = 1.53 degrees) beats two-parameter\nlogistic regression by 97.5 log-likelihood units across 5,988 tournament putts",
+    x = "Length of putt (feet)",
+    y = "Probability of making putt",
+    color = "Model",
+    caption = "Black points and bars: observed make rates and 95% binomial intervals at 19 distances (2 to 20 feet)\nSource: Berry (1996) and Gelman and Nolan (2002), Bayesian Data Analysis, 3rd edition, Table 19.1"
+  )
+```
+
+###
+
+Building the physics of the cup directly into the likelihood lets a single interpretable parameter outperform a two-parameter linear predictor both inside the 2-to-20-foot data range and when extrapolating to tap-ins or lag putts. When domain mechanics are unknown instead, Chapters 20 and 21 replace fixed parametric curves with flexible basis expansions and Gaussian processes.
+
+## Summary
+
+This tutorial covered Chapter 19: Parametric Nonlinear Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how to specify and fit Bayesian models whose predictors and parameters enter through nonlinear calibration curves or geometric thresholds, how joint inference across an entire serial dilution plate recovers low-concentration samples where naive curve inversion breaks down, and how a one-parameter physical putting model beats logistic regression across short, mid-range, and long putts alike.
+
+For the full hierarchical study of cockroach-allergen dilution plates, read Gelman, Chew, and Shnaidman's "[Bayesian Analysis of Serial Dilution Assays](https://doi.org/10.1111/j.0006-341X.2004.00185.x)," in *Biometrics* (2004). For Section 19.2's multi-compartment differential-equation model of perchloroethylene metabolism, read Gelman, Bois, and Jiang's "[Physiological Pharmacokinetic Analysis Using Population Modeling and Informative Prior Distributions](https://doi.org/10.1080/01621459.1996.10476708)," in *Journal of the American Statistical Association* (1996), and for the geometry of golf putting, read Gelman and Nolan's "[A Probability Model for Golf Putting](https://doi.org/10.1111/1467-9639.00095)," in *Teaching Statistics* (2002).
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/nonlinear-models/blob/main/analysis.qmd
+```
+
+###
+
+Section 19.2 shows why physiological meaning matters even more in larger nonlinear models: fifteen compartment volumes, blood-flow shares, and liver clearance rates cannot be identified from exhaled-air decay curves alone because sums of decaying exponentials are notoriously ill-conditioned. Because every parameter corresponds to a real organ volume or blood flow, published physiological studies supply informative hierarchical priors that distinguish uncertainty about the population average from person-to-person variation.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/nonlinear-models/
+```
+
+###
+
+Evaluating the toxicokinetic model against an external low-dose inhalation study revealed good agreement after 15 minutes but misfit during the first 15 minutes, pinpointing the simplifying assumption of instantaneous lung equilibrium. Just as our standardized residual of `-4.17` on 2-foot putts pointed toward adding distance-control error, checking nonlinear models on extreme or external regimes shows specifically which physical assumption to refine next.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "nonlinear-models")
+```

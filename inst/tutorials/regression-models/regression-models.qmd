@@ -1,0 +1,1363 @@
+---
+title: "Introduction to Regression Models"
+subtitle: "Bayesian linear regression for U.S. House incumbency advantage, and unequal variance in election forecasts."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 14
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+congress <- read_csv("data/congress.csv", show_col_types = FALSE)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 14: Introduction to Regression Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how to draw exact posterior simulations for a normal linear regression model, separate parameter uncertainty in the regression line from district-level predictive noise, check constant-variance assumptions with posterior predictive replications, and forecast new elections when error variances differ across groups.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `regression-models`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Introduction to Regression Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named regression-models. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Introduction to Regression Models\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+A regression problem observes both a predictor matrix $X$ and an outcome vector $y$, yet models only the conditional distribution $p(y \mid \omega, X)$. When the parameters $\psi$ governing $X$ and $\omega$ governing $y \mid X$ are independent in the prior, the joint posterior splits into $p(\psi \mid X)\,p(\omega \mid X, y)$, so conditioning on $X$ loses no information about $\omega$.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+```
+
+###
+
+Base R's matrix decompositions combine with **[dplyr](https://dplyr.tidyverse.org/)** and **[ggplot2](https://ggplot2.tidyverse.org/)** to simulate normal regression posteriors directly from least-squares fits. Packages such as **[rstanarm](https://mc-stan.org/rstanarm/)** and **[brms](https://paulbuerkner.com/brms/)** fit more general regression models through [Stan](https://mc-stan.org/), and **[posterior](https://mc-stan.org/posterior/)** summarizes draws from any sampler.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `regression-models` repo. Download `congress.csv` into it from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/regression-models/data/congress.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the regression-models repo. Download congress.csv into it from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/regression-models/data/congress.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+congress.csv
+```
+
+###
+
+`congress.csv` holds two-party vote shares and incumbency codes for all 435 U.S. House districts in the 1986, 1988, and 1990 general elections. It combines `1986.asc`, `1988.asc`, and `1990.asc` from the book's [data page](https://sites.stat.columbia.edu/gelman/book/data/), compiled for Andrew Gelman and Gary King's 1990 study of legislative incumbency.
+
+## Incumbency advantage in U.S. House elections
+
+In the ordinary normal linear model, $y \mid \beta, \sigma, X \sim \mathcal{N}(X\beta, \sigma^2 I)$, a flat prior on $(\beta, \log \sigma)$ yields $p(\beta, \sigma^2 \mid X) \propto \sigma^{-2}$ and an exact two-step posterior simulation. Section 14.3 applies this model to U.S. House races to estimate how much extra vote share a party wins when its sitting representative runs again instead of leaving an open seat.
+
+### Exercise 1
+
+Start a new chunk that reads `data/congress.csv` into a tibble named `congress`, keeping the column-type message out of the rendered page, and prints `congress`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/congress.csv into a tibble named congress, keeping the column-type message out of the rendered page, and prints congress. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-1-answer
+#| echo: true
+congress <- read_csv("data/congress.csv", show_col_types = FALSE)
+
+congress
+```
+
+###
+
+Each of the 435 rows is one congressional district, identified by `state` and `district`. For each election year, `inc` equals `1` if a Democratic incumbent ran, `-1` if a Republican incumbent ran, and `0` for an open seat, while `dem_share` is the Democratic share of the two-party vote.
+
+### Exercise 2
+
+In that chunk, replace the printing of `congress` with a count of rows for every combination of `contested_1988` and `inc_1988`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-2
+#| echo: false
+learnr2::question(
+  "In that chunk, replace the printing of congress with a count of rows for every combination of contested_1988 and inc_1988. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-2-answer
+#| echo: true
+congress <- read_csv("data/congress.csv", show_col_types = FALSE)
+
+congress |>
+  count(contested_1988, inc_1988)
+```
+
+###
+
+Major-party candidates contested 354 of the 435 seats in 1988 (`189` with a Democratic incumbent, `141` with a Republican incumbent, and `24` open seats). Among the 81 uncontested races where one party ran unopposed, three rows carry `-9` to mark missing incumbency records in the raw archive.
+
+### Exercise 3
+
+Update the chunk to build a filtered dataset named `elections_88`: keep districts where both major parties competed in 1986 and 1988 with `inc_1988` equal to `-1`, `0`, or `1`, and add a column `party_1986` equal to `1` when `dem_share_1986 > 0.5` and `-1` otherwise. Then print a summary by `inc_1988`, ordered from `-1` to `1`, showing the number of districts, mean `dem_share_1986`, and mean `dem_share_1988`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-3
+#| echo: false
+learnr2::question(
+  "Update the chunk to build a filtered dataset named elections_88: keep districts where both major parties competed in 1986 and 1988 with inc_1988 equal to -1, 0, or 1, and add a column party_1986 equal to 1 when dem_share_1986 > 0.5 and -1 otherwise. Then print a summary by inc_1988, ordered from -1 to 1, showing the number of districts, mean dem_share_1986, and mean dem_share_1988. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-3-answer
+#| echo: true
+congress <- read_csv("data/congress.csv", show_col_types = FALSE)
+
+elections_88 <- congress |>
+  filter(contested_1986, contested_1988, inc_1988 %in% c(-1, 0, 1)) |>
+  mutate(party_1986 = ifelse(dem_share_1986 > 0.5, 1, -1))
+
+elections_88 |>
+  summarize(
+    districts = n(),
+    mean_1986 = mean(dem_share_1986),
+    mean_1988 = mean(dem_share_1988),
+    .by = inc_1988
+  ) |>
+  arrange(inc_1988)
+```
+
+###
+
+Requiring both elections to be contested leaves 313 districts: 131 with a Republican incumbent, 20 open seats, and 162 with a Democratic incumbent. Districts with a Democratic incumbent in 1988 had already given Democrats 67.8% of the vote in 1986, against 34.8% where a Republican incumbent ran, so raw 1988 vote shares confound incumbency with preexisting district partisanship.
+
+### Exercise 4
+
+Replace the summary table in that chunk with a scatterplot of `elections_88` putting `dem_share_1986` on the x-axis, `dem_share_1988` on the y-axis, and `inc_1988` treated as a category for point color, along with dashed reference lines at `0.5` on both axes. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-4
+#| echo: false
+learnr2::question(
+  "Replace the summary table in that chunk with a scatterplot of elections_88 putting dem_share_1986 on the x-axis, dem_share_1988 on the y-axis, and inc_1988 treated as a category for point color, along with dashed reference lines at 0.5 on both axes. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-4-answer
+#| echo: true
+#| fig-alt: "Scatterplot of 1988 Democratic vote share on the y-axis against 1986 Democratic vote share on the x-axis for 313 contested U.S. House districts, colored by 1988 incumbency code -1, 0, and 1, with dashed lines at 0.5 on both axes. Points rise linearly from the lower-left Republican quadrant near 0.2 to the upper-right Democratic quadrant near 0.8, with open seats in between and Democratic incumbents sitting higher than Republican incumbents at comparable 1986 vote shares."
+congress <- read_csv("data/congress.csv", show_col_types = FALSE)
+
+elections_88 <- congress |>
+  filter(contested_1986, contested_1988, inc_1988 %in% c(-1, 0, 1)) |>
+  mutate(party_1986 = ifelse(dem_share_1986 > 0.5, 1, -1))
+
+elections_88 |>
+  ggplot(aes(x = dem_share_1986, y = dem_share_1988, color = factor(inc_1988))) +
+  geom_hline(yintercept = 0.5, linetype = "dashed") +
+  geom_vline(xintercept = 0.5, linetype = "dashed") +
+  geom_point(alpha = 0.7)
+```
+
+###
+
+Nearly all 313 vote shares stay between 0.20 and 0.85 and follow a straight upward trend, which is why the book fits linear regression on the raw proportions rather than transforming them to logits. Near the center where `dem_share_1986` is around 0.50, Democratic incumbents (`1`) cluster visibly above open seats (`0`) and Republican incumbents (`-1`) cluster below them.
+
+### Exercise 5
+
+Replace the plot in that chunk with the matrix of classical least-squares estimates and standard errors from regressing `dem_share_1988` on `inc_1988` alone, with no control variables. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-5
+#| echo: false
+learnr2::question(
+  "Replace the plot in that chunk with the matrix of classical least-squares estimates and standard errors from regressing dem_share_1988 on inc_1988 alone, with no control variables. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-5-answer
+#| echo: true
+congress <- read_csv("data/congress.csv", show_col_types = FALSE)
+
+elections_88 <- congress |>
+  filter(contested_1986, contested_1988, inc_1988 %in% c(-1, 0, 1)) |>
+  mutate(party_1986 = ifelse(dem_share_1986 > 0.5, 1, -1))
+
+lm(dem_share_1988 ~ inc_1988, data = elections_88) |>
+  summary() |>
+  coef()
+```
+
+###
+
+Without controls, the slope on `inc_1988` is 0.176 (standard error 0.006), which would attribute 17.6 percentage points of vote share to incumbency. That comparison violates *ignorability* because `inc_1988` reflects which party already held the district in 1986 as well as the personal advantage of running an incumbent.
+
+### Exercise 6
+
+Update that regression so it controls for `dem_share_1986` and `party_1986` alongside `inc_1988`, saving the fitted model object as `fit_88` and printing its matrix of coefficient estimates and standard errors. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-6
+#| echo: false
+learnr2::question(
+  "Update that regression so it controls for dem_share_1986 and party_1986 alongside inc_1988, saving the fitted model object as fit_88 and printing its matrix of coefficient estimates and standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-6-answer
+#| echo: true
+congress <- read_csv("data/congress.csv", show_col_types = FALSE)
+
+elections_88 <- congress |>
+  filter(contested_1986, contested_1988, inc_1988 %in% c(-1, 0, 1)) |>
+  mutate(party_1986 = ifelse(dem_share_1986 > 0.5, 1, -1))
+
+fit_88 <- lm(
+  dem_share_1988 ~ dem_share_1986 + inc_1988 + party_1986,
+  data = elections_88
+)
+
+fit_88 |>
+  summary() |>
+  coef()
+```
+
+###
+
+Conditioning on `dem_share_1986` (0.620, standard error 0.041) and `party_1986` (-0.005, standard error 0.015) cuts the estimated incumbency effect more than in half, from 0.176 to 0.079 (standard error 0.013). Section 14.4 stresses that controls for causal inference must be *pre-treatment*: controlling for 1988 campaign spending, which rises *because* an incumbent runs, would strip away part of the true incumbency effect.
+
+### Exercise 7
+
+Delete the lines that print the coefficient matrix so that the chunk saves `congress`, `elections_88`, and `fit_88` silently. Start a new chunk to draw 4,000 exact posterior samples from $p(\beta, \sigma^2 \mid y)$ under $p(\beta, \sigma^2 \mid X) \propto \sigma^{-2}$:
+
+$$
+\sigma^2 \mid y \sim \text{Inv-}\chi^2(n - k, s^2), \qquad \beta \mid \sigma^2, y \sim \mathcal{N}(\hat{\beta}, V_\beta \sigma^2)
+$$
+
+Set the seed to 1. Using the residual degrees of freedom $n - k$ and residual standard deviation $s$ from `fit_88`, draw 4,000 values of `sigma` as $\sqrt{(n - k)s^2 / \chi^2_{n - k}}$, then draw matching rows of $\beta$ around $\hat{\beta}$ using the Cholesky factor of the unscaled covariance matrix $V_\beta = (X^T X)^{-1}$. Store the draws in a tibble named `draws_88` with columns `intercept`, `dem_share_1986`, `inc_1988`, `party_1986`, and `sigma`, and print `draws_88`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-7
+#| echo: false
+learnr2::question(
+  "Delete the lines that print the coefficient matrix so that the chunk saves congress, elections_88, and fit_88 silently. Start a new chunk to draw 4,000 exact posterior samples from p(beta, sigma^2 | y) under p(beta, sigma^2 | X) proportional to sigma^-2. Set the seed to 1. Using the residual degrees of freedom n - k and residual standard deviation s from fit_88, draw 4,000 values of sigma as sqrt((n - k) * s^2 / chisq(n - k)), then draw matching rows of beta around beta_hat using the Cholesky factor of the unscaled covariance matrix V_beta = (X^T X)^-1. Store the draws in a tibble named draws_88 with columns intercept, dem_share_1986, inc_1988, party_1986, and sigma, and print draws_88. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-7-answer
+#| echo: true
+set.seed(1)
+df_88 <- df.residual(fit_88)
+sigma_draw <- sqrt(df_88 * sigma(fit_88)^2 / rchisq(4000, df = df_88))
+beta_mat <- matrix(rnorm(4000 * 4), nrow = 4000) %*%
+  chol(summary(fit_88)$cov.unscaled) * sigma_draw +
+  rep(coef(fit_88), each = 4000)
+colnames(beta_mat) <- c("intercept", "dem_share_1986", "inc_1988", "party_1986")
+draws_88 <- as_tibble(beta_mat) |>
+  mutate(sigma = sigma_draw)
+
+draws_88
+```
+
+###
+
+With $n = 313$ districts and $k = 4$ linearly independent predictors ($n - k = 309$), the improper prior $p(\beta, \sigma^2 \mid X) \propto \sigma^{-2}$ yields a proper joint posterior that requires no Markov chain iteration. Multiplying independent standard normal draws by the Cholesky factor of $V_\beta$ preserves the posterior correlations among the four regression coefficients, such as the negative correlation between `intercept` (0.169 in draw 1, 0.228 in draw 7) and `dem_share_1986` (0.645 in draw 1, 0.540 in draw 7).
+
+### Exercise 8
+
+Replace the line that prints `draws_88` with a summary table showing the posterior median and central 50% and 95% intervals for all five columns of `draws_88`, reshaped to one row per parameter and interval level and rounded to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-8
+#| echo: false
+learnr2::question(
+  "Replace the line that prints draws_88 with a summary table showing the posterior median and central 50% and 95% intervals for all five columns of draws_88, reshaped to one row per parameter and interval level and rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-8-answer
+#| echo: true
+draws_88 |>
+  pivot_longer(everything(), names_to = "parameter") |>
+  reframe(
+    level = c(0.50, 0.95),
+    median = median(value),
+    lower = quantile(value, (1 - level) / 2),
+    upper = quantile(value, (1 + level) / 2),
+    .by = parameter
+  ) |>
+  mutate(across(c(median, lower, upper), \(x) round(x, 3)))
+```
+
+###
+
+Running an incumbent adds a posterior median of 0.079 (7.9 percentage points) to a party's vote share relative to an open seat, with a 95% posterior interval from 0.054 to 0.105, while the nationwide partisan shift `party_1986` is indistinguishable from zero (-0.005, 95% interval [-0.034, 0.024]). Notice that the residual standard deviation `sigma` has a median of 0.067 ([0.062, 0.072]), five times the posterior standard deviation of `inc_1988` (0.013).
+
+### Exercise 9
+
+Replace the parameter summary with a comparison of uncertainty in the regression line, $\tilde{X}\beta$, versus posterior predictive uncertainty for an individual race, $\tilde{y} \sim \mathcal{N}(\tilde{X}\beta, \sigma^2)$, in a competitive district where Democrats won 52% in 1986 (`dem_share_1986 = 0.52`, `party_1986 = 1`). Set the seed to 1. Pair every row of `draws_88` with two 1988 scenarios—`"Open seat"` (`inc = 0`) and `"Democratic incumbent"` (`inc = 1`)—compute `expected_share` and a random draw `predicted_share`, and summarize by scenario the median of `predicted_share`, the 95% interval of `expected_share`, the 95% interval of `predicted_share`, and the probability that `predicted_share > 0.5`, rounded to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-9
+#| echo: false
+learnr2::question(
+  "Replace the parameter summary with a comparison of uncertainty in the regression line, X_tilde beta, versus posterior predictive uncertainty for an individual race, y_tilde ~ N(X_tilde beta, sigma^2), in a competitive district where Democrats won 52% in 1986 (dem_share_1986 = 0.52, party_1986 = 1). Set the seed to 1. Pair every row of draws_88 with two 1988 scenarios, \"Open seat\" (inc = 0) and \"Democratic incumbent\" (inc = 1), compute expected_share and a random draw predicted_share, and summarize by scenario the median of predicted_share, the 95% interval of expected_share, the 95% interval of predicted_share, and the probability that predicted_share > 0.5, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-9-answer
+#| echo: true
+set.seed(1)
+draws_88 |>
+  cross_join(tibble(
+    status = c("Open seat", "Democratic incumbent"),
+    inc = c(0, 1)
+  )) |>
+  mutate(
+    expected_share = intercept + 0.52 * dem_share_1986 + inc * inc_1988 + party_1986,
+    predicted_share = rnorm(n(), mean = expected_share, sd = sigma)
+  ) |>
+  summarize(
+    median = round(median(predicted_share), 3),
+    mean_lo_95 = round(quantile(expected_share, 0.025), 3),
+    mean_hi_95 = round(quantile(expected_share, 0.975), 3),
+    pred_lo_95 = round(quantile(predicted_share, 0.025), 3),
+    pred_hi_95 = round(quantile(predicted_share, 0.975), 3),
+    win_prob = round(mean(predicted_share > 0.5), 3),
+    .by = status
+  )
+```
+
+###
+
+If the seat is open, the race is a 50.1% toss-up, whereas running a Democratic incumbent lifts the median predicted share to 0.580 and the win probability to 0.884. Even for that incumbent, where the 95% interval for the expected mean `[0.564, 0.598]` spans just 3.4 percentage points, the 95% predictive interval `[0.447, 0.718]` spans 27.1 points because district-level noise $\sigma^2$ dominates parameter variance $\tilde{X} V_\beta \tilde{X}^T \sigma^2$.
+
+### Exercise 10
+
+Delete that two-scenario summary so the chunk creates `draws_88` silently. Start a new chunk that plots both uncertainty bands across the full range of districts. Set the seed to 1. Across `dem_share_1986` from `0.15` to `0.85` in steps of `0.025` and all three values of `inc_1988` (`-1`, `0`, `1`, labeled `"Republican Incumbent"`, `"Open Seat"`, and `"Democratic Incumbent"`), compute from `draws_88` the posterior median and 95% interval of the expected mean and the 95% posterior predictive interval for a single district. Facet by the three incumbency labels and plot a light outer ribbon for the 95% predictive interval, a darker inner ribbon for the 95% expected-mean interval, the posterior median line, and the observed districts from `elections_88`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-10
+#| echo: false
+learnr2::question(
+  "Delete that two-scenario summary so the chunk creates draws_88 silently. Start a new chunk that plots both uncertainty bands across the full range of districts. Set the seed to 1. Across dem_share_1986 from 0.15 to 0.85 in steps of 0.025 and all three values of inc_1988 (-1, 0, 1, labeled \"Republican Incumbent\", \"Open Seat\", and \"Democratic Incumbent\"), compute from draws_88 the posterior median and 95% interval of the expected mean and the 95% posterior predictive interval for a single district. Facet by the three incumbency labels and plot a light outer ribbon for the 95% predictive interval, a darker inner ribbon for the 95% expected-mean interval, the posterior median line, and the observed districts from elections_88. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-10-answer
+#| echo: true
+#| fig-alt: "Faceted scatterplot and ribbon chart with three panels for Republican Incumbent, Open Seat, and Democratic Incumbent, showing 1988 Democratic vote share against 1986 Democratic vote share. Each panel displays a rising posterior median line surrounded by a narrow inner 95% ribbon for the expected mean and a much wider outer 95% posterior predictive ribbon, overlaid with the observed districts."
+set.seed(1)
+grid_88 <- crossing(
+  dem_share_1986 = seq(0.15, 0.85, by = 0.025),
+  inc_1988 = c(-1, 0, 1)
+) |>
+  mutate(
+    party_1986 = ifelse(dem_share_1986 > 0.5, 1, -1),
+    status = factor(
+      inc_1988,
+      levels = c(-1, 0, 1),
+      labels = c("Republican Incumbent", "Open Seat", "Democratic Incumbent")
+    )
+  )
+
+points_88 <- elections_88 |>
+  mutate(
+    status = factor(
+      inc_1988,
+      levels = c(-1, 0, 1),
+      labels = c("Republican Incumbent", "Open Seat", "Democratic Incumbent")
+    )
+  )
+
+draws_88 |>
+  cross_join(grid_88) |>
+  mutate(
+    expected = intercept + dem_share_1986.x * dem_share_1986.y +
+      inc_1988.x * inc_1988.y + party_1986.x * party_1986.y,
+    predicted = rnorm(n(), mean = expected, sd = sigma)
+  ) |>
+  summarize(
+    med = median(expected),
+    mean_lo = quantile(expected, 0.025),
+    mean_hi = quantile(expected, 0.975),
+    pred_lo = quantile(predicted, 0.025),
+    pred_hi = quantile(predicted, 0.975),
+    .by = c(dem_share_1986.y, status)
+  ) |>
+  ggplot(aes(x = dem_share_1986.y)) +
+  geom_ribbon(aes(ymin = pred_lo, ymax = pred_hi), alpha = 0.2) +
+  geom_ribbon(aes(ymin = mean_lo, ymax = mean_hi), alpha = 0.45) +
+  geom_line(aes(y = med)) +
+  geom_point(
+    data = points_88,
+    aes(x = dem_share_1986, y = dem_share_1988),
+    alpha = 0.6,
+    size = 1.5
+  ) +
+  facet_wrap(~status)
+```
+
+###
+
+Across the grid, the inner 95% band for the regression line averages just 5.4 to 6.5 percentage points wide, while the outer 95% predictive band spans roughly 27 percentage points in all three panels. Notice how the 20 points in the `"Open Seat"` panel scatter almost to the edges of that outer band despite there being so few of them, a hint that open seats vary more than incumbent races.
+
+### Exercise 11
+
+Improve the plot. Add a dashed horizontal line at 50%, display both axes as percentages, use a minimal theme, and add a title, human-readable axis labels, a subtitle stating the main finding about incumbency advantage and predictive versus parameter uncertainty, and a caption citing the data source and sample size. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-11
+#| echo: false
+learnr2::question(
+  "Improve the plot. Add a dashed horizontal line at 50%, display both axes as percentages, use a minimal theme, and add a title, human-readable axis labels, a subtitle stating the main finding about incumbency advantage and predictive versus parameter uncertainty, and a caption citing the data source and sample size. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-11-answer
+#| echo: true
+#| fig-alt: "Faceted scatterplot and ribbon chart of 1988 versus 1986 Democratic two-party vote share in percentages across Republican Incumbent, Open Seat, and Democratic Incumbent panels, with a dashed line at 50%. Each step toward Democratic incumbency shifts the regression line up by about 8 percentage points, while the 27-point outer 95% predictive band dwarfs the 6-point inner 95% band for the mean line."
+set.seed(1)
+grid_88 <- crossing(
+  dem_share_1986 = seq(0.15, 0.85, by = 0.025),
+  inc_1988 = c(-1, 0, 1)
+) |>
+  mutate(
+    party_1986 = ifelse(dem_share_1986 > 0.5, 1, -1),
+    status = factor(
+      inc_1988,
+      levels = c(-1, 0, 1),
+      labels = c("Republican Incumbent", "Open Seat", "Democratic Incumbent")
+    )
+  )
+
+points_88 <- elections_88 |>
+  mutate(
+    status = factor(
+      inc_1988,
+      levels = c(-1, 0, 1),
+      labels = c("Republican Incumbent", "Open Seat", "Democratic Incumbent")
+    )
+  )
+
+draws_88 |>
+  cross_join(grid_88) |>
+  mutate(
+    expected = intercept + dem_share_1986.x * dem_share_1986.y +
+      inc_1988.x * inc_1988.y + party_1986.x * party_1986.y,
+    predicted = rnorm(n(), mean = expected, sd = sigma)
+  ) |>
+  summarize(
+    med = median(expected),
+    mean_lo = quantile(expected, 0.025),
+    mean_hi = quantile(expected, 0.975),
+    pred_lo = quantile(predicted, 0.025),
+    pred_hi = quantile(predicted, 0.975),
+    .by = c(dem_share_1986.y, status)
+  ) |>
+  ggplot(aes(x = dem_share_1986.y)) +
+  geom_ribbon(aes(ymin = pred_lo, ymax = pred_hi), fill = "steelblue", alpha = 0.2) +
+  geom_ribbon(aes(ymin = mean_lo, ymax = mean_hi), fill = "steelblue", alpha = 0.5) +
+  geom_hline(yintercept = 0.5, linetype = "dashed", color = "gray40") +
+  geom_line(aes(y = med), color = "midnightblue", linewidth = 0.8) +
+  geom_point(
+    data = points_88,
+    aes(x = dem_share_1986, y = dem_share_1988),
+    alpha = 0.6,
+    size = 1.5
+  ) +
+  facet_wrap(~status) +
+  scale_x_continuous(labels = scales::label_percent()) +
+  scale_y_continuous(labels = scales::label_percent()) +
+  theme_minimal() +
+  labs(
+    title = "1988 U.S. House Vote Share by 1986 Vote Share and Incumbency",
+    subtitle = "Running an incumbent adds 7.9 percentage points, while single-district\npredictive bands (27 points wide) dwarf uncertainty in the line (6 points)",
+    x = "1986 Democratic share of two-party vote",
+    y = "1988 Democratic share of two-party vote",
+    caption = "Inner band: 95% credible interval for expected mean. Outer band: 95% posterior predictive interval (n = 313 contested districts)\nSource: Gelman and King (1990), Bayesian Data Analysis, 3rd edition, Section 14.3"
+  )
+```
+
+###
+
+Moving from a Republican incumbent (`-1`) to an open seat (`0`) and then to a Democratic incumbent (`1`) lifts the expected Democratic vote share by 7.9 percentage points each step, or 15.8 percentage points end to end. Gathering more districts can shrink only the narrow inner band around $\tilde{X}\beta$, whereas narrowing the outer predictive band requires modeling why individual races swing around the trend.
+
+### Exercise 12
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Estimate 1988 House incumbency advantage
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: incumbency-advantage-in-us-house-elections-12
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Estimate 1988 House incumbency advantage In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+8f2a9c1 (HEAD -> main, origin/main) Estimate 1988 House incumbency advantage
+4d90e12 Create analysis.qmd
+1b7c3e4 Initial commit
+```
+
+###
+
+Fitting separate regressions to every non-redistricting House election of the twentieth century, Section 14.3 finds that the average incumbency advantage rose by 0.050 (95% interval `[0.035, 0.065]`) between the 1950s and the 1980s. Next we test whether a single residual standard deviation $\sigma$ describes open-seat and incumbent-contested elections accurately.
+
+## Unequal residual variance and 1990 election predictions
+
+Ordinary linear regression gives every district the same error variance $\sigma^2$, whether voters know a returning incumbent or choose between two new nominees in an open seat. Sections 14.3 and 14.7 check that assumption on the residuals and relax it by allowing separate error variances, $\Sigma_y = \text{diag}(\sigma_{\text{inc}}^2, \sigma_{\text{open}}^2)$, which we evaluate out of sample on the 1990 House elections.
+
+### Exercise 1
+
+Start a new chunk that adds the residuals from `fit_88` and a `race_type` label (`"Open seat"` when `inc_1988 == 0` and `"Incumbent running"` otherwise) to `elections_88`. Summarize for each `race_type` the number of districts, the standard deviation of the residuals, the interquartile range of the residuals, and the largest absolute residual, rounded to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that adds the residuals from fit_88 and a race_type label (\"Open seat\" when inc_1988 == 0 and \"Incumbent running\" otherwise) to elections_88. Summarize for each race_type the number of districts, the standard deviation of the residuals, the interquartile range of the residuals, and the largest absolute residual, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-1-answer
+#| echo: true
+elections_88 |>
+  mutate(
+    residual = resid(fit_88),
+    race_type = ifelse(inc_1988 == 0, "Open seat", "Incumbent running")
+  ) |>
+  summarize(
+    districts = n(),
+    sd_resid = round(sd(residual), 3),
+    iqr_resid = round(IQR(residual), 3),
+    max_abs_resid = round(max(abs(residual)), 3),
+    .by = race_type
+  )
+```
+
+###
+
+The 20 open-seat races have a residual standard deviation of 0.095 and an interquartile range of 0.155, more than twice the 0.071 interquartile range of the 293 incumbent races (residual standard deviation 0.064). Because incumbents ran in 93.6% of the 313 districts, the pooled estimate $s = 0.067$ sits right near 0.064 and masks the extra volatility of open seats.
+
+### Exercise 2
+
+Replace that summary table with a scatterplot of standardized residuals (each residual of `fit_88` divided by its residual standard deviation) on the y-axis against `dem_share_1986` on the x-axis, colored by `race_type`, with dashed horizontal lines at `-2`, `0`, and `2`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-2
+#| echo: false
+learnr2::question(
+  "Replace that summary table with a scatterplot of standardized residuals (each residual of fit_88 divided by its residual standard deviation) on the y-axis against dem_share_1986 on the x-axis, colored by race_type, with dashed horizontal lines at -2, 0, and 2. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-2-answer
+#| echo: true
+#| fig-alt: "Scatterplot of standardized 1988 regression residuals, ranging from about -2.6 to 3.2 on the y-axis, against 1986 Democratic vote share on the x-axis, colored by Incumbent running and Open seat, with dashed horizontal lines at -2, 0, and 2. Incumbent races cluster densely within plus or minus 1.5, whereas open-seat points spread widely toward -2 and +2.3 across the middle of the x-axis."
+elections_88 |>
+  mutate(
+    std_resid = resid(fit_88) / sigma(fit_88),
+    race_type = ifelse(inc_1988 == 0, "Open seat", "Incumbent running")
+  ) |>
+  ggplot(aes(x = dem_share_1986, y = std_resid, color = race_type)) +
+  geom_hline(yintercept = c(-2, 0, 2), linetype = "dashed") +
+  geom_point(alpha = 0.75)
+```
+
+###
+
+If the constant-variance normal model held, standardized residuals in both groups would have standard deviation near 1, with about two-thirds inside $[-1, 1]$ and 95% inside $[-2, 2]$. Instead, open seats fan out heavily toward $\pm 2$ while incumbent races mostly cluster tight around zero, punctuated by a few sharp incumbent swings (up to +3.18 standard deviations, or 0.212 in raw vote share, where scandals or local shocks hit).
+
+### Exercise 3
+
+Could a sample of just 20 open seats show a residual standard deviation of 0.095 by luck under the equal-variance model? Replace the residual plot with a posterior predictive check modeled on Section 14.3's Table 14.2. Set the seed to 1. For the first 1,000 rows of `draws_88`, simulate a replicated 313-district election $y^{\text{rep}} \sim \mathcal{N}(X\beta, \sigma^2 I)$, regress $y^{\text{rep}}$ on the same predictor matrix $X$, and record the residual standard deviation among the 20 open seats. Print one summary row comparing the observed `0.095` to the replicated median, central 95% interval, and posterior predictive $p$-value (the fraction of replications at or above the observed open-seat residual standard deviation), rounded to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-3
+#| echo: false
+learnr2::question(
+  "Could a sample of just 20 open seats show a residual standard deviation of 0.095 by luck under the equal-variance model? Replace the residual plot with a posterior predictive check modeled on Section 14.3's Table 14.2. Set the seed to 1. For the first 1,000 rows of draws_88, simulate a replicated 313-district election y_rep ~ N(X beta, sigma^2 I), regress y_rep on the same predictor matrix X, and record the residual standard deviation among the 20 open seats. Print one summary row comparing the observed 0.095 to the replicated median, central 95% interval, and posterior predictive p-value (the fraction of replications at or above the observed open-seat residual standard deviation), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-3-answer
+#| echo: true
+X_88 <- model.matrix(fit_88)
+qr_88 <- qr(X_88)
+obs_sd_open <- sd(resid(fit_88)[elections_88$inc_1988 == 0])
+
+set.seed(1)
+draws_88 |>
+  slice_head(n = 1000) |>
+  mutate(draw = row_number()) |>
+  reframe({
+    mu <- as.vector(X_88 %*% c(intercept, dem_share_1986, inc_1988, party_1986))
+    y_rep <- rnorm(nrow(X_88), mean = mu, sd = sigma)
+    r_rep <- qr.resid(qr_88, y_rep)
+    tibble(rep_sd_open = sd(r_rep[elections_88$inc_1988 == 0]))
+  }, .by = draw) |>
+  summarize(
+    observed = round(obs_sd_open, 3),
+    rep_median = round(median(rep_sd_open), 3),
+    rep_lo_95 = round(quantile(rep_sd_open, 0.025), 3),
+    rep_hi_95 = round(quantile(rep_sd_open, 0.975), 3),
+    p_value = mean(rep_sd_open >= obs_sd_open)
+  )
+```
+
+###
+
+Under equal variance, replicated open-seat residual standard deviations center at 0.065 with a 95% interval of `[0.045, 0.088]`, and only 2 out of 1,000 simulated elections (`p_value = 0.002`) reach 0.095. Re-computing least-squares residuals inside each replication mirrors how `obs_sd_open` was calculated, ensuring an exact apples-to-apples discrepancy check.
+
+### Exercise 4
+
+Replace the posterior predictive check with a Gibbs sampler that fits Section 14.7's two-variance model, $y \sim \mathcal{N}(X\beta, \Sigma_y)$, where $\Sigma_y$ is diagonal with $\sigma_{\text{inc}}^2$ on incumbent districts and $\sigma_{\text{open}}^2$ on open seats under the noninformative prior $p(\beta, \sigma_{\text{inc}}^2, \sigma_{\text{open}}^2) \propto \sigma_{\text{inc}}^{-2}\sigma_{\text{open}}^{-2}$. Set the seed to 1. Starting from the least-squares estimates of `fit_88`, run 4,500 iterations that alternate two conditional steps:
+
+1. Given $\beta$ and residuals $e = y - X\beta$, draw $\sigma_{\text{inc}}^2$ as $\sum_{\text{inc}} e_i^2 / \chi^2_{n_{\text{inc}}}$ and $\sigma_{\text{open}}^2$ as $\sum_{\text{open}} e_i^2 / \chi^2_{n_{\text{open}}}$.
+2. Given $(\sigma_{\text{inc}}^2, \sigma_{\text{open}}^2)$, set weights $w_i = 1 / \sigma_i^2$ and draw $\beta \sim \mathcal{N}(\hat{\beta}_w, (X^T W X)^{-1})$ from weighted least squares.
+
+Discard the first 500 warm-up iterations, store the remaining 4,000 draws in a tibble `draws_het` with columns `intercept`, `dem_share_1986`, `inc_1988`, `party_1986`, `sigma_inc`, and `sigma_open`, and print `draws_het`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-4
+#| echo: false
+learnr2::question(
+  "Replace the posterior predictive check with a Gibbs sampler that fits Section 14.7's two-variance model, y ~ N(X beta, Sigma_y), where Sigma_y is diagonal with sigma_inc^2 on incumbent districts and sigma_open^2 on open seats under the noninformative prior p(beta, sigma_inc^2, sigma_open^2) proportional to sigma_inc^-2 * sigma_open^-2. Set the seed to 1. Starting from the least-squares estimates of fit_88, run 4,500 iterations that alternate two conditional steps: first, given beta and residuals e = y - X beta, draw sigma_inc^2 as sum(e_inc^2) / chisq(n_inc) and sigma_open^2 as sum(e_open^2) / chisq(n_open). Second, given (sigma_inc^2, sigma_open^2), set weights w_i = 1 / sigma_i^2 and draw beta ~ N(beta_hat_w, (X^T W X)^-1) from weighted least squares. Discard the first 500 warm-up iterations, store the remaining 4,000 draws in a tibble draws_het with columns intercept, dem_share_1986, inc_1988, party_1986, sigma_inc, and sigma_open, and print draws_het. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-4-answer
+#| echo: true
+X_88 <- model.matrix(fit_88)
+y_88 <- elections_88$dem_share_1988
+is_open_88 <- elections_88$inc_1988 == 0
+
+set.seed(1)
+b_cur <- coef(fit_88)
+het_mat <- matrix(NA_real_, nrow = 4000, ncol = 6)
+colnames(het_mat) <- c(
+  "intercept", "dem_share_1986", "inc_1988", "party_1986",
+  "sigma_inc", "sigma_open"
+)
+for (s in 1:4500) {
+  err <- y_88 - as.vector(X_88 %*% b_cur)
+  s2_inc <- sum(err[!is_open_88]^2) / rchisq(1, df = sum(!is_open_88))
+  s2_open <- sum(err[is_open_88]^2) / rchisq(1, df = sum(is_open_88))
+  w <- ifelse(is_open_88, 1 / s2_open, 1 / s2_inc)
+  wf <- lm.wfit(X_88, y_88, w)
+  R_inv <- backsolve(qr.R(wf$qr), diag(4))
+  b_cur <- as.vector(wf$coefficients + R_inv %*% rnorm(4))
+  if (s > 500) het_mat[s - 500, ] <- c(b_cur, sqrt(s2_inc), sqrt(s2_open))
+}
+draws_het <- as_tibble(het_mat)
+
+draws_het
+```
+
+###
+
+With two unknown variance parameters, the marginal posterior $p(\sigma_{\text{inc}}^2, \sigma_{\text{open}}^2 \mid y)$ no longer follows a single inverse-chi-square distribution because $\hat{\beta}_w$ and $|X^T W X|$ depend on the variance ratio. Conditioning alternately on $\beta$ and on $(\sigma_{\text{inc}}^2, \sigma_{\text{open}}^2)$ turns every step back into standard inverse-chi-square and weighted-regression draws, requiring at least two observations in each variance group for a proper posterior.
+
+### Exercise 5
+
+Replace the line that prints `draws_het` with a summary table showing the posterior median and central 50% and 95% intervals for `sigma_inc`, `sigma_open`, and their ratio `sd_ratio = sigma_open / sigma_inc`, rounded to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-5
+#| echo: false
+learnr2::question(
+  "Replace the line that prints draws_het with a summary table showing the posterior median and central 50% and 95% intervals for sigma_inc, sigma_open, and their ratio sd_ratio = sigma_open / sigma_inc, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-5-answer
+#| echo: true
+X_88 <- model.matrix(fit_88)
+y_88 <- elections_88$dem_share_1988
+is_open_88 <- elections_88$inc_1988 == 0
+
+set.seed(1)
+b_cur <- coef(fit_88)
+het_mat <- matrix(NA_real_, nrow = 4000, ncol = 6)
+colnames(het_mat) <- c(
+  "intercept", "dem_share_1986", "inc_1988", "party_1986",
+  "sigma_inc", "sigma_open"
+)
+for (s in 1:4500) {
+  err <- y_88 - as.vector(X_88 %*% b_cur)
+  s2_inc <- sum(err[!is_open_88]^2) / rchisq(1, df = sum(!is_open_88))
+  s2_open <- sum(err[is_open_88]^2) / rchisq(1, df = sum(is_open_88))
+  w <- ifelse(is_open_88, 1 / s2_open, 1 / s2_inc)
+  wf <- lm.wfit(X_88, y_88, w)
+  R_inv <- backsolve(qr.R(wf$qr), diag(4))
+  b_cur <- as.vector(wf$coefficients + R_inv %*% rnorm(4))
+  if (s > 500) het_mat[s - 500, ] <- c(b_cur, sqrt(s2_inc), sqrt(s2_open))
+}
+draws_het <- as_tibble(het_mat)
+
+draws_het |>
+  mutate(sd_ratio = sigma_open / sigma_inc) |>
+  select(sigma_inc, sigma_open, sd_ratio) |>
+  pivot_longer(everything(), names_to = "parameter") |>
+  reframe(
+    level = c(0.50, 0.95),
+    median = median(value),
+    lower = quantile(value, (1 - level) / 2),
+    upper = quantile(value, (1 + level) / 2),
+    .by = parameter
+  ) |>
+  mutate(across(c(median, lower, upper), \(x) round(x, 3)))
+```
+
+###
+
+Open-seat elections have a posterior median residual standard deviation of 0.112 (95% interval `[0.079, 0.170]`), which is 1.76 times (`[1.22, 2.71]`) the incumbent residual standard deviation of 0.064 (`[0.059, 0.069]`). Because only 20 open seats inform `sigma_open`, its 95% interval is nine times as wide as that of `sigma_inc` (0.091 versus 0.010), the exact small-batch instability that prompts Figure 14.4's discussion of pooling variances across election years.
+
+### Exercise 6
+
+Delete the summary table lines so that the Gibbs-sampler chunk creates `draws_het` silently. Start a new chunk that prepares the 1990 out-of-sample test set, `elections_90`: filter `congress` to districts where both major parties competed in 1988 and 1990 with `inc_1990` in `-1`, `0`, or `1`, and add `party_1988` (`1` when `dem_share_1988 > 0.5`, `-1` otherwise) and `race_type` (`"Open seat"` when `inc_1990 == 0`, `"Incumbent running"` otherwise). Print a summary by `race_type` showing the number of districts, mean `dem_share_1988`, mean `dem_share_1990`, rounded to 3 decimal places, and the count of 1990 Democratic wins (`dem_share_1990 > 0.5`). Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-6
+#| echo: false
+learnr2::question(
+  "Delete the summary table lines so that the Gibbs-sampler chunk creates draws_het silently. Start a new chunk that prepares the 1990 out-of-sample test set, elections_90: filter congress to districts where both major parties competed in 1988 and 1990 with inc_1990 in -1, 0, or 1, and add party_1988 (1 when dem_share_1988 > 0.5, -1 otherwise) and race_type (\"Open seat\" when inc_1990 == 0, \"Incumbent running\" otherwise). Print a summary by race_type showing the number of districts, mean dem_share_1988, mean dem_share_1990, rounded to 3 decimal places, and the count of 1990 Democratic wins (dem_share_1990 > 0.5). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-6-answer
+#| echo: true
+elections_90 <- congress |>
+  filter(contested_1988, contested_1990, inc_1990 %in% c(-1, 0, 1)) |>
+  mutate(
+    party_1988 = ifelse(dem_share_1988 > 0.5, 1, -1),
+    race_type = ifelse(inc_1990 == 0, "Open seat", "Incumbent running")
+  )
+
+elections_90 |>
+  summarize(
+    districts = n(),
+    mean_1988 = round(mean(dem_share_1988), 3),
+    mean_1990 = round(mean(dem_share_1990), 3),
+    dem_wins_1990 = sum(dem_share_1990 > 0.5),
+    .by = race_type
+  )
+```
+
+###
+
+Three hundred districts were contested in both 1988 and 1990: 274 with a returning incumbent and 26 open seats, with Democrats winning 166 incumbent races and 14 open seats (180 in all). Notice that in the 26 seats that became open in 1990, average Democratic vote share jumped by 6.8 percentage points, from 0.453 in 1988 to 0.521 in 1990, as several retiring Republicans gave up Republican-leaning seats.
+
+### Exercise 7
+
+Replace that summary in the chunk with out-of-sample 1990 posterior predictive draws for all 300 districts in `elections_90` under both models, using predictor matrix $\tilde{X}_{1990}$ built from `dem_share_1988`, `inc_1990`, and `party_1988`:
+
+- Set the seed to 1 and simulate a `4,000 × 300` matrix `pred_eq` from `draws_88` using its single `sigma`.
+- Set the seed to 1 again and simulate a `4,000 × 300` matrix `pred_het` from `draws_het` using `sigma_open` for open seats and `sigma_inc` for incumbent races.
+
+Combine the district-level predictive median (`pred_med`), central 50% bounds (`lo_50`, `hi_50`), and central 95% bounds (`lo_95`, `hi_95`) for `"Equal variance"` and `"Unequal variance"` into a 600-row tibble named `intervals_90`, and print `intervals_90`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-7
+#| echo: false
+learnr2::question(
+  "Replace that summary in the chunk with out-of-sample 1990 posterior predictive draws for all 300 districts in elections_90 under both models, using predictor matrix X_90 built from dem_share_1988, inc_1990, and party_1988. Set the seed to 1 and simulate a 4,000 x 300 matrix pred_eq from draws_88 using its single sigma. Set the seed to 1 again and simulate a 4,000 x 300 matrix pred_het from draws_het using sigma_open for open seats and sigma_inc for incumbent races. Combine the district-level predictive median (pred_med), central 50% bounds (lo_50, hi_50), and central 95% bounds (lo_95, hi_95) for \"Equal variance\" and \"Unequal variance\" into a 600-row tibble named intervals_90, and print intervals_90. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-7-answer
+#| echo: true
+elections_90 <- congress |>
+  filter(contested_1988, contested_1990, inc_1990 %in% c(-1, 0, 1)) |>
+  mutate(
+    party_1988 = ifelse(dem_share_1988 > 0.5, 1, -1),
+    race_type = ifelse(inc_1990 == 0, "Open seat", "Incumbent running")
+  )
+
+X_90 <- model.matrix(~ dem_share_1988 + inc_1990 + party_1988, data = elections_90)
+is_open_90 <- elections_90$inc_1990 == 0
+
+set.seed(1)
+pred_eq <- as.matrix(draws_88[, 1:4]) %*% t(X_90) +
+  matrix(rnorm(4000 * nrow(X_90), sd = draws_88$sigma), nrow = 4000)
+
+set.seed(1)
+sd_het_90 <- outer(draws_het$sigma_open, as.numeric(is_open_90)) +
+  outer(draws_het$sigma_inc, as.numeric(!is_open_90))
+pred_het <- as.matrix(draws_het[, 1:4]) %*% t(X_90) +
+  matrix(rnorm(4000 * nrow(X_90)), nrow = 4000) * sd_het_90
+
+intervals_90 <- bind_rows(
+  elections_90 |>
+    mutate(
+      model = "Equal variance",
+      pred_med = apply(pred_eq, 2, median),
+      lo_50 = apply(pred_eq, 2, quantile, 0.25),
+      hi_50 = apply(pred_eq, 2, quantile, 0.75),
+      lo_95 = apply(pred_eq, 2, quantile, 0.025),
+      hi_95 = apply(pred_eq, 2, quantile, 0.975)
+    ),
+  elections_90 |>
+    mutate(
+      model = "Unequal variance",
+      pred_med = apply(pred_het, 2, median),
+      lo_50 = apply(pred_het, 2, quantile, 0.25),
+      hi_50 = apply(pred_het, 2, quantile, 0.75),
+      lo_95 = apply(pred_het, 2, quantile, 0.025),
+      hi_95 = apply(pred_het, 2, quantile, 0.975)
+    )
+)
+
+intervals_90
+```
+
+###
+
+Applying posteriors fitted on 1986–1988 to forecast 1990 treats 1990 races as exchangeable with 1988 races given prior vote share, incumbency status, and prior winning party. Because `dem_share_1990` was held out completely during estimation, checking how often actual 1990 outcomes land inside `[lo_50, hi_50]` and `[lo_95, hi_95]` tests real predictive calibration.
+
+### Exercise 8
+
+Replace the line that prints `intervals_90` with a summary table grouped by `model` and `race_type` showing the number of districts, average 50% interval width, fraction of actual 1990 outcomes inside the 50% interval, average 95% interval width, and fraction inside the 95% interval, rounded to 3 decimal places. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-8
+#| echo: false
+learnr2::question(
+  "Replace the line that prints intervals_90 with a summary table grouped by model and race_type showing the number of districts, average 50% interval width, fraction of actual 1990 outcomes inside the 50% interval, average 95% interval width, and fraction inside the 95% interval, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-8-answer
+#| echo: true
+intervals_90 |>
+  summarize(
+    districts = n(),
+    width_50 = round(mean(hi_50 - lo_50), 3),
+    cover_50 = round(mean(dem_share_1990 >= lo_50 & dem_share_1990 <= hi_50), 3),
+    width_95 = round(mean(hi_95 - lo_95), 3),
+    cover_95 = round(mean(dem_share_1990 >= lo_95 & dem_share_1990 <= hi_95), 3),
+    .by = c(model, race_type)
+  )
+```
+
+###
+
+Under `"Equal variance"`, open-seat 50% and 95% intervals are almost identical in width to incumbent intervals (`0.092` and `0.268` versus `0.090` and `0.264`), so they catch only 30.8% (`8` of `26`) and 84.6% (`22` of `26`) of actual 1990 open-seat outcomes. Switching to `"Unequal variance"` widens open-seat intervals to `0.154` (50%) and `0.478` (95%), calibrating empirical open-seat coverage to 50.0% (`13` of `26`) and 92.3% (`24` of `26`) while trimming incumbent 95% width from `0.264` to `0.251`.
+
+### Exercise 9
+
+Replace the coverage summary with an inspection of the individual 1990 open-seat races that `"Equal variance"` missed at the 95% level: find the `(state, district)` pairs where `model == "Equal variance"`, `race_type == "Open seat"`, and `dem_share_1990` fell outside `[lo_95, hi_95]`, then display both models' rows for those districts (`state`, `district`, `model`, `dem_share_1988`, `dem_share_1990`, `pred_med`, `lo_95`, `hi_95`), rounded to 3 decimal places and sorted by `state`, `district`, and `model`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-9
+#| echo: false
+learnr2::question(
+  "Replace the coverage summary with an inspection of the individual 1990 open-seat races that \"Equal variance\" missed at the 95% level: find the (state, district) pairs where model == \"Equal variance\", race_type == \"Open seat\", and dem_share_1990 fell outside [lo_95, hi_95], then display both models' rows for those districts (state, district, model, dem_share_1988, dem_share_1990, pred_med, lo_95, hi_95), rounded to 3 decimal places and sorted by state, district, and model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-9-answer
+#| echo: true
+missed_open <- intervals_90 |>
+  filter(
+    model == "Equal variance",
+    race_type == "Open seat",
+    dem_share_1990 < lo_95 | dem_share_1990 > hi_95
+  ) |>
+  select(state, district)
+
+intervals_90 |>
+  semi_join(missed_open, by = c("state", "district")) |>
+  select(state, district, model, dem_share_1988, dem_share_1990, pred_med, lo_95, hi_95) |>
+  mutate(across(where(is.double), \(x) round(x, 3))) |>
+  arrange(state, district, model)
+```
+
+###
+
+All four misses occurred in formerly Republican districts (`dem_share_1988` between `0.210` and `0.441`) where the seat opened in 1990 and Democratic vote share jumped by 17 to 31 percentage points, flipping three of the four seats above 0.590. The unequal-variance model's wider intervals cover two of those surges (`state 35, district 3` at `0.489` inside `[0.039, 0.513]` and `state 82, district 1` at `0.608` inside `[0.199, 0.666]`), leaving only the two 30-point upsets outside its 95% bounds.
+
+### Exercise 10
+
+Replace that district lookup with a comparison of predicted 1990 Democratic seat totals across all 4,000 posterior predictive draws from `pred_eq` and `pred_het`. For each model, count in every draw how many open seats (`pred > 0.5` among the 26 open races), incumbent seats (`pred > 0.5` among the 274 incumbent races), and total contested seats (`open_wins + inc_wins`) Democrats win, and summarize the median, standard deviation (rounded to 2 decimal places), and central 95% interval for each group. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-10
+#| echo: false
+learnr2::question(
+  "Replace that district lookup with a comparison of predicted 1990 Democratic seat totals across all 4,000 posterior predictive draws from pred_eq and pred_het. For each model, count in every draw how many open seats (pred > 0.5 among the 26 open races), incumbent seats (pred > 0.5 among the 274 incumbent races), and total contested seats (open_wins + inc_wins) Democrats win, and summarize the median, standard deviation (rounded to 2 decimal places), and central 95% interval for each group. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-10-answer
+#| echo: true
+tibble(
+  model = rep(c("Equal variance", "Unequal variance"), each = 4000),
+  open_wins = c(
+    rowSums(pred_eq[, is_open_90] > 0.5),
+    rowSums(pred_het[, is_open_90] > 0.5)
+  ),
+  inc_wins = c(
+    rowSums(pred_eq[, !is_open_90] > 0.5),
+    rowSums(pred_het[, !is_open_90] > 0.5)
+  ),
+  total_wins = open_wins + inc_wins
+) |>
+  pivot_longer(-model, names_to = "group") |>
+  summarize(
+    median = median(value),
+    sd = round(sd(value), 2),
+    lo_95 = quantile(value, 0.025),
+    hi_95 = quantile(value, 0.975),
+    .by = c(model, group)
+  )
+```
+
+###
+
+Allowing unequal variances shifts the open-seat median from 9 to 10 Democratic wins, raises open-seat seat-count uncertainty from standard deviation 1.34 (`[7, 12]`) to 1.60 (`[7, 13]`), and trims incumbent-seat standard deviation from 2.32 to 2.15. Yet both models give `total_wins` a 95% interval of `[167, 177]` while Democrats actually won 180 contested seats (14 open and 166 incumbent), because independent errors cancel out when summed across 300 districts instead of capturing a correlated national election-year swing.
+
+### Exercise 11
+
+Delete the seat-total summary lines so that the chunk saves `elections_90`, `pred_eq`, `pred_het`, and `intervals_90` silently. Start a new chunk that plots out-of-sample 1990 forecast errors (`dem_share_1990 - pred_med`) on the y-axis against `dem_share_1988` on the x-axis from `intervals_90`, faceted into a 2-by-2 grid with `model` on the rows and `race_type` on the columns. Draw a light outer ribbon for each district's 95% predictive bounds (`lo_95 - pred_med` to `hi_95 - pred_med`), a darker inner ribbon for the 50% bounds (`lo_50 - pred_med` to `hi_50 - pred_med`), and points colored by whether `dem_share_1990` fell inside the 95% interval. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-11
+#| echo: false
+learnr2::question(
+  "Delete the seat-total summary lines so that the chunk saves elections_90, pred_eq, pred_het, and intervals_90 silently. Start a new chunk that plots out-of-sample 1990 forecast errors (dem_share_1990 - pred_med) on the y-axis against dem_share_1988 on the x-axis from intervals_90, faceted into a 2-by-2 grid with model on the rows and race_type on the columns. Draw a light outer ribbon for each district's 95% predictive bounds (lo_95 - pred_med to hi_95 - pred_med), a darker inner ribbon for the 50% bounds (lo_50 - pred_med to hi_50 - pred_med), and points colored by whether dem_share_1990 fell inside the 95% interval. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-11-answer
+#| echo: true
+#| fig-alt: "Two-by-two faceted scatterplot and ribbon chart of 1990 out-of-sample forecast errors against 1988 Democratic vote share, with rows for Equal variance and Unequal variance and columns for Incumbent running and Open seat. In the top row both columns have narrow bands near plus or minus 0.13 and four open-seat points break above the top band, whereas in the bottom row the Open seat band widens to about plus or minus 0.24 and covers all but two points."
+intervals_90 |>
+  mutate(
+    covered_95 = dem_share_1990 >= lo_95 & dem_share_1990 <= hi_95
+  ) |>
+  ggplot(aes(x = dem_share_1988)) +
+  geom_ribbon(
+    aes(ymin = lo_95 - pred_med, ymax = hi_95 - pred_med),
+    alpha = 0.2
+  ) +
+  geom_ribbon(
+    aes(ymin = lo_50 - pred_med, ymax = hi_50 - pred_med),
+    alpha = 0.4
+  ) +
+  geom_point(
+    aes(y = dem_share_1990 - pred_med, color = covered_95),
+    alpha = 0.75,
+    size = 1.6
+  ) +
+  facet_grid(model ~ race_type)
+```
+
+###
+
+In the top row (`"Equal variance"`), the inner 50% and outer 95% bands stay flat across both columns, leaving 18 of the 26 open seats outside the 50% band and 4 above the 95% band. In the bottom row (`"Unequal variance"`), the open-seat bands expand to match open-seat volatility while the incumbent bands tighten slightly.
+
+### Exercise 12
+
+Improve the plot. Add a dashed horizontal line at 0%, format both axes as percentages, replace the raw `TRUE`/`FALSE` legend with `"Covered"` and `"Missed"` under a clear legend title, apply a minimal theme, and add a title, human-readable axis labels, a subtitle stating how separate variances recalibrate 1990 open-seat intervals, and a source caption giving the district counts. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-12
+#| echo: false
+learnr2::question(
+  "Improve the plot. Add a dashed horizontal line at 0%, format both axes as percentages, replace the raw TRUE/FALSE legend with \"Covered\" and \"Missed\" under a clear legend title, apply a minimal theme, and add a title, human-readable axis labels, a subtitle stating how separate variances recalibrate 1990 open-seat intervals, and a source caption giving the district counts. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: unequal-residual-variance-and-1990-election-predictions-12-answer
+#| echo: true
+#| fig-alt: "Two-by-two faceted chart of 1990 U.S. House forecast errors in percentage points against 1988 Democratic vote share, comparing Equal variance and Unequal variance across Incumbent running (274 districts) and Open seat (26 districts), with points colored as Covered or Missed by the 95% predictive interval. Separate variances widen 95% open-seat bands from 27 to 48 percentage points and raise 1990 open-seat 95% coverage from 85% to 92%."
+intervals_90 |>
+  mutate(
+    coverage = ifelse(
+      dem_share_1990 >= lo_95 & dem_share_1990 <= hi_95,
+      "Covered",
+      "Missed"
+    )
+  ) |>
+  ggplot(aes(x = dem_share_1988)) +
+  geom_ribbon(
+    aes(ymin = lo_95 - pred_med, ymax = hi_95 - pred_med),
+    fill = "steelblue",
+    alpha = 0.2
+  ) +
+  geom_ribbon(
+    aes(ymin = lo_50 - pred_med, ymax = hi_50 - pred_med),
+    fill = "steelblue",
+    alpha = 0.45
+  ) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "gray40") +
+  geom_point(
+    aes(y = dem_share_1990 - pred_med, color = coverage),
+    alpha = 0.8,
+    size = 1.7
+  ) +
+  facet_grid(model ~ race_type) +
+  scale_x_continuous(labels = scales::label_percent()) +
+  scale_y_continuous(labels = scales::label_percent()) +
+  scale_color_manual(values = c("Covered" = "midnightblue", "Missed" = "firebrick")) +
+  theme_minimal() +
+  labs(
+    title = "Out-of-Sample 1990 House Forecast Errors Under Equal and Unequal Variances",
+    subtitle = "Separate error variances widen 95% open-seat intervals from 27 to 48 percentage\npoints, lifting 1990 open-seat coverage from 84.6% (22/26) to 92.3% (24/26)",
+    x = "1988 Democratic share of two-party vote",
+    y = "1990 forecast error (actual minus predicted median)",
+    color = "95% Predictive Interval",
+    caption = "Inner and outer bands: 50% and 95% posterior predictive intervals fitted to 1986-1988 data (n = 274 incumbent races, 26 open seats)\nSource: Gelman and King (1990), Bayesian Data Analysis, 3rd edition, Sections 14.3 and 14.7"
+  )
+```
+
+###
+
+Changing the variance matrix $\Sigma_y$ barely alters aggregate seat medians, yet it transforms district-level risk assessment: open seats are nearly twice as volatile around the regression line as incumbent-contested seats (`sigma_open` median 0.112 versus `sigma_inc` median 0.064). Where a single-$\sigma$ model gives false precision on open seats, modeling unequal variances aligns both 50% coverage (50.0%) and 95% coverage (92.3%) on unseen 1990 elections.
+
+## Summary
+
+This tutorial covered Chapter 14: Introduction to Regression Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how to simulate the joint posterior of a normal linear regression model from its QR and Cholesky factors, separate parameter uncertainty in $\tilde{X}\beta$ from single-district predictive noise $\sigma$, test constant-variance assumptions with posterior predictive replications, and fit a two-variance regression model by Gibbs sampling to calibrate out-of-sample election forecasts.
+
+For the political-science framework behind the incumbency regressions, read Andrew Gelman and Gary King's "[Estimating Incumbency Advantage without Bias](https://doi.org/10.2307/2111475)," in the *American Journal of Political Science*. For applied Bayesian regression workflow, transformations, and causal control variables in R, read Andrew Gelman, Jennifer Hill, and Aki Vehtari's [*Regression and Other Stories*](https://avehtari.github.io/ROS-Examples/).
+
+### Exercise 1
+
+Render one last time. Your page should show your two plots. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your two plots. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/regression-models/blob/main/analysis.qmd
+```
+
+###
+
+When a regression has many candidate predictors, Section 14.6 replaces flat priors and all-or-nothing variable selection with continuous shrinkage priors peaked at zero. Classical lasso estimates correspond to the posterior mode under independent Laplace priors $p(\beta) \propto \prod_j \exp(-\lambda|\beta_j|)$, whereas full Bayesian inference often prefers zero-centered $t$ priors that shrink weak predictors while letting strong ones stand out.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/regression-models/
+```
+
+###
+
+Section 14.8 shows that a conjugate normal prior $\beta \sim \mathcal{N}(\beta_0, \Sigma_\beta)$ is algebraically identical to appending $k$ pseudo-observations with outcome $\beta_0$, predictor matrix $I_k$, and error covariance $\Sigma_\beta$ to a weighted linear regression. Giving those prior parameters their own unknown hyperparameters turns this augmented regression into the hierarchical linear model of Chapter 15.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "regression-models")
+```

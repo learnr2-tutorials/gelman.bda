@@ -1,0 +1,1071 @@
+---
+title: "Modeling Accounting for Data Collection"
+subtitle: "Poststratified inference from a 1988 poll, and covariate adjustment in a randomized cow diet trial."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 8
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+stratified <- read_csv("data/stratified.csv", show_col_types = FALSE)
+cows <- read_csv("data/cows.csv", show_col_types = FALSE)
+knitr::opts_chunk$set(out.width = "90%")
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers Chapter 8: Modeling Accounting for Data Collection from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn when a data-collection mechanism is ignorable given observed covariates, how conditioning on survey strata and poststratifying by known population shares changes both the center and precision of poll estimates, and why Bayesian causal inference in a small randomized experiment benefits from adjusting for pre-treatment covariates while avoiding post-treatment outcomes.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `data-collection`. If you are not, create one and then connect to it.
+
+Create a new file, `analysis.qmd`, with the title `"Modeling Accounting for Data Collection"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render analysis.qmd
+```
+
+Open `analysis.html` with Live Server (right-click it in the Explorer → **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `analysis_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`. CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named data-collection. If you are not, create one and then connect to it. Create a new file, analysis.qmd, with the title \"Modeling Accounting for Data Collection\" and your name as the author. In a bash Terminal, render it: quarto render analysis.qmd Open analysis.html with Live Server (right-click it in the Explorer → Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with analysis_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+analysis_files
+```
+
+###
+
+Chapter 8 frames sample surveys, designed experiments, observational studies, and censored measurements as a single missing-data problem. Complete data $y = (y_{\text{obs}}, y_{\text{mis}})$ pair with an inclusion indicator $I$ that records which entries were observed, so the observed data are $(y_{\text{obs}}, I)$ rather than $y_{\text{obs}}$ alone.
+
+### Exercise 2
+
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a chunk to analysis.qmd that loads the tidyverse, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+#| message: false
+library(tidyverse)
+```
+
+###
+
+Every posterior in this tutorial comes from conjugate draws in base R, reshaped with **[tidyr](https://tidyr.tidyverse.org/)** and **[dplyr](https://dplyr.tidyverse.org/)** and plotted with **[ggplot2](https://ggplot2.tidyverse.org/)**. Exact gamma, chi-square, and normal draws keep both models fast without compiling external samplers.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `data-collection` repo. Download `stratified.csv` into it from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/data-collection/data/stratified.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the data-collection repo. Download stratified.csv into it from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/data-collection/data/stratified.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+stratified.csv
+```
+
+###
+
+`stratified.csv` stores Table 8.2 of the book, converted from `stratified.asc` on the book's [data page](https://sites.stat.columbia.edu/gelman/book/data/). It breaks a 1988 CBS News pre-election poll of 1,447 U.S. adults into 16 regional-density strata.
+
+## Stratified polling and poststratification
+
+Let $\omega$ govern the data distribution $p(y \mid x, \omega)$ and $\phi$ govern the inclusion model $p(I \mid x, y, \phi)$. A design is *ignorable* given fully observed covariates $x$ when $p(I \mid x, y, \phi) = p(I \mid x, y_{\text{obs}}, \phi)$ (*missing at random*) and $\omega$ and $\phi$ are independent in the prior (*distinct parameters*), so that $p(\omega \mid x, y_{\text{obs}}, I) = p(\omega \mid x, y_{\text{obs}})$. Stratified random sampling is ignorable once $x$ records the stratum of every unit and the population share $W_j = N_j / N$ of each stratum $j$ is known.
+
+### Exercise 1
+
+Start a new chunk that reads `data/stratified.csv` into a tibble named `stratified`, keeping the message about column types out of the rendered page, and prints `stratified`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stratified-polling-and-poststratification-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/stratified.csv into a tibble named stratified, keeping the message about column types out of the rendered page, and prints stratified. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stratified-polling-and-poststratification-1-answer
+#| echo: true
+stratified <- read_csv("data/stratified.csv", show_col_types = FALSE)
+
+stratified
+```
+
+###
+
+CBS News partitioned residential phone exchanges across four Census regions (`Northeast`, `Midwest`, `South`, `West`) and four residential density tiers (`I` to `IV`). In each row, `bush`, `dukakis`, and `other` give the stratum sample shares, while `proportion` gives the stratum's share of the national sample and target population, from `0.015` in `South` `I` to `0.126` in `South` `IV`.
+
+### Exercise 2
+
+In that chunk, replace the printing with code that adds `two_party` (`bush / (bush + dukakis)`) and `lead` (`bush - dukakis`), arranges the rows from lowest to highest `bush`, and prints all 16 rows with `print(n = 16)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stratified-polling-and-poststratification-2
+#| echo: false
+learnr2::question(
+  "In that chunk, replace the printing with code that adds two_party (bush / (bush + dukakis)) and lead (bush - dukakis), arranges the rows from lowest to highest bush, and prints all 16 rows with print(n = 16). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stratified-polling-and-poststratification-2-answer
+#| echo: true
+stratified <- read_csv("data/stratified.csv", show_col_types = FALSE)
+
+stratified |>
+  mutate(two_party = bush / (bush + dukakis),
+         lead = bush - dukakis) |>
+  arrange(bush) |>
+  print(n = 16)
+```
+
+###
+
+Support for Bush climbs from `0.298` (about 30%) in high-density `Northeast` `I`, where Dukakis leads by `31.9` percentage points (`lead = -0.319`), to `0.571` in `South` `I`. Among decided voters (`two_party`), Bush's share spans more than 34 percentage points, from `0.326` in `Northeast` `I` to `0.612` in `South` `IV`, `0.620` in `Midwest` `IV`, and `0.666` in `South` `I`.
+
+### Exercise 3
+
+Replace that table with a one-row summary of `stratified`. Define normalized population weights `w = proportion / sum(proportion)` and `lead = bush - dukakis`, then summarize `prop_sum = sum(proportion)`, `weighted_lead = sum(w * lead)`, and `unweighted_lead = mean(lead)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stratified-polling-and-poststratification-3
+#| echo: false
+learnr2::question(
+  "Replace that table with a one-row summary of stratified. Define normalized population weights w = proportion / sum(proportion) and lead = bush - dukakis, then summarize prop_sum = sum(proportion), weighted_lead = sum(w * lead), and unweighted_lead = mean(lead). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stratified-polling-and-poststratification-3-answer
+#| echo: true
+stratified <- read_csv("data/stratified.csv", show_col_types = FALSE)
+
+stratified |>
+  mutate(w = proportion / sum(proportion),
+         lead = bush - dukakis) |>
+  summarize(prop_sum = sum(proportion),
+            weighted_lead = sum(w * lead),
+            unweighted_lead = mean(lead))
+```
+
+###
+
+Rounding in the published table leaves `prop_sum` at `0.998`, so normalizing `w` ensures the 16 stratum shares sum to 1. Weighting by stratum size puts Bush ahead by `0.0998` (10.0 percentage points), whereas averaging the 16 strata equally drops his lead to `0.0739` (7.4 points) by giving tiny Democratic-leaning urban strata like `Northeast` `I` (`0.032`) the same weight as `South` `IV` (`0.126`).
+
+### Exercise 4
+
+Delete the summary from the first chunk so it only reads `stratified`. Start a new chunk that reconstructs the integer sample counts from the poll's 1,447 respondents. Save `poll_counts` by adding `w = proportion / sum(proportion)`, `n_j = round(1447 * proportion)`, `y_bush = round(n_j * bush)`, `y_dukakis = round(n_j * dukakis)`, and `y_other = n_j - y_bush - y_dukakis`. Then print a summary of the column sums `total_n`, `bush`, `dukakis`, and `other`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stratified-polling-and-poststratification-4
+#| echo: false
+learnr2::question(
+  "Delete the summary from the first chunk so it only reads stratified. Start a new chunk that reconstructs the integer sample counts from the poll's 1,447 respondents. Save poll_counts by adding w = proportion / sum(proportion), n_j = round(1447 * proportion), y_bush = round(n_j * bush), y_dukakis = round(n_j * dukakis), and y_other = n_j - y_bush - y_dukakis. Then print a summary of the column sums total_n, bush, dukakis, and other. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stratified-polling-and-poststratification-4-answer
+#| echo: true
+poll_counts <- stratified |>
+  mutate(w = proportion / sum(proportion),
+         n_j = round(1447 * proportion),
+         y_bush = round(n_j * bush),
+         y_dukakis = round(n_j * dukakis),
+         y_other = n_j - y_bush - y_dukakis)
+
+poll_counts |>
+  summarize(total_n = sum(n_j),
+            bush = sum(y_bush),
+            dukakis = sum(y_dukakis),
+            other = sum(y_other))
+```
+
+###
+
+Multiplying 1,447 by the three-decimal `proportion` column reconstructs `1,442` respondents (`725` for Bush, `581` for Dukakis, and `136` undecided or other), five shy of 1,447 because `proportion` sums to `0.998`. Stratum sample sizes `n_j` range from `22` in `South` `I` to `182` in `South` `IV`.
+
+### Exercise 5
+
+Why stratify at all when sampling is proportional to population size? Under independent $\text{Beta}(1, 1)$ priors on Bush's support $\theta_j$ in each stratum, $\theta_j \mid y \sim \text{Beta}(\alpha_j, \beta_j)$ with $\alpha_j = y_{\text{Bush}, j} + 1$, $\beta_j = n_j - y_{\text{Bush}, j} + 1$, and exact variance $\text{var}(\theta_j \mid y) = \frac{\alpha_j \beta_j}{(\alpha_j + \beta_j)^2(\alpha_j + \beta_j + 1)}$. The national Bush share $\theta = \sum_{j=1}^{16} W_j \theta_j$ then has stratified posterior variance $\sum_{j=1}^{16} W_j^2 \text{var}(\theta_j \mid y)$.
+
+Replace the sum table at the bottom of that chunk so `poll_counts` is still saved, and compute `stratified_var`, `unstratified_var` (from a single pooled $\text{Beta}(\sum y_{\text{Bush}} + 1, \sum (n_j - y_{\text{Bush}}) + 1)$ model), their square roots `stratified_sd` and `unstratified_sd`, and `var_ratio = stratified_var / unstratified_var`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stratified-polling-and-poststratification-5
+#| echo: false
+learnr2::question(
+  "Why stratify at all when sampling is proportional to population size? Under independent Beta(1, 1) priors on Bush's support theta_j in each stratum, theta_j | y ~ Beta(alpha_j, beta_j) with alpha_j = y_bush + 1, beta_j = n_j - y_bush + 1, and exact variance alpha_j * beta_j / ((alpha_j + beta_j)^2 * (alpha_j + beta_j + 1)). The national Bush share sum(W_j * theta_j) then has stratified posterior variance sum(W_j^2 * var(theta_j | y)). Replace the sum table at the bottom of that chunk so poll_counts is still saved, and compute stratified_var, unstratified_var (from a single pooled Beta(sum(y_bush) + 1, sum(n_j - y_bush) + 1) model), their square roots stratified_sd and unstratified_sd, and var_ratio = stratified_var / unstratified_var. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stratified-polling-and-poststratification-5-answer
+#| echo: true
+poll_counts <- stratified |>
+  mutate(w = proportion / sum(proportion),
+         n_j = round(1447 * proportion),
+         y_bush = round(n_j * bush),
+         y_dukakis = round(n_j * dukakis),
+         y_other = n_j - y_bush - y_dukakis)
+
+poll_counts |>
+  mutate(alpha = y_bush + 1,
+         beta = n_j - y_bush + 1,
+         var_j = alpha * beta / ((alpha + beta)^2 * (alpha + beta + 1))) |>
+  summarize(stratified_var = sum(w^2 * var_j),
+            a_pool = sum(y_bush) + 1,
+            b_pool = sum(n_j - y_bush) + 1,
+            unstratified_var = a_pool * b_pool / ((a_pool + b_pool)^2 * (a_pool + b_pool + 1)),
+            stratified_sd = sqrt(stratified_var),
+            unstratified_sd = sqrt(unstratified_var),
+            var_ratio = stratified_var / unstratified_var) |>
+  select(stratified_var, unstratified_var, stratified_sd, unstratified_sd, var_ratio)
+```
+
+###
+
+Conditioning on the 16 strata shrinks the posterior variance of Bush's share from `0.000173` to `0.000166` (`var_ratio = 0.959`, a 4.1% reduction) and trims the posterior standard deviation from `0.0132` to `0.0129`. An unstratified binomial poll treats regional polarization as random sampling noise, whereas stratified sampling locks each stratum's share at $W_j$ and eliminates between-stratum differences from sampling error.
+
+### Exercise 6
+
+Section 8.3 models all three categories in each stratum with a multinomial likelihood and independent uniform $\text{Dirichlet}(1, 1, 1)$ priors, yielding posterior $\text{Dirichlet}(y_{\text{Bush}, j} + 1, y_{\text{Dukakis}, j} + 1, y_{\text{other}, j} + 1)$. Dividing three independent $\text{Gamma}(\alpha_k, 1)$ draws by their sum produces an exact Dirichlet draw.
+
+Start a new chunk. Set the seed to 1. Use `reframe()` on `poll_counts` grouped by `region`, `density`, and `w` to generate `draw = 1:10000`, three gamma columns with `rgamma(10000, ..., 1)` for `y_bush + 1`, `y_dukakis + 1`, and `y_other + 1`, and Bush's stratum margin `lead = (g_bush - g_dukakis) / (g_bush + g_dukakis + g_other)`. Keep `region`, `density`, `w`, `draw`, and `lead`, save the result as `stratum_draws`, and print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stratified-polling-and-poststratification-6
+#| echo: false
+learnr2::question(
+  "Section 8.3 models all three categories in each stratum with a multinomial likelihood and independent uniform Dirichlet(1, 1, 1) priors, yielding posterior Dirichlet(y_bush + 1, y_dukakis + 1, y_other + 1). Dividing three independent Gamma(alpha_k, 1) draws by their sum produces an exact Dirichlet draw. Start a new chunk. Set the seed to 1. Use reframe() on poll_counts grouped by region, density, and w to generate draw = 1:10000, three gamma columns with rgamma(10000, ..., 1) for y_bush + 1, y_dukakis + 1, and y_other + 1, and Bush's stratum margin lead = (g_bush - g_dukakis) / (g_bush + g_dukakis + g_other). Keep region, density, w, draw, and lead, save the result as stratum_draws, and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stratified-polling-and-poststratification-6-answer
+#| echo: true
+set.seed(1)
+stratum_draws <- poll_counts |>
+  reframe(draw = 1:10000,
+          g_bush = rgamma(10000, y_bush + 1, 1),
+          g_dukakis = rgamma(10000, y_dukakis + 1, 1),
+          g_other = rgamma(10000, y_other + 1, 1),
+          lead = (g_bush - g_dukakis) / (g_bush + g_dukakis + g_other),
+          .by = c(region, density, w)) |>
+  select(region, density, w, draw, lead)
+
+stratum_draws
+```
+
+###
+
+`stratum_draws` holds `160,000` rows, `10,000` posterior draws of $\omega_{1j} - \omega_{2j}$ in each of the 16 strata. Assigning $\text{Dirichlet}(1, 1, 1)$ independently to all 16 strata acts like adding one pseudo-voter to each of the three categories per stratum, or 48 prior voters in all.
+
+### Exercise 7
+
+Replace the line that prints `stratum_draws` with a stratum summary: for each `region` and `density`, compute the posterior `median` and 95% interval (`lower` at 2.5% and `upper` at 97.5%) of `lead`, arrange by `median`, and print all 16 rows with `print(n = 16)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stratified-polling-and-poststratification-7
+#| echo: false
+learnr2::question(
+  "Replace the line that prints stratum_draws with a stratum summary: for each region and density, compute the posterior median and 95% interval (lower at 2.5% and upper at 97.5%) of lead, arrange by median, and print all 16 rows with print(n = 16). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stratified-polling-and-poststratification-7-answer
+#| echo: true
+set.seed(1)
+stratum_draws <- poll_counts |>
+  reframe(draw = 1:10000,
+          g_bush = rgamma(10000, y_bush + 1, 1),
+          g_dukakis = rgamma(10000, y_dukakis + 1, 1),
+          g_other = rgamma(10000, y_other + 1, 1),
+          lead = (g_bush - g_dukakis) / (g_bush + g_dukakis + g_other),
+          .by = c(region, density, w)) |>
+  select(region, density, w, draw, lead)
+
+stratum_draws |>
+  summarize(median = median(lead),
+            lower = quantile(lead, 0.025),
+            upper = quantile(lead, 0.975),
+            .by = c(region, density)) |>
+  arrange(median) |>
+  print(n = 16)
+```
+
+###
+
+Posterior median margins run from `-0.288` in `Northeast` `I` to `0.287` in `South` `I`. Because `South` `I` has only `22` respondents, its 95% interval spans `65.3` percentage points (`[-0.0629, 0.590]`), whereas `South` `IV` (`n_j = 182`) pins Bush's lead inside `[0.0663, 0.332]`.
+
+### Exercise 8
+
+Delete the stratum summary from that chunk so it only saves `stratum_draws`. Start a new chunk that computes the finite-population poststratified estimand $\sum_{j=1}^{16} W_j (\omega_{1j} - \omega_{2j})$ alongside an unweighted stratum average. Group `stratum_draws` by `draw`, summarize `Poststratified = sum(w * lead)` and `` `Equal Strata` = mean(lead) ``, reshape with `pivot_longer(-draw, names_to = "weighting", values_to = "lead")`, and save the result as `lead_draws`. Then compute the `median` and central 50% and 95% intervals (`lower`, `upper`) of `lead` by `weighting`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: stratified-polling-and-poststratification-8
+#| echo: false
+learnr2::question(
+  "Delete the stratum summary from that chunk so it only saves stratum_draws. Start a new chunk that computes the finite-population poststratified estimand sum(W_j * (omega_1j - omega_2j)) alongside an unweighted stratum average. Group stratum_draws by draw, summarize Poststratified = sum(w * lead) and `Equal Strata` = mean(lead), reshape with pivot_longer(-draw, names_to = \"weighting\", values_to = \"lead\"), and save the result as lead_draws. Then compute the median and central 50% and 95% intervals (lower, upper) of lead by weighting. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stratified-polling-and-poststratification-8-answer
+#| echo: true
+lead_draws <- stratum_draws |>
+  summarize(Poststratified = sum(w * lead),
+            `Equal Strata` = mean(lead),
+            .by = draw) |>
+  pivot_longer(-draw, names_to = "weighting", values_to = "lead")
+
+lead_draws |>
+  reframe(level = c(0.50, 0.95),
+          median = median(lead),
+          lower = quantile(lead, (1 - level) / 2),
+          upper = quantile(lead, (1 + level) / 2),
+          .by = weighting)
+```
+
+###
+
+Poststratifying by Census stratum shares gives Bush a median national margin of `0.0977` (`9.8` percentage points, matching the book's `0.097` in Figure 8.1a) with a 95% interval of `[0.0492, 0.145]`. Ignoring stratum weights pulls the median down to `0.0721` (`[0.0180, 0.128]`), understating Bush's lead by `2.6` percentage points and widening the 95% interval from `9.6` to `11.0` percentage points because noisy small strata get overweighted.
+
+### Exercise 9
+
+Replace the interval summary at the bottom of that chunk (keeping `lead_draws`) with an overlaid density plot of `lead`, mapping `weighting` to both `fill` and `color` with `alpha = 0.35`, and adding a dashed vertical line at `0`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: stratified-polling-and-poststratification-9
+#| echo: false
+learnr2::question(
+  "Replace the interval summary at the bottom of that chunk (keeping lead_draws) with an overlaid density plot of lead, mapping weighting to both fill and color with alpha = 0.35, and adding a dashed vertical line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stratified-polling-and-poststratification-9-answer
+#| echo: true
+#| fig-alt: "Density plot of Bush's lead over Dukakis from about -0.03 to 0.19 on the x-axis with density up to about 16 on the y-axis, showing overlaid curves for Equal Strata and Poststratified and a dashed vertical line at 0. The Poststratified curve peaks higher and farther right near 0.10, while the Equal Strata curve sits lower and wider near 0.07 with its left tail crossing below 0."
+lead_draws <- stratum_draws |>
+  summarize(Poststratified = sum(w * lead),
+            `Equal Strata` = mean(lead),
+            .by = draw) |>
+  pivot_longer(-draw, names_to = "weighting", values_to = "lead")
+
+lead_draws |>
+  ggplot(aes(x = lead, fill = weighting, color = weighting)) +
+  geom_density(alpha = 0.35) +
+  geom_vline(xintercept = 0, linetype = "dashed")
+```
+
+###
+
+In `9,999` of the `10,000` poststratified draws Bush leads Dukakis, whereas `47` of the equal-strata draws fall below zero. Overweighting small strata both shifts the posterior toward Dukakis and inflates variance relative to the population-weighted sum.
+
+### Exercise 10
+
+Improve the plot. Format the x-axis as percentages with `scales::label_percent()`, drop the y-axis label, text, and ticks (`y = NULL`, with `axis.text.y` and `axis.ticks.y` set to `element_blank()`), and apply `theme_minimal()`. Add a title, an x-axis label, matching `fill` and `color` legend titles, a subtitle stating the main finding, and a caption citing the data source. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: stratified-polling-and-poststratification-10
+#| echo: false
+learnr2::question(
+  "Improve the plot. Format the x-axis as percentages with scales::label_percent(), drop the y-axis label, text, and ticks (y = NULL, with axis.text.y and axis.ticks.y set to element_blank()), and apply theme_minimal(). Add a title, an x-axis label, matching fill and color legend titles, a subtitle stating the main finding, and a caption citing the data source. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: stratified-polling-and-poststratification-10-answer
+#| echo: true
+#| fig-alt: "Density plot of Bush's national margin over Dukakis from about -3% to 19% comparing Poststratified and Equal Strata posteriors, with a dashed vertical line at 0% and no y-axis scale. Poststratifying by Census population shares centers Bush's lead at 9.8% with a narrower spread than the 7.2% equal-stratum average."
+lead_draws |>
+  ggplot(aes(x = lead, fill = weighting, color = weighting)) +
+  geom_density(alpha = 0.35) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  scale_x_continuous(labels = scales::label_percent()) +
+  theme_minimal() +
+  theme(axis.text.y = element_blank(),
+        axis.ticks.y = element_blank()) +
+  labs(title = "Posterior National Margin Between Bush and Dukakis Across 16 Poll Strata",
+       subtitle = "Poststratifying by Census shares lifts Bush's median lead from 7.2% to 9.8%\nand narrows the 95% posterior interval from 11.0 to 9.6 percentage points",
+       x = "Bush minus Dukakis margin (percentage of adults)",
+       y = NULL,
+       fill = "Stratum Weighting",
+       color = "Stratum Weighting",
+       caption = "10,000 posterior draws from independent Dirichlet(1, 1, 1) stratum models (n = 1,442 reconstructed)\nSource: CBS News 1988 pre-election poll, Bayesian Data Analysis, 3rd edition, Table 8.2")
+```
+
+###
+
+Section 8.3 takes one step further with a hierarchical bivariate normal prior on the log-odds across the 16 strata (Table 8.3). Partial pooling pulls small outlier strata like `Northeast` `I` and `Midwest` `I` toward the national mean, nudging the poststratified median margin from `9.8%` up to `11%`.
+
+### Exercise 11
+
+Commit `analysis.qmd` with the message below, and push.
+
+```default
+Analyze stratified 1988 poll and poststratification
+```
+
+In the bash Terminal, run `git log --oneline -3`. CP/CR.
+
+```{r}
+#| label: stratified-polling-and-poststratification-11
+#| echo: false
+learnr2::question(
+  "Commit analysis.qmd with the message below, and push. Analyze stratified 1988 poll and poststratification In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+8a41c2e (HEAD -> main, origin/main) Analyze stratified 1988 poll and poststratification
+3b81f05 Create analysis.qmd
+a92d6e1 Initial commit
+```
+
+###
+
+Whenever selection probabilities or stratum sizes vary with covariates $x$, valid Bayesian survey inference has two parts: model $y$ conditional on $x$ so the sampling design is ignorable, then average over the known population distribution of $x$.
+
+## Covariate imbalance in a randomized cow experiment
+
+In a designed experiment, each unit $i$ has potential outcomes under every treatment, and only the outcome under the assigned treatment is observed. Section 8.4 examines a dairy nutrition trial on 50 cows fed four levels (`0`, `0.1`, `0.2`, `0.3`) of the feed additive methionine hydroxy analog. Three covariates (`lactation`, `age`, `initial_weight`) were recorded before assignment, and the experimenters tried several randomizations until balance across the four groups looked acceptable. Because that assignment depended only on recorded pre-treatment variables, the design is ignorable once the outcome model conditions on them.
+
+### Exercise 1
+
+Download `cows.csv` into your `data` directory from this URL:
+
+```default
+https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/data-collection/data/cows.csv
+```
+
+In the bash Terminal, run `ls data`. CP/CR.
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-1
+#| echo: false
+learnr2::question(
+  "Download cows.csv into your data directory from this URL: https://github.com/learnr2-tutorials/gelman.bda/raw/refs/heads/main/inst/tutorials/data-collection/data/cows.csv In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+cows.csv  stratified.csv
+```
+
+###
+
+`cows.csv` holds all 50 cows and 10 variables from `cow.asc` on the book's data page. Under four possible additive levels and six post-treatment measurements per cow, the complete potential-outcome matrix $y$ has $50 \times 24 = 1{,}200$ entries, of which $50 \times 6 = 300$ are observed.
+
+### Exercise 2
+
+Start a new chunk that reads `data/cows.csv` into a tibble named `cows`, keeping the message about column types out of the rendered page, and prints `cows`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/cows.csv into a tibble named cows, keeping the message about column types out of the rendered page, and prints cows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-2-answer
+#| echo: true
+cows <- read_csv("data/cows.csv", show_col_types = FALSE)
+
+cows
+```
+
+###
+
+`level` is the assigned dietary additive level (`0`, `0.1`, `0.2`, or `0.3`), followed by three pre-treatment covariates: `lactation` (number of seasons of lactation), `age` (months), and `initial_weight` (lbs). The remaining six columns (`dry`, `milk`, `fat`, `solids`, `final_weight`, `protein`) were measured after the diets began, with `milk` giving mean daily milk yield in pounds.
+
+### Exercise 3
+
+How well balanced were the four diet groups before the trial started? In that chunk, replace the printing with a summary of `cows` grouped by `level` and arranged by `level`, showing `n = n()`, `mean_weight = mean(initial_weight)`, `mean_lactation = mean(lactation)`, `mean_age = mean(age)`, and `mean_milk = mean(milk)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-3
+#| echo: false
+learnr2::question(
+  "How well balanced were the four diet groups before the trial started? In that chunk, replace the printing with a summary of cows grouped by level and arranged by level, showing n = n(), mean_weight = mean(initial_weight), mean_lactation = mean(lactation), mean_age = mean(age), and mean_milk = mean(milk). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-3-answer
+#| echo: true
+cows <- read_csv("data/cows.csv", show_col_types = FALSE)
+
+cows |>
+  summarize(n = n(),
+            mean_weight = mean(initial_weight),
+            mean_lactation = mean(lactation),
+            mean_age = mean(age),
+            mean_milk = mean(milk),
+            .by = level) |>
+  arrange(level)
+```
+
+###
+
+Even after re-randomization, 12 or 13 cows per group left sizable baseline differences: cows on `level == 0.2` averaged `1,196` lbs before treatment versus `1,307` lbs on `level == 0.3` (a `111`-lb gap) and `1,281` lbs on `level == 0`. Mean `lactation` also ranges from `2.15` (`level == 0.1`) to `2.67` (`level == 0`), while raw `mean_milk` hovers flat between `58.3` and `61.4` lbs/day.
+
+### Exercise 4
+
+Does initial body weight predict milk output? Replace that table with a scatterplot of `milk` on the y-axis against `initial_weight` on the x-axis, coloring the points by `factor(level)` and adding an overall linear trend line with `geom_smooth(method = "lm", se = FALSE, color = "black")`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-4
+#| echo: false
+learnr2::question(
+  "Does initial body weight predict milk output? Replace that table with a scatterplot of milk on the y-axis against initial_weight on the x-axis, coloring the points by factor(level) and adding an overall linear trend line with geom_smooth(method = \"lm\", se = FALSE, color = \"black\"). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-4-answer
+#| echo: true
+#| fig-alt: "Scatterplot of daily milk production from about 40 to 77 lbs on the y-axis against initial cow weight from 900 to 1,656 lbs on the x-axis, colored by the four additive levels with an upward-sloping black regression line. Heavier cows produce substantially more milk across all four diets, rising from near 48 lbs at 900 lbs body weight to nearly 70 lbs above 1,600 lbs."
+cows <- read_csv("data/cows.csv", show_col_types = FALSE)
+
+cows |>
+  ggplot(aes(x = initial_weight, y = milk, color = factor(level))) +
+  geom_point(size = 2.5) +
+  geom_smooth(method = "lm", se = FALSE, color = "black")
+```
+
+###
+
+Daily milk yield rises steeply with `initial_weight` ($r = 0.535$), climbing from under `50` lbs/day among `900`-lb heifers to nearly `70` lbs/day among `1,600`-lb cows. Because `level == 0.2` includes the two lightest cows (`900` and `935` lbs), comparing raw group means confounds the additive's effect with baseline cow size.
+
+### Exercise 5
+
+Before adjusting, check which columns are genuine covariates and which are post-treatment outcomes. Replace the plot in that chunk with a summary by `level` (arranged by `level`) of `mean_dry = mean(dry)`, `mean_final = mean(final_weight)`, and `mean_change = mean(final_weight - initial_weight)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-5
+#| echo: false
+learnr2::question(
+  "Before adjusting, check which columns are genuine covariates and which are post-treatment outcomes. Replace the plot in that chunk with a summary by level (arranged by level) of mean_dry = mean(dry), mean_final = mean(final_weight), and mean_change = mean(final_weight - initial_weight). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-5-answer
+#| echo: true
+cows <- read_csv("data/cows.csv", show_col_types = FALSE)
+
+cows |>
+  summarize(mean_dry = mean(dry),
+            mean_final = mean(final_weight),
+            mean_change = mean(final_weight - initial_weight),
+            .by = level) |>
+  arrange(level)
+```
+
+###
+
+Control cows (`level == 0`) gained `26.9` lbs during the study, whereas cows on `level == 0.2` and `0.3` lost `36.5` and `39.8` lbs, and daily dry-matter intake `mean_dry` ranges from `15.7` to `17.2` kg. Both `dry` and `final_weight` respond to the diet after assignment, so treating them as baseline covariates would violate Section 8.6's rule against conditioning on intermediate outcomes.
+
+### Exercise 6
+
+Delete the summary from the `cows` chunk so it only reads the data. Start a new chunk that compares the four group contrasts with and without pre-treatment adjustment. Build a tibble with `term = names(coef(lm(milk ~ factor(level), data = cows)))`, `unadjusted = coef(lm(milk ~ factor(level), data = cows))`, and `adjusted = coef(lm(milk ~ factor(level) + initial_weight + lactation, data = cows))[1:4]`, and print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-6
+#| echo: false
+learnr2::question(
+  "Delete the summary from the cows chunk so it only reads the data. Start a new chunk that compares the four group contrasts with and without pre-treatment adjustment. Build a tibble with term = names(coef(lm(milk ~ factor(level), data = cows))), unadjusted = coef(lm(milk ~ factor(level), data = cows)), and adjusted = coef(lm(milk ~ factor(level) + initial_weight + lactation, data = cows))[1:4], and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-6-answer
+#| echo: true
+tibble(
+  term = names(coef(lm(milk ~ factor(level), data = cows))),
+  unadjusted = coef(lm(milk ~ factor(level), data = cows)),
+  adjusted = coef(lm(milk ~ factor(level) + initial_weight + lactation, data = cows))[1:4]
+)
+```
+
+###
+
+In raw means (`unadjusted`), `factor(level)0.2` beats the `level == 0` control by only `0.852` lbs/day because the `0.2` group started `85` lbs lighter than control (`1,196` vs `1,281` lbs). Holding pre-treatment `initial_weight` and `lactation` fixed lifts `factor(level)0.2`'s estimated gain nearly fourfold to `3.36` lbs/day while trimming `factor(level)0.3` (the heaviest group at baseline) from `0.836` to `0.145` lbs/day.
+
+### Exercise 7
+
+Now compare linear dose-response regressions for `milk` on continuous `level`, first unadjusted (`milk ~ level`) and then adjusted for the pre-treatment covariates (`milk ~ level + initial_weight + lactation`). Replace that chunk with code that fits `fit_unadj` and `fit_adj`, saves a two-row tibble `model_stats` with columns `model` (`"Unadjusted"` and `"Pre-treatment Adjusted"`), residual degrees of freedom `df` (`df.residual()`), residual standard error `s` (`summary(...)$sigma`), `b_hat` (`coef(...)[["level"]]`), and `se_hat` (`coef(summary(...))["level", "Std. Error"]`), and prints `model_stats`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-7
+#| echo: false
+learnr2::question(
+  "Now compare linear dose-response regressions for milk on continuous level, first unadjusted (milk ~ level) and then adjusted for the pre-treatment covariates (milk ~ level + initial_weight + lactation). Replace that chunk with code that fits fit_unadj and fit_adj, saves a two-row tibble model_stats with columns model (\"Unadjusted\" and \"Pre-treatment Adjusted\"), residual degrees of freedom df (df.residual()), residual standard error s (summary(...)$sigma), b_hat (coef(...)[[\"level\"]]), and se_hat (coef(summary(...))[\"level\", \"Std. Error\"]), and prints model_stats. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-7-answer
+#| echo: true
+fit_unadj <- lm(milk ~ level, data = cows)
+fit_adj <- lm(milk ~ level + initial_weight + lactation, data = cows)
+
+model_stats <- tibble(
+  model = c("Unadjusted", "Pre-treatment Adjusted"),
+  df = c(df.residual(fit_unadj), df.residual(fit_adj)),
+  s = c(summary(fit_unadj)$sigma, summary(fit_adj)$sigma),
+  b_hat = c(coef(fit_unadj)[["level"]], coef(fit_adj)[["level"]]),
+  se_hat = c(coef(summary(fit_unadj))["level", "Std. Error"],
+             coef(summary(fit_adj))["level", "Std. Error"])
+)
+
+model_stats
+```
+
+###
+
+Conditioning on pre-treatment `initial_weight` and `lactation` spends two degrees of freedom (`df` moves from `48` to `46`) and cuts the residual standard error `s` from `9.46` to `8.16` lbs/day, explaining 28.7% of the variance in daily milk yield. Removing that baseline cow-to-cow variation shrinks `se_hat` on the additive's slope from `12.2` to `10.5` lbs/day per unit of `level`.
+
+### Exercise 8
+
+Under the book's standard noninformative regression prior $p(\beta, \sigma^2) \propto \sigma^{-2}$, the marginal posterior of $\sigma^2$ is $\text{Inv-}\chi^2(\text{df}, s^2)$, and given $\sigma$, any single slope $\beta_j$ is normal with mean $\hat{\beta}_j$ and standard deviation $\text{se}_j \cdot (\sigma / s)$.
+
+Delete the line that prints `model_stats` from the previous chunk. Start a new chunk. Set the seed to 1. Use `reframe()` on `model_stats` grouped by `model` to draw 10,000 values of `sigma = sqrt(df * s^2 / rchisq(10000, df = df))` and `slope = rnorm(10000, mean = b_hat, sd = se_hat * sigma / s)`. Save the result as `cow_draws` and print it. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-8
+#| echo: false
+learnr2::question(
+  "Under the book's standard noninformative regression prior p(beta, sigma^2) propto sigma^(-2), the marginal posterior of sigma^2 is Inv-chisq(df, s^2), and given sigma, any single slope beta_j is normal with mean b_hat and standard deviation se_hat * (sigma / s). Delete the line that prints model_stats from the previous chunk. Start a new chunk. Set the seed to 1. Use reframe() on model_stats grouped by model to draw 10,000 values of sigma = sqrt(df * s^2 / rchisq(10000, df = df)) and slope = rnorm(10000, mean = b_hat, sd = se_hat * sigma / s). Save the result as cow_draws and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-8-answer
+#| echo: true
+set.seed(1)
+cow_draws <- model_stats |>
+  reframe(sigma = sqrt(df * s^2 / rchisq(10000, df = df)),
+          slope = rnorm(10000, mean = b_hat, sd = se_hat * sigma / s),
+          .by = model)
+
+cow_draws
+```
+
+###
+
+Factoring $p(\beta, \sigma^2 \mid y, X) = p(\sigma^2 \mid y, X)\,p(\beta \mid \sigma^2, y, X)$ extends Chapter 3's two-parameter normal simulation to any linear regression. Integrating over `sigma` automatically gives `slope` a Student-$t$ marginal posterior on `48` or `46` degrees of freedom, with heavier tails than a plug-in normal with fixed `s`.
+
+### Exercise 9
+
+Replace the line that prints `cow_draws` with a summary of both parameters across both models. Reshape `cow_draws` with `pivot_longer(c(sigma, slope), names_to = "parameter")` and use `reframe()` grouped by `model` and `parameter` to compute `level = c(0.50, 0.95)`, `median`, `lower`, `upper`, and `width = upper - lower`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-9
+#| echo: false
+learnr2::question(
+  "Replace the line that prints cow_draws with a summary of both parameters across both models. Reshape cow_draws with pivot_longer(c(sigma, slope), names_to = \"parameter\") and use reframe() grouped by model and parameter to compute level = c(0.50, 0.95), median, lower, upper, and width = upper - lower. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-9-answer
+#| echo: true
+set.seed(1)
+cow_draws <- model_stats |>
+  reframe(sigma = sqrt(df * s^2 / rchisq(10000, df = df)),
+          slope = rnorm(10000, mean = b_hat, sd = se_hat * sigma / s),
+          .by = model)
+
+cow_draws |>
+  pivot_longer(c(sigma, slope), names_to = "parameter") |>
+  reframe(level = c(0.50, 0.95),
+          median = median(value),
+          lower = quantile(value, (1 - level) / 2),
+          upper = quantile(value, (1 + level) / 2),
+          width = upper - lower,
+          .by = c(model, parameter))
+```
+
+###
+
+Pre-treatment adjustment drops the posterior median of `sigma` from `9.53` (`[7.90, 11.8]`) to `8.21` lbs/day (`[6.75, 10.2]`), so tightly that their central 50% intervals (`[8.89, 10.2]` vs `[7.66, 8.83]`) do not overlap. At the same time, the 95% interval for `slope` narrows by `6.5` lbs/day, from `[-24.3, 24.7]` (`width = 49.0`) to `[-21.6, 20.9]` (`width = 42.5`), showing that the additive scarcely changes total milk volume (its real gain in `cows` is milk fat percentage `fat`, which rises by `2.0` percentage points per unit of `level`).
+
+### Exercise 10
+
+What goes wrong if an analyst also "controls for" post-treatment feed intake `dry`? Start a new chunk that prints `coef(summary(lm(milk ~ level + initial_weight + lactation + dry, data = cows)))`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-10
+#| echo: false
+learnr2::question(
+  "What goes wrong if an analyst also \"controls for\" post-treatment feed intake dry? Start a new chunk that prints coef(summary(lm(milk ~ level + initial_weight + lactation + dry, data = cows))). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-10-answer
+#| echo: true
+coef(summary(lm(milk ~ level + initial_weight + lactation + dry, data = cows)))
+```
+
+###
+
+Each kilogram of post-treatment `dry` intake predicts `1.77` lbs/day more milk, and conditioning on it drags the estimated `level` slope nearly tenfold downward from `-0.251` to `-2.33` lbs/day while cutting the `initial_weight` coefficient from `0.0267` to `0.0166`. Comparing cows with equal post-treatment feed intake compares different cows under different diets, biasing the causal effect unless intermediate outcomes are modeled jointly via principal stratification.
+
+### Exercise 11
+
+Delete the `dry` regression chunk and the interval table at the bottom of the `cow_draws` chunk so `cow_draws` is saved cleanly. Start a new chunk that reshapes `cow_draws` with `pivot_longer(c(sigma, slope), names_to = "parameter")` and plots overlaid posterior densities (`geom_density(alpha = 0.35)`) of `value` filled and colored by `model`, faceted by `parameter` with `scales = "free"`. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-11
+#| echo: false
+learnr2::question(
+  "Delete the dry regression chunk and the interval table at the bottom of the cow_draws chunk so cow_draws is saved cleanly. Start a new chunk that reshapes cow_draws with pivot_longer(c(sigma, slope), names_to = \"parameter\") and plots overlaid posterior densities (geom_density(alpha = 0.35)) of value filled and colored by model, faceted by parameter with scales = \"free\". Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-11-answer
+#| echo: true
+#| fig-alt: "Two-panel density plot comparing Pre-treatment Adjusted and Unadjusted posterior distributions, with sigma from about 6 to 15 on the left and slope from about -55 to 55 on the right. In the sigma panel the Pre-treatment Adjusted curve sits well to the left of the Unadjusted curve near 8.2 versus 9.5, and in the slope panel both curves center near 0 with the Pre-treatment Adjusted curve taller and narrower."
+cow_draws |>
+  pivot_longer(c(sigma, slope), names_to = "parameter") |>
+  ggplot(aes(x = value, fill = model, color = model)) +
+  geom_density(alpha = 0.35) +
+  facet_wrap(~ parameter, scales = "free")
+```
+
+###
+
+Both facets show what conditioning on pre-treatment covariates buys in a small randomized trial. Residual noise `sigma` shifts downward by more than a pound of milk per day, and that lower error variance concentrates the posterior of `slope` more tightly around zero.
+
+### Exercise 12
+
+Improve the plot. Relabel `parameter` before plotting so the facet headers read `"Residual SD (lbs/day)"` and `"Additive Slope (lbs/day per unit)"`. Drop the y-axis label, text, and ticks (`y = NULL`, with `axis.text.y` and `axis.ticks.y` set to `element_blank()`), and apply `theme_minimal()`. Add a title, an x-axis label, matching `fill` and `color` legend titles, a subtitle stating the main finding, and a caption citing the source. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-12
+#| echo: false
+learnr2::question(
+  "Improve the plot. Relabel parameter before plotting so the facet headers read \"Residual SD (lbs/day)\" and \"Additive Slope (lbs/day per unit)\". Drop the y-axis label, text, and ticks (y = NULL, with axis.text.y and axis.ticks.y set to element_blank()), and apply theme_minimal(). Add a title, an x-axis label, matching fill and color legend titles, a subtitle stating the main finding, and a caption citing the source. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: covariate-imbalance-in-a-randomized-cow-experiment-12-answer
+#| echo: true
+#| fig-alt: "Two-panel density plot of Additive Slope in lbs/day per unit and Residual SD in lbs/day for 50 dairy cows, comparing Pre-treatment Adjusted and Unadjusted Bayesian regressions with no y-axis scale. Adjusting for pre-treatment weight and lactation shifts median residual SD down from 9.53 to 8.21 lbs/day and narrows the 95% posterior interval of the additive slope from 49.0 to 42.5 lbs/day."
+cow_draws |>
+  pivot_longer(c(sigma, slope), names_to = "parameter") |>
+  mutate(parameter = if_else(parameter == "sigma",
+                             "Residual SD (lbs/day)",
+                             "Additive Slope (lbs/day per unit)")) |>
+  ggplot(aes(x = value, fill = model, color = model)) +
+  geom_density(alpha = 0.35) +
+  facet_wrap(~ parameter, scales = "free") +
+  theme_minimal() +
+  theme(axis.text.y = element_blank(),
+        axis.ticks.y = element_blank()) +
+  labs(title = "Posterior Distributions of Milk Yield Noise and Additive Slope in 50 Cows",
+       subtitle = "Adjusting for pre-treatment weight and lactation cuts median residual SD from 9.53 to 8.21 lbs/day\nand narrows the 95% posterior interval for the additive slope by 6.5 lbs/day",
+       x = "Parameter value",
+       y = NULL,
+       fill = "Regression Model",
+       color = "Regression Model",
+       caption = "Normal linear models with noninformative prior, 10,000 posterior draws per model (n = 50 cows)\nSource: Bayesian Data Analysis, 3rd edition, Section 8.4 (cow.asc)")
+```
+
+###
+
+Section 8.4 notes that a randomized block design grouping cows of similar initial weight and lactation before assignment would have prevented the `111`-lb baseline imbalance up front. When randomization leaves chance imbalance anyway, conditioning on all recorded pre-treatment covariates restores precision and keeps the re-randomized design ignorable.
+
+## Summary
+
+This tutorial covered Chapter 8: Modeling Accounting for Data Collection from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned when missingness and treatment assignment are ignorable given fully observed covariates, how conditioning on survey strata and poststratifying by Census shares removes between-stratum sampling variance and corrects unweighted bias, and how adjusting for pre-treatment covariates sharpens experimental inference while conditioning on post-treatment outcomes distorts causal effects.
+
+For the foundational missing-data theory of ignorability, read Donald Rubin's "[Inference and Missing Data](https://doi.org/10.1093/biomet/63.3.581)," in *Biometrika*. For how Bayesian poststratification connects survey weights and regression modeling, read Andrew Gelman's "[Struggles with Survey Weighting and Regression Modeling](https://doi.org/10.1214/088342306000000691)," in *Statistical Science*.
+
+### Exercise 1
+
+Render one last time. Your page should show your improved plots from both topics. Commit and push.
+
+Open your repo on GitHub, click `analysis.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render one last time. Your page should show your improved plots from both topics. Commit and push. Open your repo on GitHub, click analysis.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-github-username/data-collection/blob/main/analysis.qmd
+```
+
+###
+
+Section 8.7 shows what happens when ignorability fails altogether, as when a scale censors weights above `200` kg. Even with the same `91` observed measurements, `9` censored readings multiply the likelihood by $[\Phi(\omega - 200)]^9$, pulling the posterior of $\omega$ upward relative to a scale that drops 9 readings at random.
+
+### Exercise 2
+
+Publish your analysis to GitHub Pages. In a bash Terminal, run:
+
+```bash
+quarto publish gh-pages analysis.qmd
+```
+
+Paste the URL of your published page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish your analysis to GitHub Pages. In a bash Terminal, run: quarto publish gh-pages analysis.qmd. Paste the URL of your published page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-github-username.github.io/data-collection/
+```
+
+###
+
+Chapter 18 returns to unintentional missing data with multivariate imputation models, building on the same joint likelihood $p(y, I \mid x, \omega, \phi)$ introduced here.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this
+  tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "data-collection")
+```

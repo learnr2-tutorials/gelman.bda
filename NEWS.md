@@ -1,4 +1,23 @@
-# gelman.bda (development version)
+# gelman.bda 0.1.0
+
+* Completed all remaining tutorials (Chapters 4 and 6–23) so the package now
+  provides 23 tutorials, one for every chapter of *Bayesian Data Analysis*:
+  *Asymptotics and Connections to Non-Bayesian Approaches* (`asymptotics`),
+  *Model Checking* (`model-checking`), *Evaluating, Comparing, and Expanding
+  Models* (`evaluating-models`), *Modeling Accounting for Data Collection*
+  (`data-collection`), *Decision Analysis* (`decision-analysis`), *Introduction
+  to Bayesian Computation* (`bayesian-computation`), *Basics of Markov Chain
+  Simulation* (`markov-chain-simulation`), *Computationally Efficient Markov
+  Chain Simulation* (`efficient-mcmc`), *Modal and Distributional Approximations*
+  (`modal-approximations`), *Introduction to Regression Models*
+  (`regression-models`), *Hierarchical Linear Models*
+  (`hierarchical-linear-models`), *Generalized Linear Models*
+  (`generalized-linear-models`), *Models for Robust Inference*
+  (`robust-inference`), *Models for Missing Data* (`missing-data`), *Parametric
+  Nonlinear Models* (`nonlinear-models`), *Basis Function Models*
+  (`basis-function-models`), *Gaussian Process Models* (`gaussian-processes`),
+  *Finite Mixture Models* (`finite-mixture-models`), and *Dirichlet Process
+  Models* (`dirichlet-process-models`).
 
 * Added the tutorial for Chapter 5, *Hierarchical Models* (`hierarchical-
   models`), which ships the shared `rats.csv` and `schools.csv` data files.
