@@ -463,6 +463,12 @@ each tutorial’s findings when it is pushed.
   the main cluster in 100% of draws while shifting the main cluster
   median from 26.2 to 27.8 ns.
 
+- **Voice questions:** every tutorial has three
+  (`allow_audio = TRUE, allow_text = FALSE, max_seconds = 45`), usually
+  one after each topic’s finished plot and one on a recent knowledge
+  drop. The Introduction tells students to open the tutorial in Chrome
+  or Edge.
+
 ## Departures from the guide
 
 Record any departure here: name the rule, say what this package does
