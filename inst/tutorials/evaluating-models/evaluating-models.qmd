@@ -33,7 +33,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 7: Evaluating, Comparing, and Expanding Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how to measure a fitted model's predictive accuracy with the log pointwise predictive density, how information criteria and leave-one-out cross-validation correct for the optimism of evaluating a model on the same data that fitted it, and why continuous model expansion beats discrete Bayes factors when comparing models of different complexity.
+This tutorial covers Chapter 7: Evaluating, Comparing, and Expanding Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn to score a model by how well it predicts new data, and to correct for the optimism of scoring it on the data that fitted it. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -71,7 +71,7 @@ analysis_files
 
 ###
 
-Chapter 6 asked whether a single model misfits the observed data. Chapter 7 asks how well competing models predict new data, even when every candidate model is only an approximation, and where to expand a model next.
+Chapter 6 asked whether one model misfits the data. Chapter 7 asks how well competing models predict new data, and where to expand a model next.
 
 ### Exercise 2
 
@@ -128,11 +128,11 @@ elections.csv
 
 ###
 
-`elections.csv` records Douglas Hibbs's "bread and peace" dataset of sixteen U.S. presidential elections from 1952 through 2012. Each row pairs real per-capita disposable income growth over the preceding term with the incumbent party's share of the two-party popular vote.
+`elections.csv` holds Douglas Hibbs's "bread and peace" data on 16 U.S. presidential elections, from 1952 through 2012. Each row pairs income growth over the preceding term with the incumbent party's share of the two-party vote.
 
 ## Predictive accuracy and cross-validation for elections
 
-A probabilistic forecast gives an entire predictive distribution for a future outcome $\tilde{y}_i$, not just a single number. Chapter 7 scores that distribution by its log predictive density, $\log p_{\text{post}}(\tilde{y}_i) = \log \text{E}_{\text{post}}(p(\tilde{y}_i \mid \theta))$, because the logarithmic score is the unique proper local scoring rule up to a linear rescaling.
+A probabilistic forecast gives a whole predictive distribution for a future outcome, not a single number. Chapter 7 scores that distribution by its log predictive density.
 
 ### Exercise 1
 
@@ -162,11 +162,11 @@ elections
 
 ###
 
-`growth` is average inflation-adjusted personal income growth in percent, and `vote` is the incumbent party's percentage of the two-party vote. Section 7.1 fits a linear regression to the 15 elections from 1952 to 2008 and saves 2012, where Barack Obama won 52.0% with 0.95% growth, as a single out-of-sample check.
+`growth` is inflation-adjusted income growth in percent, and `vote` is the incumbent party's share of the two-party vote. The book fits a regression to the elections through 2008 and holds back 2012 as a check.
 
 ### Exercise 2
 
-In that chunk, create `train` by filtering `elections` to `year <= 2008`. Replace the printing of `elections` with a summary of `train`: the count `n`, the least-squares slope `b_hat`, the intercept `a_hat`, the classical residual standard deviation `s` (dividing the residual sum of squares by `n - 2`), and the maximum-likelihood standard deviation `sigma_mle` (dividing by `n`). Render.
+Keep the elections up to 2008 in a tibble named `train`. Change the chunk to show the least-squares intercept and slope of `vote` on `growth` in `train`, and the residual standard deviation computed both the classical way and by maximum likelihood. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -174,7 +174,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: predictive-accuracy-and-cross-validation-for-elections-2
 #| echo: false
 learnr2::question(
-  "In that chunk, create train by filtering elections to year <= 2008. Replace the printing of elections with a summary of train: the count n, the least-squares slope b_hat, the intercept a_hat, the classical residual standard deviation s (dividing the residual sum of squares by n - 2), and the maximum-likelihood standard deviation sigma_mle (dividing by n). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Keep the elections up to 2008 in a tibble named train. Change the chunk to show the least-squares intercept and slope of vote on growth in train, and the residual standard deviation computed both the classical way and by maximum likelihood. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -200,13 +200,11 @@ train |>
 
 ###
 
-At zero income growth the fitted line predicts 45.9% of the vote, and each additional point of growth adds 3.16 percentage points. Dividing the residual sum of squares by $n - 2 = 13$ gives $s = 3.82$, whereas dividing by $n = 15$ gives $\hat{\sigma}_{\text{mle}} = 3.55$, which the book rounds to 3.6.
+The fitted line predicts 45.9% of the vote at zero growth, plus 3.16 points for each point of growth. The classical residual standard deviation, 3.82, is larger than the maximum-likelihood one because it divides by fewer degrees of freedom.
 
 ### Exercise 3
 
-Under the regression $y_i \sim \text{N}(a + b x_i, \sigma^2)$ with flat prior $p(a, b, \log \sigma) \propto 1$, the marginal posterior of $\sigma^2$ is $\text{Inv-}\chi^2(n - 2, s^2)$. Given $\sigma$, centering $x$ at $\bar{x}$ makes the slope $b \sim \text{N}(\hat{b}, \sigma^2 / S_{xx})$ and the mean at $\bar{x}$, $\alpha \sim \text{N}(\bar{y}, \sigma^2 / n)$, independent, where $S_{xx} = \sum_i (x_i - \bar{x})^2$ and $a = \alpha - b\bar{x}$.
-
-Delete the summary from the first chunk so it only creates `elections` and `train`. Start a new chunk. Set the seed to 1, simulate 10,000 posterior draws in `post_draws` with columns `draw`, `sigma`, `b`, and `a`, and summarize the posterior means of `a`, `b`, `sigma`, and `sigma^2`. Render.
+Delete the summary, so the first chunk only creates `elections` and `train`. In a new chunk, set the seed to 1 and save 10,000 flat-prior posterior draws of `a`, `b`, and `sigma` as `post_draws`. Show the means of `a`, `b`, `sigma`, and `sigma^2`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -214,7 +212,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: predictive-accuracy-and-cross-validation-for-elections-3
 #| echo: false
 learnr2::question(
-  "Under the regression y_i ~ N(a + b x_i, sigma^2) with flat prior p(a, b, log sigma) propto 1, the marginal posterior of sigma^2 is Inv-chi^2(n - 2, s^2). Given sigma, centering x at x_bar makes the slope b ~ N(b_hat, sigma^2 / S_xx) and the mean at x_bar, alpha ~ N(y_bar, sigma^2 / n), independent, where S_xx = sum((x_i - x_bar)^2) and a = alpha - b * x_bar. Delete the summary from the first chunk so it only creates elections and train. Start a new chunk. Set the seed to 1, simulate 10,000 posterior draws in post_draws with columns draw, sigma, b, and a, and summarize the posterior means of a, b, sigma, and sigma^2. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the summary, so the first chunk only creates elections and train. In a new chunk, set the seed to 1 and save 10,000 flat-prior posterior draws of a, b, and sigma as post_draws. Show the means of a, b, sigma, and sigma^2. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -246,13 +244,15 @@ post_draws |>
             sigma2_mean = mean(sigma^2))
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-The posterior means of $a$ and $b$ sit at 45.9 and 3.16, matching least squares, while the right tail of the inverse-chi-square distribution lifts the posterior mean of $\sigma$ to 4.05 and of $\sigma^2$ to 17.2. Notice that $\text{E}(\sigma \mid y)^2 = 16.4$ does not equal $\text{E}(\sigma^2 \mid y) = 17.2$, a gap that matters whenever a criterion plugs in posterior means.
+The posterior means of `a` and `b` match least squares, but the long right tail of the posterior for `sigma` lifts its mean to 4.05. The mean of `sigma^2`, 17.2, is not the square of that, which matters for any score that plugs in posterior means.
 
 ### Exercise 4
 
-External validation scores the fitted posterior on genuinely new data. Delete the summary at the bottom of the `post_draws` chunk so it only builds `post_draws`. Start a new chunk, set the seed to 1, pair `post_draws` with the 2012 election (`year == 2012`), draw `y_tilde` from $\text{N}(a + b\,\text{growth}, \sigma^2)$, and report the predictive median, the central 50% and 95% predictive intervals, and the out-of-sample log predictive density `lpd_2012`, the log of the mean normal density at 2012's observed `vote`. Render.
+Delete the summary, so the chunk only builds `post_draws`. In a new chunk, set the seed to 1 and predict the 2012 election from `post_draws`. Show the predictive median, the 50% and 95% intervals, and the log predictive density of the actual 2012 `vote`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -260,7 +260,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: predictive-accuracy-and-cross-validation-for-elections-4
 #| echo: false
 learnr2::question(
-  "External validation scores the fitted posterior on genuinely new data. Delete the summary at the bottom of the post_draws chunk so it only builds post_draws. Start a new chunk, set the seed to 1, pair post_draws with the 2012 election (year == 2012), draw y_tilde from N(a + b * growth, sigma^2), and report the predictive median, the central 50% and 95% predictive intervals, and the out-of-sample log predictive density lpd_2012, the log of the mean normal density at 2012's observed vote. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the summary, so the chunk only builds post_draws. In a new chunk, set the seed to 1 and predict the 2012 election from post_draws. Show the predictive median, the 50% and 95% intervals, and the log predictive density of the actual 2012 vote. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -285,11 +285,11 @@ post_draws |>
 
 ###
 
-For 2012's 0.95% growth, the posterior predictive median is 48.8% with a 95% interval from 39.9% to 57.4%, and Obama's 52.0% vote share earns an out-of-sample log predictive density of -2.65. Checking one held-out election avoids overfitting, yet a single observation is far too variable to estimate expected accuracy reliably.
+Obama's actual 52.0% sits well inside the 95% interval, from 39.9% to 57.4%. One held-out election avoids overfitting, but a single observation is far too noisy to measure a model's predictive accuracy.
 
 ### Exercise 5
 
-Before adjusting for overfitting on the 15 training elections, inspect how the joint log-likelihood $\log p(y \mid \theta) = \sum_{i=1}^{15} \log \text{N}(y_i \mid a + b x_i, \sigma^2)$ varies across posterior draws of $\theta$. Replace the 2012 code in that chunk so that it cross-joins `post_draws` with `train`, sums the log normal density inside each `draw`, and summarizes the maximum, the mean, and `max - mean`. Render.
+Replace the 2012 code. For each posterior draw, compute the log-likelihood of the 15 elections in `train`, and show the maximum, the mean, and the gap between them. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -297,7 +297,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: predictive-accuracy-and-cross-validation-for-elections-5
 #| echo: false
 learnr2::question(
-  "Before adjusting for overfitting on the 15 training elections, inspect how the joint log-likelihood log p(y | theta) = sum of log N(y_i | a + b x_i, sigma^2) varies across posterior draws of theta. Replace the 2012 code in that chunk so that it cross-joins post_draws with train, sums the log normal density inside each draw, and summarizes the maximum, the mean, and max - mean. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the 2012 code. For each posterior draw, compute the log-likelihood of the 15 elections in train, and show the maximum, the mean, and the gap between them. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -319,13 +319,11 @@ post_draws |>
 
 ###
 
-Across the 10,000 draws, $\log p(y \mid \theta)$ peaks at -40.3 near the maximum likelihood estimate and averages -42.0, a drop of 1.67. In large samples with $k$ parameters, $-2(\log p(y \mid \theta) - \log p(y \mid \hat{\theta}_{\text{mle}}))$ approaches a $\chi^2_k$ distribution, putting the posterior mean roughly $k / 2 = 1.5$ below the peak when $k = 3$.
+The log-likelihood peaks at -40.3 and averages 1.67 lower across the draws. In large samples that gap is about half the number of parameters, here 3 divided by 2.
 
 ### Exercise 6
 
-Classical and plug-in criteria penalize point-estimate fit. AIC uses $\widehat{\text{elpd}}_{\text{AIC}} = \log p(y \mid \hat{\theta}_{\text{mle}}) - k$, while DIC uses $\widehat{\text{elpd}}_{\text{DIC}} = \log p(y \mid \bar{\theta}) - p_{\text{DIC}}$ with $\bar{\theta} = (\bar{a}, \bar{b}, \bar{\sigma})$ and $p_{\text{DIC}} = 2(\log p(y \mid \bar{\theta}) - \text{E}_{\text{post}}(\log p(y \mid \theta)))$. Multiplying either $\widehat{\text{elpd}}$ by $-2$ puts it on the deviance scale, where lower is better.
-
-Replace the code in that chunk with a two-row tibble comparing `"AIC"` and `"DIC"`, with columns `criterion`, `lpd_hat`, `p_eff`, `elpd_hat`, and `deviance`. Render.
+Replace the code with a two-row table that scores the regression by AIC and by DIC. For each, show the log predictive density, the effective number of parameters, the penalized estimate, and the deviance. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -333,7 +331,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: predictive-accuracy-and-cross-validation-for-elections-6
 #| echo: false
 learnr2::question(
-  "Classical and plug-in criteria penalize point-estimate fit. AIC uses elpd_AIC = log p(y | theta_hat_mle) - k, while DIC uses elpd_DIC = log p(y | theta_bar) - p_DIC with theta_bar = (a_bar, b_bar, sigma_bar) and p_DIC = 2 * (log p(y | theta_bar) - E_post(log p(y | theta))). Multiplying either elpd by -2 puts it on the deviance scale, where lower is better. Replace the code in that chunk with a two-row tibble comparing \"AIC\" and \"DIC\", with columns criterion, lpd_hat, p_eff, elpd_hat, and deviance. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a two-row table that scores the regression by AIC and by DIC. For each, show the log predictive density, the effective number of parameters, the penalized estimate, and the deviance. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -375,17 +373,11 @@ tibble(criterion = c("AIC", "DIC"),
 
 ###
 
-AIC subtracts 3 from -40.3 to get $\widehat{\text{elpd}}_{\text{AIC}} = -43.3$ and a deviance of 86.6. DIC plugs in the posterior mean $(\bar{a}, \bar{b}, \bar{\sigma})$ for -40.5 and estimates $p_{\text{DIC}} = 2.87$ effective parameters, giving $\widehat{\text{elpd}}_{\text{DIC}} = -43.4$ and DIC = 86.8.
+AIC subtracts the 3 parameters from the best-fit log density, and DIC subtracts an estimated 2.87 effective parameters from the fit at the posterior mean. The two scores, -43.3 and -43.4, nearly agree.
 
 ### Exercise 7
 
-WAIC avoids point estimates by starting from the log pointwise predictive density and subtracting the pointwise posterior variance of the log-likelihood:
-
-$$
-\text{lppd} = \sum_{i=1}^n \log\left(\frac{1}{S}\sum_{s=1}^S p(y_i \mid \theta^s)\right), \qquad p_{\text{WAIC}2} = \sum_{i=1}^n \text{var}_{\text{post}}(\log p(y_i \mid \theta))
-$$
-
-Replace the code in that chunk so that it saves `pointwise_waic` with one row per election in `train` (`year`, `inc_party_candidate`, `growth`, `vote`) and columns `lppd_i`, `p_waic1_i = 2 * (lppd_i - mean(log_lik))`, and `p_waic2_i = var(log_lik)`. Then summarize `pointwise_waic` into `lppd`, `p_waic1`, `p_waic2`, `elppd_waic = lppd - p_waic2`, and `waic = -2 * elppd_waic`. Render.
+Replace the code so that it saves `pointwise_waic`, with one row per election in `train`, keeping `year` and `inc_party_candidate`, and each election's log pointwise predictive density and WAIC penalty terms. Then show the totals and WAIC. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -393,7 +385,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: predictive-accuracy-and-cross-validation-for-elections-7
 #| echo: false
 learnr2::question(
-  "WAIC avoids point estimates by starting from the log pointwise predictive density lppd and subtracting the pointwise posterior variance of the log-likelihood, p_WAIC2 = sum of var_post(log p(y_i | theta)). Replace the code in that chunk so that it saves pointwise_waic with one row per election in train (year, inc_party_candidate, growth, vote) and columns lppd_i, p_waic1_i = 2 * (lppd_i - mean(log_lik)), and p_waic2_i = var(log_lik). Then summarize pointwise_waic into lppd, p_waic1, p_waic2, elppd_waic = lppd - p_waic2, and waic = -2 * elppd_waic. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code so that it saves pointwise_waic, with one row per election in train, keeping year and inc_party_candidate, and each election's log pointwise predictive density and WAIC penalty terms. Then show the totals and WAIC. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -422,11 +414,11 @@ pointwise_waic |>
 
 ###
 
-In-sample `lppd` is -40.9, already 0.55 below the maximum-likelihood log density because averaging over posterior draws widens the predictive curve. Subtracting $p_{\text{WAIC}2} = 2.69$ brings $\widehat{\text{elppd}}_{\text{WAIC}}$ to -43.5 and WAIC to 87.1, evaluating the exact posterior predictive distribution that a Bayesian forecast actually uses.
+WAIC averages the predictive density over the posterior draws, giving `lppd` = -40.9, and then subtracts the posterior variance of each election's log-likelihood. That penalty, 2.69, leaves an estimate of -43.5.
 
 ### Exercise 8
 
-Because WAIC is a sum over data points, you can see which observations drive the overfitting penalty. Delete the summary at the bottom of the `pointwise_waic` chunk so it only saves `pointwise_waic`. Start a new chunk that prints the five rows of `pointwise_waic` with the largest `p_waic2_i`. Render.
+Delete the summary, so the chunk only saves `pointwise_waic`. In a new chunk, show the five elections that add the most to the WAIC penalty. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -434,7 +426,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: predictive-accuracy-and-cross-validation-for-elections-8
 #| echo: false
 learnr2::question(
-  "Because WAIC is a sum over data points, you can see which observations drive the overfitting penalty. Delete the summary at the bottom of the pointwise_waic chunk so it only saves pointwise_waic. Start a new chunk that prints the five rows of pointwise_waic with the largest p_waic2_i. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the summary, so the chunk only saves pointwise_waic. In a new chunk, show the five elections that add the most to the WAIC penalty. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -451,13 +443,11 @@ pointwise_waic |>
 
 ###
 
-Adlai Stevenson's 1952 loss during the Korean War (44.6% vote despite 2.4% growth) contributes 1.15 to $p_{\text{WAIC}2}$ all by itself, and Hubert Humphrey's 1968 loss during the Vietnam War contributes 0.320. Those two wartime elections account for 1.47 of the entire 2.69 effective-parameter penalty, more than the other 13 elections combined.
+Two wartime elections, Stevenson's 1952 loss during the Korean War and Humphrey's 1968 loss during the Vietnam War, add 1.47 of the 2.69 penalty. That is more than the other 13 elections combined.
 
 ### Exercise 9
 
-Now check WAIC against exact 15-fold leave-one-out cross-validation, $\text{lppd}_{\text{loo-cv}} = \sum_{i=1}^{15} \log p_{\text{post}(-i)}(y_i)$, where each election $i$ is scored using 10,000 posterior draws fitted to the other 14 elections.
-
-Replace the code in that chunk. Set the seed to 1, refit the conjugate model to each 14-election subset, compute `lppd_loo_i` on the held-out election, join the result onto `pointwise_waic` as `elections_eval`, and print a summary with `lppd`, `lppd_loo`, `p_loo = lppd - lppd_loo`, and `deviance_loo = -2 * lppd_loo`. Render.
+Replace the code in that chunk. Set the seed to 1 and run exact leave-one-out cross-validation, refitting with 10,000 draws on each set of 14 elections. Join the scores onto `pointwise_waic` as `elections_eval`, and show the in-sample and leave-one-out totals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -465,7 +455,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: predictive-accuracy-and-cross-validation-for-elections-9
 #| echo: false
 learnr2::question(
-  "Now check WAIC against exact 15-fold leave-one-out cross-validation, lppd_loo-cv = sum of log p_post(-i)(y_i), where each election i is scored using 10,000 posterior draws fitted to the other 14 elections. Replace the code in that chunk. Set the seed to 1, refit the conjugate model to each 14-election subset, compute lppd_loo_i on the held-out election, join the result onto pointwise_waic as elections_eval, and print a summary with lppd, lppd_loo, p_loo = lppd - lppd_loo, and deviance_loo = -2 * lppd_loo. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk. Set the seed to 1 and run exact leave-one-out cross-validation, refitting with 10,000 draws on each set of 14 elections. Join the scores onto pointwise_waic as elections_eval, and show the in-sample and leave-one-out totals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -507,11 +497,11 @@ elections_eval |>
 
 ###
 
-Exact leave-one-out cross-validation gives `lppd_loo` = -43.7 (deviance 87.5), revealing that raw in-sample `lppd` (-40.9) overstates out-of-sample fit by $p_{\text{loo}} = 2.90$ log-density units, almost matching the 3 parameters $a$, $b$, and $\sigma$. WAIC's -43.5 comes within 0.2 log-density units of 15-fold cross-validation using draws from just one model fit.
+Leave-one-out cross-validation scores the model at -43.7, so in-sample fit is optimistic by 2.90, about the number of parameters. WAIC, from a single fit, nearly matches it.
 
 ### Exercise 10
 
-Delete the summary at the bottom of the `elections_eval` chunk so it only saves `elections_eval`. Start a new chunk that compares `lppd_i` and `lppd_loo_i` for every election: reorder `year` by `lppd_loo_i` on the y-axis, pivot the two log-density columns longer, connect each year's pair with a line, and draw the two points in different colors. Render.
+Delete the summary, so the chunk only saves `elections_eval`. In a new chunk, plot each election's in-sample and leave-one-out log density, one row per year, joined by a line and ordered by the leave-one-out score. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -519,7 +509,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: predictive-accuracy-and-cross-validation-for-elections-10
 #| echo: false
 learnr2::question(
-  "Delete the summary at the bottom of the elections_eval chunk so it only saves elections_eval. Start a new chunk that compares lppd_i and lppd_loo_i for every election: reorder year by lppd_loo_i on the y-axis, pivot the two log-density columns longer, connect each year's pair with a line, and draw the two points in different colors. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Delete the summary, so the chunk only saves elections_eval. In a new chunk, plot each election's in-sample and leave-one-out log density, one row per year, joined by a line and ordered by the leave-one-out score. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -545,11 +535,11 @@ elections_eval |>
 
 ###
 
-Every held-out point lies to the left of its in-sample twin, yet the gaps are wildly uneven. Eleven peaceful elections near the regression line lose less than 0.09 log-density units each when held out, whereas 1952 plunges from -4.60 to -5.91, a 1.31-unit drop that supplies 45% of the model's entire 2.90 cross-validation penalty.
+Every election scores worse when held out, but most lose less than 0.09. The 1952 election drops 1.31, about 45% of the whole penalty.
 
 ### Exercise 11
 
-Improve the plot. Label each row with the year and incumbent-party candidate (such as `"1952 (Stevenson)"`), rename the legend values to `"In-sample (lppd)"` and `"Leave-one-out (LOO-CV)"`, and give the plot a minimal theme, a Title Case title, a subtitle stating the main finding, clear axis and legend labels, and a source caption. Render.
+Improve the plot. Label each row with the year and the incumbent-party candidate, and give the two measures clear names in the legend. Add a title, a subtitle stating the main finding, axis labels, a caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -557,7 +547,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: predictive-accuracy-and-cross-validation-for-elections-11
 #| echo: false
 learnr2::question(
-  "Improve the plot. Label each row with the year and incumbent-party candidate (such as \"1952 (Stevenson)\"), rename the legend values to \"In-sample (lppd)\" and \"Leave-one-out (LOO-CV)\", and give the plot a minimal theme, a Title Case title, a takeaway subtitle, clear axis and legend labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Label each row with the year and the incumbent-party candidate, and give the two measures clear names in the legend. Add a title, a subtitle stating the main finding, axis labels, a caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -594,9 +584,34 @@ elections_eval |>
 
 ###
 
-Pointwise cross-validation does double duty: summing across rows estimates out-of-sample accuracy, while reading across individual rows flags where the model needs expansion. Hibbs's own full "bread and peace" model expands the regression by adding cumulative wartime fatalities, directly targeting the 1952 and 1968 misses at the bottom of your chart.
+Summed, pointwise cross-validation estimates out-of-sample accuracy, and read row by row it shows where the model needs expanding. Hibbs's full "bread and peace" model adds wartime deaths, which target the 1952 and 1968 misses.
 
 ### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: predictive-accuracy-and-cross-validation-for-elections-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic compares each election's in-sample and leave-one-out log predictive density. Every election scores lower when held out, for a total optimism of 2.90. The wartime elections of 1952 and 1968 lose the most.
+
+###
+
+A higher log predictive density means the model put more probability near the vote share that actually happened. Scores of different models for the same data are on the same log scale, so they can be compared directly.
+
+### Exercise 13
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -607,7 +622,7 @@ Evaluate the Hibbs election model
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: predictive-accuracy-and-cross-validation-for-elections-12
+#| label: predictive-accuracy-and-cross-validation-for-elections-13
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Evaluate the Hibbs election model In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -626,11 +641,11 @@ learnr2::question(
 
 ###
 
-In Section 7.2, the book omits the Bayesian Information Criterion (BIC), $-2 \log p(y \mid \hat{\theta}) + k \log n$, from its predictive comparisons on purpose. BIC approximates the log marginal likelihood $\log p(y)$ rather than out-of-sample predictive fit $\text{elppd}$, a distinction that becomes critical when comparing hierarchical models next.
+The book leaves the Bayesian information criterion, BIC, out of its predictive comparisons on purpose. BIC approximates the marginal likelihood of the data, not how well the model predicts new data.
 
 ## Information criteria on the eight schools
 
-Counting parameters is straightforward in an unconstrained linear regression, where flat priors let $k = 3$ parameters fit freely. In a hierarchical model, group parameters $\theta_1, \dots, \theta_J$ share a common prior $\text{N}(\mu, \tau^2)$, so the effective number of parameters depends on how strongly the data pool them together.
+Counting parameters is easy in a regression with flat priors. In a hierarchical model the group parameters share a prior, so the effective number of parameters depends on how strongly the data pool them.
 
 ### Exercise 1
 
@@ -660,7 +675,7 @@ elections.csv  schools.csv
 
 ###
 
-`schools.csv` holds the eight parallel SAT-V coaching experiments from Donald Rubin's 1981 study and Table 5.2. Because only school-level estimates $y_j$ and standard errors $\sigma_j$ were reported, Section 7.3 defines both WAIC and cross-validation at the level of the eight schools.
+`schools.csv` holds the eight coaching experiments of Table 5.2. Only each school's estimate and standard error were reported, so WAIC and cross-validation work at the level of schools.
 
 ### Exercise 2
 
@@ -690,11 +705,11 @@ schools
 
 ###
 
-Observed coaching estimates span 31 points, from -3 in School C to 28 in School A, with standard errors from 9 to 18 points. Section 7.3 compares three models on these eight rows: no pooling ($\tau = \infty$, eight separate parameters), complete pooling ($\tau = 0$, one shared parameter), and the hierarchical model ($\tau$ estimated from the data).
+The estimates run from -3 in School C to 28 in School A. The book compares three models on these rows: no pooling, complete pooling, and the hierarchical model, which estimates how much the schools differ.
 
 ### Exercise 3
 
-Delete the line that prints `schools` so the chunk only reads the data. Start a new chunk, set the seed to 1, and simulate 10,000 posterior draws (`draw = 1:10000`) for each school under the two extreme models in `extreme_draws`: under `"no pooling"`, $\theta_j \sim \text{N}(y_j, \sigma_j^2)$ independently, and under `"complete pooling"`, all eight schools share one $\theta \sim \text{N}(\hat{\mu}_{\text{pool}}, \text{se}_{\text{pool}}^2)$ where $\hat{\mu}_{\text{pool}} = \frac{\sum y_j/\sigma_j^2}{\sum 1/\sigma_j^2}$ and $\text{se}_{\text{pool}} = (\sum 1/\sigma_j^2)^{-1/2}$. Add `log_lik = dnorm(y, theta, sigma, log = TRUE)`, and print the mean and standard deviation of `theta` in School A for each model. Render.
+Delete the line that prints `schools`. In a new chunk, set the seed to 1 and save `extreme_draws`: 10,000 posterior draws of each school's effect, and its log-likelihood, under no pooling and complete pooling. Show School A's mean and standard deviation in each. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -702,7 +717,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: information-criteria-on-the-eight-schools-3
 #| echo: false
 learnr2::question(
-  "Delete the line that prints schools so the chunk only reads the data. Start a new chunk, set the seed to 1, and simulate 10,000 posterior draws (draw = 1:10000) for each school under the two extreme models in extreme_draws: under \"no pooling\", theta_j ~ N(y_j, sigma_j^2) independently, and under \"complete pooling\", all eight schools share one theta ~ N(mu_pool, se_pool^2) where mu_pool = sum(y_j / sigma_j^2) / sum(1 / sigma_j^2) and se_pool = (sum(1 / sigma_j^2))^(-1/2). Add log_lik = dnorm(y, theta, sigma, log = TRUE), and print the mean and standard deviation of theta in School A for each model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the line that prints schools. In a new chunk, set the seed to 1 and save extreme_draws: 10,000 posterior draws of each school's effect, and its log-likelihood, under no pooling and complete pooling. Show School A's mean and standard deviation in each. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -737,11 +752,11 @@ extreme_draws |>
 
 ###
 
-No pooling centers School A at 28.0 with a standard deviation of 15.1, trusting its noisy sample alone. Complete pooling pulls School A all the way to the precision-weighted average of 7.66 with a standard deviation of 4.07.
+No pooling trusts School A's own noisy estimate, 28.0. Complete pooling gives every school the same precision-weighted average, 7.66, with a much smaller standard deviation.
 
 ### Exercise 4
 
-Now add the hierarchical model from Chapter 5 ($\theta_j \sim \text{N}(\mu, \tau^2)$ with uniform prior on $\mu$ and on $\tau \in [0.01, 50]$). Delete the summary at the bottom of `extreme_draws`. Start a new chunk, set the seed to 1, evaluate the marginal posterior of `tau` on `seq(0.01, 50, by = 0.01)`, draw 10,000 `(tau, mu)` pairs and conditional `theta` draws for all eight schools, stack them with `extreme_draws` as `school_draws` (`model = "hierarchical"`), and print the posterior mean of `theta` in Schools A and C across all three models. Render.
+Delete the summary below `extreme_draws`. In a new chunk, set the seed to 1 and take 10,000 draws from Chapter 5's hierarchical model, with a uniform prior on `tau` from 0.01 to 50. Stack them with `extreme_draws` as `school_draws`. Show the mean effect in Schools A and C for each model. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -749,7 +764,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: information-criteria-on-the-eight-schools-4
 #| echo: false
 learnr2::question(
-  "Now add the hierarchical model from Chapter 5 (theta_j ~ N(mu, tau^2) with uniform prior on mu and on tau in [0.01, 50]). Delete the summary at the bottom of extreme_draws. Start a new chunk, set the seed to 1, evaluate the marginal posterior of tau on seq(0.01, 50, by = 0.01), draw 10,000 (tau, mu) pairs and conditional theta draws for all eight schools, stack them with extreme_draws as school_draws (model = \"hierarchical\"), and print the posterior mean of theta in Schools A and C across all three models. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the summary below extreme_draws. In a new chunk, set the seed to 1 and take 10,000 draws from Chapter 5's hierarchical model, with a uniform prior on tau from 0.01 to 50. Stack them with extreme_draws as school_draws. Show the mean effect in Schools A and C for each model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -792,13 +807,15 @@ school_draws |>
   pivot_wider(names_from = school, values_from = mean_theta)
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-Partial pooling pulls School A down from 28.0 to 11.4 and lifts School C from -3.19 to 6.09, keeping A above C without letting eight noisy estimates scatter across 31 points. That strong shrinkage toward $\mu$ means the eight $\theta_j$'s act like far fewer than eight independent parameters.
+Partial pooling pulls School A from 28.0 down to 11.4 and lifts School C to 6.09. Shrunk this strongly, the eight school effects act like far fewer than eight free parameters.
 
 ### Exercise 5
 
-Reproduce the DIC block of Table 7.1 first. Delete the summary at the bottom of the `school_draws` chunk so it only builds `school_draws`. Start a new chunk that computes `dic_schools` with one row per `model`: the plug-in deviance `neg2_lpd` ($-2 \sum_{j=1}^8 \log \text{N}(y_j \mid \bar{\theta}_j, \sigma_j^2)$ at each school's posterior mean $\bar{\theta}_j$), `p_dic`, and `dic = neg2_lpd + 2 * p_dic`. Print `dic_schools`. Render.
+Delete the summary, so the chunk only builds `school_draws`. In a new chunk, save `dic_schools`, with one row per model, holding the plug-in deviance at the posterior means, the effective number of parameters, and DIC. Print it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -806,7 +823,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: information-criteria-on-the-eight-schools-5
 #| echo: false
 learnr2::question(
-  "Reproduce the DIC block of Table 7.1 first. Delete the summary at the bottom of the school_draws chunk so it only builds school_draws. Start a new chunk that computes dic_schools with one row per model: the plug-in deviance neg2_lpd (-2 * sum of log N(y_j | theta_bar_j, sigma_j^2) at each school's posterior mean theta_bar_j), p_dic, and dic = neg2_lpd + 2 * p_dic. Print dic_schools. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the summary, so the chunk only builds school_draws. In a new chunk, save dic_schools, with one row per model, holding the plug-in deviance at the posterior means, the effective number of parameters, and DIC. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -833,11 +850,11 @@ dic_schools
 
 ###
 
-No pooling achieves the lowest raw plug-in deviance, 54.6, because $\bar{\theta}_j \approx y_j$ fits every school with zero error, yet its 8.05 effective parameters send its DIC to 70.7, worst by far. Although the hierarchical model writes down 10 unknowns ($\theta_1, \dots, \theta_8, \mu, \tau$), pooling compresses them to just $p_{\text{DIC}} = 2.81$ effective parameters and a DIC of 63.1, close to complete pooling's 61.4.
+No pooling fits best at its posterior means, but its 8.05 effective parameters give it the worst DIC. The hierarchical model has 10 unknowns, yet pooling shrinks them to 2.81 effective parameters.
 
 ### Exercise 6
 
-Now compute the WAIC block of Table 7.1. Keep `dic_schools` silent in its chunk, and start a new chunk that saves `waic_schools` with one row per `model`: `lppd`, `neg2_lppd = -2 * lppd`, `p_waic1`, `p_waic2`, and `waic = neg2_lppd + 2 * p_waic2`. Print `waic_schools`. Render.
+Delete the line that prints `dic_schools`. In a new chunk, save `waic_schools`, with one row per model, holding `lppd`, its deviance, both WAIC penalties, and WAIC. Print it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -845,7 +862,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: information-criteria-on-the-eight-schools-6
 #| echo: false
 learnr2::question(
-  "Now compute the WAIC block of Table 7.1. Keep dic_schools silent in its chunk, and start a new chunk that saves waic_schools with one row per model: lppd, neg2_lppd = -2 * lppd, p_waic1, p_waic2, and waic = neg2_lppd + 2 * p_waic2. Print waic_schools. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the line that prints dic_schools. In a new chunk, save waic_schools, with one row per model, holding lppd, its deviance, both WAIC penalties, and WAIC. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -873,11 +890,11 @@ waic_schools
 
 ###
 
-Averaging over posterior uncertainty flips the in-sample ranking even before the penalty is added: no pooling's wide $\text{N}(y_j, \sigma_j^2)$ posteriors raise its $-2\,\text{lppd}$ to 60.2, worse than complete pooling (59.8) and hierarchical pooling (59.2). Adding $2 p_{\text{WAIC}2}$ leaves no pooling last at WAIC = 68.2 ($p_{\text{WAIC}2} = 4.02$), while hierarchical pooling uses only $p_{\text{WAIC}2} = 1.31$ effective parameters for WAIC = 61.9, nearly tied with complete pooling at 61.1.
+Averaging over the posterior already hurts no pooling, whose wide posteriors give it the worst `lppd` before any penalty. With the penalty, the hierarchical model's WAIC, 61.9, nearly ties complete pooling's 61.1.
 
 ### Exercise 7
 
-Why is $p_{\text{WAIC}2}$ equal to 4.02 under no pooling instead of 8? Delete the line that prints `waic_schools` so its chunk stays silent, and start a new chunk that computes `p_waic2_j = var(log_lik)` for every `model` and `school` and pivots `model` across columns. Render.
+Delete the line that prints `waic_schools`. In a new chunk, show each school's WAIC penalty under each model, with one column per model. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -885,7 +902,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: information-criteria-on-the-eight-schools-7
 #| echo: false
 learnr2::question(
-  "Why is p_WAIC2 equal to 4.02 under no pooling instead of 8? Delete the line that prints waic_schools so its chunk stays silent, and start a new chunk that computes p_waic2_j = var(log_lik) for every model and school and pivots model across columns. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the line that prints waic_schools. In a new chunk, show each school's WAIC penalty under each model, with one column per model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -903,13 +920,11 @@ school_draws |>
 
 ###
 
-With a single observation $y_j$ estimating its own $\theta_j \sim \text{N}(y_j, \sigma_j^2)$, the standardized residual $(y_j - \theta_j)/\sigma_j$ is standard normal, so $-\frac{1}{2} Z^2$ has variance $\frac{1}{4}\text{var}(\chi^2_1) = 0.50$ in every school, summing to $8 \times 0.50 = 4.00$. Half the 8-parameter cost was already absorbed into no pooling's $-2\,\text{lppd}$ jump from 54.6 to 60.2, and WAIC's $2 p_{\text{WAIC}2} = 8.04$ adds the rest.
+Under no pooling each school's penalty is about 0.50, so the total is near 4 rather than 8. The other half of the cost of eight free parameters already showed up as a worse `lppd`.
 
 ### Exercise 8
 
-Now complete Table 7.1 with exact leave-one-school-out cross-validation. Under no pooling with a flat prior, holding out school $j$ leaves zero information about $\theta_j$, so LOO-CV is undefined. For complete pooling ($\tau = 0$) and the hierarchical model, refit to the seven remaining schools and evaluate the held-out school's marginal normal predictive density $\text{N}(y_j \mid \mu, \tau^2 + \sigma_j^2)$ (with $\tau = 0$ and $\text{se}_{\text{pool}}^2 + \sigma_j^2$ for complete pooling).
-
-Replace the code in that chunk. Set the seed to 1, compute 8-fold `lppd_loo_j` in `loo_schools` for `"complete pooling"` and `"hierarchical"`, join with `dic_schools` and `waic_schools` into `table_7_1`, and print `table_7_1`. Render.
+Replace the code in that chunk. Set the seed to 1 and run leave-one-school-out cross-validation, with 10,000 draws per fit, for complete pooling and the hierarchical model, saved as `loo_schools`. Join it with `dic_schools` and `waic_schools` into `table_7_1`, and print it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -917,7 +932,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: information-criteria-on-the-eight-schools-8
 #| echo: false
 learnr2::question(
-  "Now complete Table 7.1 with exact leave-one-school-out cross-validation. Under no pooling with a flat prior, holding out school j leaves zero information about theta_j, so LOO-CV is undefined. For complete pooling and the hierarchical model, refit to the seven remaining schools and evaluate the held-out school's predictive density. Replace the code in that chunk. Set the seed to 1, compute 8-fold lppd_loo_j in loo_schools for \"complete pooling\" and \"hierarchical\", join with dic_schools and waic_schools into table_7_1, and print table_7_1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk. Set the seed to 1 and run leave-one-school-out cross-validation, with 10,000 draws per fit, for complete pooling and the hierarchical model, saved as loo_schools. Join it with dic_schools and waic_schools into table_7_1, and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -977,19 +992,44 @@ table_7_1
 
 ###
 
-Your `table_7_1` reproduces the book's Table 7.1: complete pooling scores 61.1 on LOO deviance ($p_{\text{loo}} = 0.68$) and the hierarchical model scores 62.6 ($p_{\text{loo}} = 1.71$). Note why LOO penalizes the hierarchical model slightly more than WAIC (1.71 vs. 1.31): WAIC predicts a new cohort inside an already observed school $j$, whereas leaving school $j$ out predicts an unseen eighth school from the other seven alone.
+Leaving a school out asks the model to predict a new school, which is harder than WAIC's task of predicting new data from a school already in the fit. So cross-validation penalizes the hierarchical model more, 1.71 against 1.31.
 
 ### Exercise 9
 
-How big is the predictive gap between complete pooling and the hierarchical model compared with school-to-school sampling variation? Delete the line that prints `table_7_1` so that chunk stays silent. Start a new chunk that computes each school's WAIC log-density contribution `elppd_j = log(mean(exp(log_lik))) - var(log_lik)` for `"complete pooling"` and `"hierarchical"`, takes `diff = hierarchical - complete pooling`, and summarizes `total_diff = sum(diff)`, `se_diff = sqrt(n() * var(diff))`, `waic_diff = -2 * total_diff`, and `se_waic = 2 * se_diff`. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what does leaving one school out ask the model to predict?
 
 ```{r}
 #| label: information-criteria-on-the-eight-schools-9
 #| echo: false
 learnr2::question(
-  "How big is the predictive gap between complete pooling and the hierarchical model compared with school-to-school sampling variation? Delete the line that prints table_7_1 so that chunk stays silent. Start a new chunk that computes each school's WAIC log-density contribution elppd_j = log(mean(exp(log_lik))) - var(log_lik) for \"complete pooling\" and \"hierarchical\", takes diff = hierarchical - complete pooling, and summarizes total_diff = sum(diff), se_diff = sqrt(n() * var(diff)), waic_diff = -2 * total_diff, and se_waic = 2 * se_diff. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what does leaving one school out ask the model to predict?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+It asks the model to predict a new school that it has never seen, using only the other seven. WAIC instead predicts new data from a school that is already in the fit, which is easier.
+
+###
+
+Exact cross-validation refits the model once for each school left out, eight fits here. The **loo** package approximates it from a single fit, using Pareto-smoothed importance sampling.
+
+### Exercise 10
+
+Delete the line that prints `table_7_1`. In a new chunk, compute each school's WAIC contribution under complete pooling and under the hierarchical model, and show the total difference between the two models and its standard error. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: information-criteria-on-the-eight-schools-10
+#| echo: false
+learnr2::question(
+  "Delete the line that prints table_7_1. In a new chunk, compute each school's WAIC contribution under complete pooling and under the hierarchical model, and show the total difference between the two models and its standard error. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -998,7 +1038,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: information-criteria-on-the-eight-schools-9-answer
+#| label: information-criteria-on-the-eight-schools-10-answer
 #| echo: true
 school_draws |>
   filter(model != "no pooling") |>
@@ -1014,21 +1054,19 @@ school_draws |>
 
 ###
 
-Across all eight schools, the WAIC difference is only -0.38 log-density units (0.76 deviance points) with a standard error of 0.28 (0.57 deviance points), well within chance variation. Because setting $\tau = 0$ makes the scientifically implausible claim that School A ($y_A = 28$) and School C ($y_C = -3$) have identical coaching effects, Section 7.3 retains the continuous hierarchical expansion rather than selecting complete pooling.
+The difference, -0.38 with a standard error of 0.28, is well within chance. The book keeps the hierarchical model anyway, since complete pooling claims that all eight schools have exactly the same effect.
 
-### Exercise 10
+### Exercise 11
 
-Section 7.4 shows why comparing no pooling ($H_1$) and complete pooling ($H_2$) via a Bayes factor, $p(y \mid H_2) / p(y \mid H_1)$, goes badly wrong. Under improper flat priors, $p(y \mid H_1) / p(y \mid H_2)$ is $0 / 0$. Give both models proper diffuse priors instead: $\theta_j \stackrel{\text{iid}}{\sim} \text{N}(0, A^2)$ under $H_1$ (so $y_j \sim \text{N}(0, \sigma_j^2 + A^2)$ independently), and $\theta \sim \text{N}(0, A^2)$ under $H_2$ (where Bayes' rule at $\theta = 0$ gives $p(y \mid H_2) = p(\theta = 0)\,p(y \mid \theta = 0) / p(\theta = 0 \mid y)$).
-
-Replace the code in that chunk with a table evaluating `log_py_no_pool`, `log_py_pool`, `bayes_factor`, and `post_prob_pool = bayes_factor / (1 + bayes_factor)` (under equal prior odds) for `A = c(10, 25, 50, 100, 250, 1000)`. Render.
+Replace the code with a table of the Bayes factor for complete pooling over no pooling, giving the effects a normal prior with mean 0 and standard deviation `A`, for `A` of 10, 25, 50, 100, 250, and 1,000. Show the posterior probability of complete pooling, with equal prior odds. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: information-criteria-on-the-eight-schools-10
+#| label: information-criteria-on-the-eight-schools-11
 #| echo: false
 learnr2::question(
-  "Section 7.4 shows why comparing no pooling (H_1) and complete pooling (H_2) via a Bayes factor, p(y | H_2) / p(y | H_1), goes badly wrong. Give both models proper diffuse priors instead: theta_j ~ N(0, A^2) independently under H_1, and shared theta ~ N(0, A^2) under H_2, where Bayes' rule at theta = 0 gives p(y | H_2) = p(theta = 0) * p(y | theta = 0) / p(theta = 0 | y). Replace the code in that chunk with a table evaluating log_py_no_pool, log_py_pool, bayes_factor, and post_prob_pool = bayes_factor / (1 + bayes_factor) for A = c(10, 25, 50, 100, 250, 1000). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a table of the Bayes factor for complete pooling over no pooling, giving the effects a normal prior with mean 0 and standard deviation A, for A of 10, 25, 50, 100, 250, and 1,000. Show the posterior probability of complete pooling, with equal prior odds. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1037,7 +1075,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: information-criteria-on-the-eight-schools-10-answer
+#| label: information-criteria-on-the-eight-schools-11-answer
 #| echo: true
 tibble(A = c(10, 25, 50, 100, 250, 1000)) |>
   cross_join(schools) |>
@@ -1057,19 +1095,19 @@ tibble(A = c(10, 25, 50, 100, 250, 1000)) |>
 
 ###
 
-Widening the untestable prior scale $A$ from 10 to 1,000 drives the Bayes factor in favor of complete pooling from 2.92 to $8.24 \times 10^{11}$, because $H_1$ dilutes prior density across eight dimensions ($A^{-8}$) while $H_2$ dilutes across one ($A^{-1}$). Continuous model expansion into $\theta_j \sim \text{N}(\mu, \tau^2)$ avoids this arbitrary $A^7$ penalty altogether by estimating $\tau$ from the schools themselves.
+Widening `A` from 10 to 1,000 raises the Bayes factor from 2.92 to $8.24 \times 10^{11}$, though the data have not changed. The hierarchical model avoids this by estimating the spread of the effects from the schools themselves.
 
-### Exercise 11
+### Exercise 12
 
-Replace the Bayes factor table in that chunk with a plot of the five deviance columns in `table_7_1` (`neg2_lpd`, `neg2_lppd`, `dic`, `waic`, `neg2_lppd_loo`) across the three models: pivot those five columns longer, drop missing values, keep the five criteria in that left-to-right order on the x-axis, and draw lines and points colored by `model`. Render.
+Replace the Bayes factor table with a plot of the five deviance measures in `table_7_1`, in their table order, with one line for each model. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: information-criteria-on-the-eight-schools-11
+#| label: information-criteria-on-the-eight-schools-12
 #| echo: false
 learnr2::question(
-  "Replace the Bayes factor table in that chunk with a plot of the five deviance columns in table_7_1 (neg2_lpd, neg2_lppd, dic, waic, neg2_lppd_loo) across the three models: pivot those five columns longer, drop missing values, keep the five criteria in that left-to-right order on the x-axis, and draw lines and points colored by model. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the Bayes factor table with a plot of the five deviance measures in table_7_1, in their table order, with one line for each model. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1080,7 +1118,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: information-criteria-on-the-eight-schools-11-answer
+#| label: information-criteria-on-the-eight-schools-12-answer
 #| echo: true
 #| fig-alt: "Line and point chart of deviance from about 54 to 71 across five measures on the x-axis, neg2_lpd, neg2_lppd, dic, waic, and neg2_lppd_loo, with one line each for complete pooling, hierarchical, and no pooling. No pooling starts lowest at 54.6 on neg2_lpd, jumps above 68 on dic and waic, and has no point at neg2_lppd_loo, while hierarchical and complete pooling stay close together near 61 to 63."
 table_7_1 |>
@@ -1096,19 +1134,19 @@ table_7_1 |>
 
 ###
 
-The lines cross immediately when moving from unpenalized plug-in fit (`neg2_lpd`) to posterior predictive fit and penalized criteria. No pooling starts 4.7 deviance points below complete pooling (54.6 vs. 59.3), then climbs past 68 once penalized for its 8 parameters and vanishes at `neg2_lppd_loo`, while hierarchical partial pooling tracks complete pooling within 0.8 to 1.7 points across every predictive measure.
+No pooling starts lowest on plug-in fit and ends highest once penalized, with no point for cross-validation. The hierarchical and complete-pooling lines stay within 1.7 of each other on every predictive measure.
 
-### Exercise 12
+### Exercise 13
 
-Improve the plot. Capitalize the model names (`str_to_title()`), give the five x-axis ticks readable labels (`"Plug-in\n(-2 lpd)"`, `"Posterior\n(-2 lppd)"`, `"DIC"`, `"WAIC"`, and `"LOO-CV"`), and add a minimal theme, a Title Case title, a subtitle stating the main finding, clear axis and legend labels, and a source caption. Render.
+Improve the plot. Capitalize the model names and give the five measures readable labels. Add a title, a subtitle stating the main finding, axis labels, a caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: information-criteria-on-the-eight-schools-12
+#| label: information-criteria-on-the-eight-schools-13
 #| echo: false
 learnr2::question(
-  "Improve the plot. Capitalize the model names, give the five x-axis ticks readable labels (\"Plug-in\\n(-2 lpd)\", \"Posterior\\n(-2 lppd)\", \"DIC\", \"WAIC\", and \"LOO-CV\"), and add a minimal theme, a Title Case title, a takeaway subtitle, clear axis and legend labels, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Capitalize the model names and give the five measures readable labels. Add a title, a subtitle stating the main finding, axis labels, a caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1119,7 +1157,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: information-criteria-on-the-eight-schools-12-answer
+#| label: information-criteria-on-the-eight-schools-13-answer
 #| echo: true
 #| fig-alt: "Line and point chart comparing deviance across Plug-in (-2 lpd), Posterior (-2 lppd), DIC, WAIC, and LOO-CV for Complete Pooling, Hierarchical, and No Pooling on the eight schools. No Pooling wins plug-in fit at 54.6 but finishes worst on DIC (70.7) and WAIC (68.2), while Hierarchical uses 1.31 to 2.81 effective parameters and nearly ties Complete Pooling at 61.1 to 62.6."
 table_7_1 |>
@@ -1149,13 +1187,38 @@ table_7_1 |>
 
 ###
 
-Chapter 7 closes with Rubin's survey of 804 New York municipalities (Section 7.6), which adds one final warning: even a model family that fits the observed body of the data and passes predictive checks can give disastrous estimates of a non-robust tail quantity like a population total unless prior knowledge bounds the extreme right tail. Predictive scores put models on a common scale, and scientific judgment still decides how a model should be expanded.
+The chapter ends with Rubin's survey of 804 New York municipalities, where a model that fit the data well still gave a disastrous estimate of the population total. A good predictive score for typical data says little about an estimate that depends on the extreme tail.
+
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: information-criteria-on-the-eight-schools-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows five deviance measures for no pooling, complete pooling, and the hierarchical model. No pooling fits best before any penalty, at 54.6, but worst on WAIC, at 68.2. The hierarchical model nearly matches complete pooling on every predictive measure.
+
+###
+
+Deviance is -2 times a log predictive density, so lower is better. A gap of 2 deviance points is a gap of 1 on the log scale.
 
 ## Summary
 
-This tutorial covered Chapter 7: Evaluating, Comparing, and Expanding Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how to score probabilistic predictions by their log pointwise predictive density, how AIC, DIC, WAIC, and leave-one-out cross-validation penalize in-sample optimism through the effective number of parameters, and why embedding extreme models in a continuous hierarchical family avoids the prior-scale pathologies of discrete Bayes factors.
+This tutorial covered Chapter 7: Evaluating, Comparing, and Expanding Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You scored models by their log predictive density, and corrected for in-sample optimism with AIC, DIC, WAIC, and leave-one-out cross-validation.
 
-For the theory comparing AIC, DIC, WAIC, and cross-validation in this chapter, read Andrew Gelman, Jessica Hwang, and Aki Vehtari's "[Understanding Predictive Information Criteria for Bayesian Models](https://doi.org/10.1007/s11222-013-9416-2)," in *Statistics and Computing*. For fast Pareto-smoothed importance sampling approximations to LOO-CV that avoid refitting the model $n$ times, read Aki Vehtari, Andrew Gelman, and Jonah Gabry's "[Practical Bayesian Model Evaluation Using Leave-One-Out Cross-Validation and WAIC](https://doi.org/10.1007/s11222-016-9696-4)," also in *Statistics and Computing*, and see the **loo** package documentation.
+For more, read Andrew Gelman, Jessica Hwang, and Aki Vehtari's "[Understanding Predictive Information Criteria for Bayesian Models](https://doi.org/10.1007/s11222-013-9416-2)," and Aki Vehtari, Andrew Gelman, and Jonah Gabry's "[Practical Bayesian Model Evaluation Using Leave-One-Out Cross-Validation and WAIC](https://doi.org/10.1007/s11222-016-9696-4)," both in *Statistics and Computing*.
 
 ### Exercise 1
 
@@ -1181,7 +1244,7 @@ https://github.com/your-github-username/evaluating-models/blob/main/analysis.qmd
 
 ###
 
-Your two plots show both halves of predictive model evaluation: pointwise LOO-CV pinpointed the two wartime elections where a regression overfit and needed a new predictor, and Table 7.1 showed how hierarchical pooling captures group variation at a fraction of no pooling's effective parameter cost.
+Your first plot found the two wartime elections that the regression misses. Your second showed partial pooling matching complete pooling, with far fewer effective parameters than no pooling.
 
 ### Exercise 2
 
@@ -1211,7 +1274,7 @@ https://your-github-username.github.io/evaluating-models/
 
 ###
 
-Information criteria and cross-validation correct for using the data twice when evaluating a single model, yet picking the winner among hundreds of candidate models brings overfitting right back. That is why the book treats predictive scores as tools for understanding and expanding models rather than as an automatic model-selection contest.
+Information criteria correct for using the data twice when scoring one model, but picking the best of hundreds of models brings overfitting back. So the book uses predictive scores to understand and expand models, not to choose one automatically.
 
 ## Your Answers
 

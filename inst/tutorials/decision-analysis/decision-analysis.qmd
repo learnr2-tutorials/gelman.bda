@@ -29,7 +29,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 9: Decision Analysis from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how to choose actions that maximize expected utility under posterior uncertainty, how to fold back a two-stage medical decision tree to measure the expected value of sample information, and how hierarchical shrinkage guides home radon testing and remediation across counties.
+This tutorial covers Chapter 9: Decision Analysis from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn to choose the action with the highest expected utility, first in a medical decision tree and then with a hierarchical model of home radon. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -67,7 +67,7 @@ analysis_files
 
 ###
 
-A formal Bayesian decision problem has four parts. You list the candidate actions $d$ and outcomes $x$, find the conditional distribution $p(x \mid d)$ for each action, map every outcome to a numerical utility $U(x)$, and pick the action whose expected utility $\text{E}(U(x) \mid d)$ is largest.
+A Bayesian decision analysis lists the possible actions and outcomes, gives each outcome a utility, and picks the action with the highest expected utility. The expectation averages over the posterior distribution of the outcomes.
 
 ### Exercise 2
 
@@ -94,23 +94,23 @@ library(tidyverse)
 
 ###
 
-We will build decision tables and posterior updates with **[dplyr](https://dplyr.tidyverse.org/)** and **[tidyr](https://tidyr.tidyverse.org/)**, then plot expected gains and losses with **[ggplot2](https://ggplot2.tidyverse.org/)** and **[scales](https://scales.r-lib.org/)**. As the chapter's survey-incentive study illustrates, decision making averages over the entire posterior distribution rather than dropping uncertain effects that fall short of statistical significance.
+We build decision tables with **[dplyr](https://dplyr.tidyverse.org/)** and **[tidyr](https://tidyr.tidyverse.org/)**, and plot with **[ggplot2](https://ggplot2.tidyverse.org/)** and **[scales](https://scales.r-lib.org/)**. A decision averages over the whole posterior, so it never drops an uncertain effect just because it falls short of statistical significance.
 
 ## Multistage medical screening and value of information
 
-A 95-year-old patient has a lung tumor whose prior probability of malignancy is $p = 0.90$. Before considering a diagnostic test, he can pick one of three immediate actions: radiotherapy, surgery, or no treatment, evaluated by quality-adjusted life expectancy in months.
+A 95-year-old patient has a lung tumor that is malignant with prior probability 0.90. He can choose radiotherapy, surgery, or no treatment, and each choice is judged by his quality-adjusted life expectancy in months.
 
 ### Exercise 1
 
-Add a chunk that creates a tibble named `screening` for the three immediate options from Section 9.3:
+Add a chunk that creates a tibble named `screening` with the three immediate options from Section 9.3:
 
 - `action`: `"Radiotherapy"`, `"Surgery"`, `"No treatment"`
-- `cancer_months`: `16.7`, `20.3`, `5.6` (expected survival in months if the tumor is malignant and the patient survives the procedure)
-- `benign_months`: `34.8` for all three actions (expected survival in months if the tumor is benign)
-- `discomfort`: `1`, `1`, `0` (months subtracted for treatment discomfort)
-- `survive_proc`: `1`, `0.65`, `1` (chance of surviving the immediate procedure, reflecting a 35% operative death risk for surgery)
+- `cancer_months`: `16.7`, `20.3`, `5.6` (months of survival if the tumor is malignant)
+- `benign_months`: `34.8` for all three (months of survival if it is benign)
+- `discomfort`: `1`, `1`, `0` (months lost to the discomfort of treatment)
+- `survive_proc`: `1`, `0.65`, `1` (the chance of surviving the procedure)
 
-Print `screening`. Render.
+Print it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -118,7 +118,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: multistage-medical-screening-and-value-of-information-1
 #| echo: false
 learnr2::question(
-  "Add a chunk that creates a tibble named screening for the three immediate options from Section 9.3: action (\"Radiotherapy\", \"Surgery\", \"No treatment\"), cancer_months (16.7, 20.3, 5.6), benign_months (34.8 for all three), discomfort (1, 1, 0), and survive_proc (1, 0.65, 1). Print screening. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a chunk that creates a tibble named screening with the three immediate options from Section 9.3: - action: \"Radiotherapy\", \"Surgery\", \"No treatment\" - cancer_months: 16.7, 20.3, 5.6 (months of survival if the tumor is malignant) - benign_months: 34.8 for all three (months of survival if it is benign) - discomfort: 1, 1, 0 (months lost to the discomfort of treatment) - survive_proc: 1, 0.65, 1 (the chance of surviving the procedure) Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -142,11 +142,11 @@ screening
 
 ###
 
-If the tumor is malignant and the patient survives surgery, expected survival reaches 20.3 months compared with 16.7 months under radiotherapy and 5.6 months without treatment. That 3.6-month survival advantage over radiotherapy comes at a steep price: a 35% risk of immediate perioperative death.
+If the tumor is malignant and the patient survives surgery, he can expect 20.3 months, against 16.7 under radiotherapy. Surgery's price is a 35% risk of dying in the operation.
 
 ### Exercise 2
 
-In that chunk, replace printing `screening` with a pipeline that computes quality-adjusted life expectancy `qale` at prior cancer probability $p = 0.90$, defined as `survive_proc * (0.90 * cancer_months + 0.10 * benign_months - discomfort)`, sorted from largest to smallest `qale`. Render.
+Change the code so that it computes each action's quality-adjusted life expectancy at a prior cancer probability of 0.90: the expected survival, minus discomfort, times the chance of surviving the procedure. Sort from best to worst. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -154,7 +154,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: multistage-medical-screening-and-value-of-information-2
 #| echo: false
 learnr2::question(
-  "In that chunk, replace printing screening with a pipeline that computes quality-adjusted life expectancy qale at prior cancer probability p = 0.90, defined as survive_proc * (0.90 * cancer_months + 0.10 * benign_months - discomfort), sorted from largest to smallest qale. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code so that it computes each action's quality-adjusted life expectancy at a prior cancer probability of 0.90: the expected survival, minus discomfort, times the chance of surviving the procedure. Sort from best to worst. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -180,11 +180,11 @@ screening |>
 
 ###
 
-Radiotherapy is best at 17.5 quality-adjusted months, ahead of surgery at 13.5 months and no treatment at 8.52 months. Multiplying surgery's post-operative survival by 0.65 costs more than 7 months, leaving it 4.0 months behind radiotherapy.
+Radiotherapy is best at 17.5 quality-adjusted months, ahead of surgery at 13.5 and no treatment at 8.52. Picking the action with the highest expected utility is the heart of a Bayesian decision.
 
 ### Exercise 3
 
-Replace that single-prior calculation with one that crosses `screening` with prior probabilities `p = c(0, 0.05, 0.08, 0.10, 0.50, 0.90, 1)` via `cross_join()`, computes `qale = survive_proc * (p * cancer_months + (1 - p) * benign_months - discomfort)`, selects `p`, `action`, and `qale`, and reshapes wider with `pivot_wider()` so each action has its own column. Render.
+Change the code so that it shows each action's quality-adjusted life expectancy, one column per action, at prior cancer probabilities of 0, 0.05, 0.08, 0.10, 0.50, 0.90, and 1. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -192,7 +192,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: multistage-medical-screening-and-value-of-information-3
 #| echo: false
 learnr2::question(
-  "Replace that single-prior calculation with one that crosses screening with prior probabilities p = c(0, 0.05, 0.08, 0.10, 0.50, 0.90, 1) via cross_join(), computes qale = survive_proc * (p * cancer_months + (1 - p) * benign_months - discomfort), selects p, action, and qale, and reshapes wider with pivot_wider() so each action has its own column. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code so that it shows each action's quality-adjusted life expectancy, one column per action, at prior cancer probabilities of 0, 0.05, 0.08, 0.10, 0.50, 0.90, and 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -220,11 +220,11 @@ screening |>
 
 ###
 
-Surgery is strictly dominated across the entire table, trailing radiotherapy by 11.8 months at $p = 0$ and still trailing by 3.2 months at $p = 1$. Meanwhile, no treatment edges out radiotherapy at $p = 0.08$ (32.5 versus 32.4 months) before falling behind at $p = 0.10$ (31.9 versus 32.0 months).
+Surgery is worse than radiotherapy at every prior, so it is *dominated*. No treatment edges out radiotherapy at 0.08 but falls behind at 0.10.
 
 ### Exercise 4
 
-Find the prior probability where radiotherapy overtakes no treatment. Replace the seven values of `p` with `seq(0, 1, by = 0.0001)`, filter to rows where `Radiotherapy >= \`No treatment\``, and keep the smallest `p` with `slice_min(p, n = 1)`. Render.
+Change the code so that it finds the smallest prior cancer probability, searching in steps of 0.0001, at which radiotherapy is at least as good as no treatment. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -232,7 +232,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: multistage-medical-screening-and-value-of-information-4
 #| echo: false
 learnr2::question(
-  "Find the prior probability where radiotherapy overtakes no treatment. Replace the seven values of p with seq(0, 1, by = 0.0001), filter to rows where Radiotherapy >= `No treatment`, and keep the smallest p with slice_min(p, n = 1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code so that it finds the smallest prior cancer probability, searching in steps of 0.0001, at which radiotherapy is at least as good as no treatment. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -262,13 +262,11 @@ screening |>
 
 ###
 
-Radiotherapy overtakes no treatment at $p = 0.0901$, where both actions give 32.2 quality-adjusted months. Algebra gives the exact break-even point: radiotherapy adds $16.7 - 5.6 = 11.1$ months when cancer is present and costs 1 month of discomfort either way, so $11.1 p = 1$ gives $p = 1 / 11.1 = 0.0901$.
+Radiotherapy adds 11.1 months if there is cancer and costs 1 month of discomfort either way. It wins once 11.1 times the prior exceeds 1, at a prior of 0.0901.
 
 ### Exercise 5
 
-Delete that grid search so the chunk only defines `screening`. Now add the chapter's second stage: a diagnostic bronchoscopy before choosing treatment. Bronchoscopy detects true cancer with probability 0.70 and produces a false positive on a benign tumor with probability 0.02.
-
-Start a new chunk that creates `bronch_90` for the patient's $p = 0.90$ prior: a tibble with `result = c("Positive", "Negative")`, `p_given_cancer = c(0.70, 0.30)`, and `p_given_benign = c(0.02, 0.98)`. Add `prob_result = 0.90 * p_given_cancer + 0.10 * p_given_benign` and the posterior cancer probability `post_cancer = 0.90 * p_given_cancer / prob_result`. Print `bronch_90`. Render.
+Strip the chunk back to defining `screening`. A bronchoscopy detects cancer 70% of the time and gives a false positive on a benign tumor 2% of the time. In a new chunk, save as `bronch_90` the probability of each test result and the resulting probability of cancer, for a prior of 0.90. Print it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -276,7 +274,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: multistage-medical-screening-and-value-of-information-5
 #| echo: false
 learnr2::question(
-  "Delete that grid search so the chunk only defines screening. Start a new chunk that creates bronch_90 for the patient's p = 0.90 prior: a tibble with result = c(\"Positive\", \"Negative\"), p_given_cancer = c(0.70, 0.30), and p_given_benign = c(0.02, 0.98). Add prob_result = 0.90 * p_given_cancer + 0.10 * p_given_benign and the posterior cancer probability post_cancer = 0.90 * p_given_cancer / prob_result. Print bronch_90. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Strip the chunk back to defining screening. A bronchoscopy detects cancer 70% of the time and gives a false positive on a benign tumor 2% of the time. In a new chunk, save as bronch_90 the probability of each test result and the resulting probability of cancer, for a prior of 0.90. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -302,11 +300,11 @@ bronch_90
 
 ###
 
-A positive result happens with probability 0.632 and pushes the probability of cancer to 0.997. A negative result happens with probability 0.368 and pulls the probability down only to 0.734, because a 30% false-negative rate cannot overcome a 90% prior.
+A positive result pushes the probability of cancer to 0.997. A negative result pulls it down only to 0.734, because a 30% false-negative rate cannot overcome a 90% prior.
 
 ### Exercise 6
 
-In that chunk, replace printing `bronch_90` with a pipeline that crosses `bronch_90` with `screening`, computes post-test `qale = survive_proc * (post_cancer * cancer_months + (1 - post_cancer) * benign_months - discomfort)`, picks the best action for each test outcome with `slice_max(qale, n = 1, by = result)`, and selects `result`, `prob_result`, `post_cancer`, `action`, and `qale`. Render.
+Change the code so that it finds the best action after each test result, with its quality-adjusted life expectancy. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -314,7 +312,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: multistage-medical-screening-and-value-of-information-6
 #| echo: false
 learnr2::question(
-  "In that chunk, replace printing bronch_90 with a pipeline that crosses bronch_90 with screening, computes post-test qale = survive_proc * (post_cancer * cancer_months + (1 - post_cancer) * benign_months - discomfort), picks the best action for each test outcome with slice_max(qale, n = 1, by = result), and selects result, prob_result, post_cancer, action, and qale. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code so that it finds the best action after each test result, with its quality-adjusted life expectancy. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -344,11 +342,11 @@ bronch_90 |>
 
 ###
 
-Radiotherapy wins after a positive test (15.8 months) and also wins after a negative test (20.5 months), because both updated probabilities, 0.997 and 0.734, remain far above the 0.0901 cutoff. A test that chooses the exact same treatment regardless of its outcome cannot add value.
+Radiotherapy wins after either result, because both 0.997 and 0.734 sit far above the 0.0901 cutoff. A test that leads to the same action whatever it shows cannot add value.
 
 ### Exercise 7
 
-Fold back the bronchoscopy branch at $p = 0.90$. Section 9.3 notes that complications from bronchoscopy itself carry a 5% risk of killing the patient. Replace the `select()` step at the end of that pipeline with `summarize()` computing `eu_riskfree = sum(prob_result * qale)`, `eu_with_risk = 0.95 * eu_riskfree`, `best_no_test = 0.90 * 16.7 + 0.10 * 34.8 - 1`, `evsi = eu_riskfree - best_no_test`, and `net_gain = eu_with_risk - best_no_test`. Render.
+Bronchoscopy itself kills 5% of patients. Change the code so that it computes the expected quality-adjusted life of testing first, both if the test were harmless and with its risk, and the gain of each over treating without a test. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -356,7 +354,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: multistage-medical-screening-and-value-of-information-7
 #| echo: false
 learnr2::question(
-  "Fold back the bronchoscopy branch at p = 0.90. Replace the select() step at the end of that pipeline with summarize() computing eu_riskfree = sum(prob_result * qale), eu_with_risk = 0.95 * eu_riskfree, best_no_test = 0.90 * 16.7 + 0.10 * 34.8 - 1, evsi = eu_riskfree - best_no_test, and net_gain = eu_with_risk - best_no_test. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Bronchoscopy itself kills 5% of patients. Change the code so that it computes the expected quality-adjusted life of testing first, both if the test were harmless and with its risk, and the gain of each over treating without a test. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -392,11 +390,11 @@ bronch_90 |>
 
 ###
 
-If bronchoscopy were completely harmless, its expected payoff would be 17.5 months, matching immediate radiotherapy and giving an expected value of sample information (`evsi`) of 0. Accounting for the 5% mortality risk lowers expected survival to 16.6 months, a net loss of 0.876 months.
+A harmless test would be worth 17.5 months, no more than radiotherapy now, so the *expected value of sample information* is 0. With the 5% risk, testing loses 0.876 months.
 
 ### Exercise 8
 
-When would bronchoscopy actually help? Start a new chunk that builds `bronchoscopy_grid` across `p = seq(0, 1, by = 0.001)`. For each `p`, calculate `best_no_test` (the maximum of immediate radiotherapy, surgery, and no treatment with `pmax()`), the test outcome probabilities `p_pos` and `p_neg`, the updated probabilities `post_pos` and `post_neg`, the optimal post-test utilities `best_pos` and `best_neg`, `eu_riskfree = p_pos * best_pos + p_neg * best_neg`, `evsi = eu_riskfree - best_no_test`, `gain_1pct = 0.99 * eu_riskfree - best_no_test`, and `gain_5pct = 0.95 * eu_riskfree - best_no_test`. Filter `bronchoscopy_grid` to `evsi > 1e-9` and summarize `min_p`, `max_p`, `peak_evsi = max(evsi)`, and `p_at_peak = p[which.max(evsi)]`. Render.
+Start a new chunk that builds `bronchoscopy_grid`, with the value of a harmless test and the net gains at a 1% and a 5% risk of death, for priors from 0 to 1 in steps of 0.001. Show where a harmless test has positive value, and its peak. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -404,7 +402,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: multistage-medical-screening-and-value-of-information-8
 #| echo: false
 learnr2::question(
-  "Start a new chunk that builds bronchoscopy_grid across p = seq(0, 1, by = 0.001). For each p, calculate best_no_test, p_pos, p_neg, post_pos, post_neg, best_pos, best_neg, eu_riskfree = p_pos * best_pos + p_neg * best_neg, evsi = eu_riskfree - best_no_test, gain_1pct = 0.99 * eu_riskfree - best_no_test, and gain_5pct = 0.95 * eu_riskfree - best_no_test. Filter bronchoscopy_grid to evsi > 1e-9 and summarize min_p, max_p, peak_evsi = max(evsi), and p_at_peak = p[which.max(evsi)]. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that builds bronchoscopy_grid, with the value of a harmless test and the net gains at a 1% and a 5% risk of death, for priors from 0 to 1 in steps of 0.001. Show where a harmless test has positive value, and its peak. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -454,19 +452,44 @@ bronchoscopy_grid |>
 
 ###
 
-Even a harmless bronchoscopy has positive expected value of sample information only inside the band of prior probabilities from 0.003 to 0.244, where a positive result pushes the posterior above 0.0901 while a negative result leaves it below. At its highest point, $p = 0.09$, the information adds just 0.618 months, under three weeks of quality-adjusted life.
+Even a harmless bronchoscopy has value only for priors from 0.003 to 0.244, where one of its results would flip the decision. At its peak it adds just 0.618 months.
 
 ### Exercise 9
 
-Replace the summary at the bottom of that chunk with one across all rows of `bronchoscopy_grid` that reports `max_breakeven_risk = max(evsi / eu_riskfree)`, `peak_gain_1pct = max(gain_1pct)`, `best_gain_5pct = max(gain_5pct)`, and `worst_gain_5pct = min(gain_5pct)`. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what is the expected value of sample information?
 
 ```{r}
 #| label: multistage-medical-screening-and-value-of-information-9
 #| echo: false
 learnr2::question(
-  "Replace the summary at the bottom of that chunk with one across all rows of bronchoscopy_grid that reports max_breakeven_risk = max(evsi / eu_riskfree), peak_gain_1pct = max(gain_1pct), best_gain_5pct = max(gain_5pct), and worst_gain_5pct = min(gain_5pct). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what is the expected value of sample information?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+It is how much better, on average, you can expect to decide after seeing the data than before. A test has positive value only if one of its results could change your decision.
+
+###
+
+For a harmless test, the value of information is never negative, because you can always ignore the result. Only the test's own risks and costs can make testing a bad choice.
+
+### Exercise 10
+
+Replace the summary with one across all priors: the largest death risk at which the test still pays at some prior, the peak gain at a 1% risk, and the best and worst gains at a 5% risk. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: multistage-medical-screening-and-value-of-information-10
+#| echo: false
+learnr2::question(
+  "Replace the summary with one across all priors: the largest death risk at which the test still pays at some prior, the peak gain at a 1% risk, and the best and worst gains at a 5% risk. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -475,7 +498,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: multistage-medical-screening-and-value-of-information-9-answer
+#| label: multistage-medical-screening-and-value-of-information-10-answer
 #| echo: true
 bronchoscopy_grid <- tibble(p = seq(0, 1, by = 0.001)) |>
   mutate(
@@ -515,19 +538,19 @@ bronchoscopy_grid |>
 
 ###
 
-Any procedural death risk above 1.89% (`max_breakeven_risk = 0.0189`) wipes out the information gain at every prior probability. At a 1% risk the test peaks at 0.290 months, while at the book's 5% risk it loses between 0.785 and 1.74 months across the entire range from $p = 0$ to $p = 1$.
+Any death risk above 1.89% wipes out the gain at every prior. At the book's 5% risk, the test loses between 0.785 and 1.74 months.
 
-### Exercise 10
+### Exercise 11
 
-Replace the summary at the bottom of that chunk with a line plot of the net gain from bronchoscopy against `p`. Select `p`, `evsi`, `gain_1pct`, and `gain_5pct`, reshape them longer with `pivot_longer()`, draw a line colored by test-risk scenario, and add a dashed horizontal line at 0. Render.
+Replace the summary with a line plot of the three net-gain curves against the prior, one color for each death risk, with a dashed line at zero. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: multistage-medical-screening-and-value-of-information-10
+#| label: multistage-medical-screening-and-value-of-information-11
 #| echo: false
 learnr2::question(
-  "Replace the summary at the bottom of that chunk with a line plot of the net gain from bronchoscopy against p. Select p, evsi, gain_1pct, and gain_5pct, reshape them longer with pivot_longer(), draw a line colored by test-risk scenario, and add a dashed horizontal line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the summary with a line plot of the three net-gain curves against the prior, one color for each death risk, with a dashed line at zero. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -538,7 +561,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: multistage-medical-screening-and-value-of-information-10-answer
+#| label: multistage-medical-screening-and-value-of-information-11-answer
 #| echo: true
 #| fig-alt: "Line chart of net gain in quality-adjusted months from bronchoscopy, from about -1.8 to 0.7 on the y-axis, against prior cancer probability from 0 to 1 on the x-axis, for 0%, 1%, and 5% test mortality risks, with a dashed line at zero. Each curve rises to a sharp peak at p = 0.09, where only the 0% and 1% curves cross above zero while the 5% curve stays below -0.78 everywhere."
 bronchoscopy_grid <- tibble(p = seq(0, 1, by = 0.001)) |>
@@ -578,19 +601,19 @@ bronchoscopy_grid |>
 
 ###
 
-All three curves spike at $p = 0.0901$, where the decision maker is indifferent between radiotherapy and no treatment before seeing the test. Above $p = 0.244$, the risk-free `evsi` curve sits flat on zero while the 1% and 5% mortality curves lose a fixed share of remaining life expectancy.
+All three curves peak at 0.0901, where radiotherapy and no treatment tie before the test. Above 0.244 the risk-free curve lies flat at zero, because the test can no longer change the decision.
 
-### Exercise 11
+### Exercise 12
 
-Improve the plot. Give the three scenarios clear labels (`"0% (risk-free)"`, `"1% mortality"`, `"5% mortality"`), format `p` as percentages on the x-axis, add a dotted vertical line at `0.0901`, apply `theme_minimal()`, and add a title, a subtitle stating the main finding, axis and legend titles, and a source caption. Render.
+Improve the plot. Give the three risks clear labels, show the prior as a percentage, and add a dotted line at the 0.0901 cutoff. Add a title, a subtitle that states the main finding, axis and legend titles, and a source caption. Use a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: multistage-medical-screening-and-value-of-information-11
+#| label: multistage-medical-screening-and-value-of-information-12
 #| echo: false
 learnr2::question(
-  "Improve the plot. Give the three scenarios clear labels (\"0% (risk-free)\", \"1% mortality\", \"5% mortality\"), format p as percentages on the x-axis, add a dotted vertical line at 0.0901, apply theme_minimal(), and add a title, a subtitle stating the main finding, axis and legend titles, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Give the three risks clear labels, show the prior as a percentage, and add a dotted line at the 0.0901 cutoff. Add a title, a subtitle that states the main finding, axis and legend titles, and a source caption. Use a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -601,7 +624,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: multistage-medical-screening-and-value-of-information-11-answer
+#| label: multistage-medical-screening-and-value-of-information-12-answer
 #| echo: true
 #| fig-alt: "Line chart of the net gain in quality-adjusted months from bronchoscopy against prior cancer probability from 0% to 100%, with a dashed horizontal line at 0 and a dotted vertical line at 9.0%. A risk-free test adds at most 0.62 months inside 0.3% to 24.4%, a 1% risk test helps only near 9.0%, and the 5% risk test reduces expected survival at every prior probability."
 bronchoscopy_grid |>
@@ -630,9 +653,34 @@ bronchoscopy_grid |>
 
 ###
 
-Information has value only when it can flip your decision, and even near the 9.0% indifference threshold a bronchoscopy with 70% sensitivity adds at most 0.62 quality-adjusted months. For a patient starting at $p = 90\%$, both test outcomes point to radiotherapy anyway, so the procedure offers zero informational benefit alongside a 5% risk of fatal complications.
+Information has value only when it can change the decision. For a patient with a 90% prior, both test results point to radiotherapy, so the bronchoscopy brings only its 5% risk of death.
 
-### Exercise 12
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: multistage-medical-screening-and-value-of-information-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the net gain from a bronchoscopy against the prior probability of cancer, for death risks of 0%, 1%, and 5%. A harmless test helps only near the 9.0% cutoff, adding at most 0.62 months, and at a 5% risk the test always loses.
+
+###
+
+A decision analysis needs a utility for every outcome. Here it is quality-adjusted months of life, which counts the month of treatment discomfort as a loss.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -643,7 +691,7 @@ Analyze medical screening decision tree
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: multistage-medical-screening-and-value-of-information-12
+#| label: multistage-medical-screening-and-value-of-information-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Analyze medical screening decision tree In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -662,11 +710,11 @@ learnr2::question(
 
 ###
 
-Section 9.3 takes its survival numbers from published summaries as fixed constants. Section 9.4 goes a step further, estimating each household's prior distribution from survey data with a hierarchical model before folding back the testing and remediation tree.
+Section 9.3 takes its survival numbers as fixed constants from published studies. Section 9.4 instead estimates each household's prior from survey data, with a hierarchical model.
 
 ## Hierarchical decision analysis for home radon
 
-Radon is a radioactive soil gas that raises lung cancer risk inside homes, and the US Environmental Protection Agency recommends remediation at or above $R_0 = 4$ picocuries per liter (pCi/L). Each homeowner faces three choices: remediate right away, do nothing, or pay for a home radon test and decide after seeing the reading.
+Radon is a radioactive soil gas that raises the risk of lung cancer, and the US Environmental Protection Agency recommends fixing any home at or above 4 picocuries per liter (pCi/L). A homeowner can fix the home now, do nothing, or pay for a test and decide after seeing the reading.
 
 ### Exercise 1
 
@@ -696,7 +744,7 @@ radon.csv
 
 ###
 
-`radon.csv` contains short-term charcoal-canister radon measurements from 919 residences across all 85 counties of Minnesota, paired with county-level soil uranium from the EPA/State Residential Radon Survey. Both Section 9.4 and Chapter 15 use these home and county predictors to build hierarchical priors for unmeasured houses.
+`radon.csv` holds radon readings from 919 Minnesota homes in all 85 counties, with each county's soil uranium, from the EPA/State Residential Radon Survey. Section 9.4 and Chapter 15 both use it.
 
 ### Exercise 2
 
@@ -726,11 +774,11 @@ radon
 
 ###
 
-Each row is one surveyed Minnesota home: `floor` is `0` for a basement measurement and `1` for a first-floor measurement, `activity` is the measured radon concentration in pCi/L, `log_radon` is $\log(\max(\text{activity}, 0.1))$, and `log_uranium` is the natural log of county soil uranium in parts per million.
+Each row is one home, with `floor` 0 for a basement reading and 1 for the first floor. `activity` is the radon level in pCi/L, and `log_uranium` is the log of the county's soil uranium.
 
 ### Exercise 3
 
-In that chunk, replace printing `radon` with a summary grouped by `floor`: the count of homes (`homes`), median `activity` (`median_radon`), geometric mean `exp(mean(log_radon))` (`geom_mean`), standard deviation of `log_radon` (`sd_log`), and share of homes with `activity >= 4` (`share_at_least_4`). Render.
+Change the code so that it shows, for each `floor`, the number of homes, the median and geometric mean of `activity`, the standard deviation of `log_radon`, and the share of homes at 4 pCi/L or more. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -738,7 +786,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hierarchical-decision-analysis-for-home-radon-3
 #| echo: false
 learnr2::question(
-  "In that chunk, replace printing radon with a summary grouped by floor: the count of homes (homes), median activity (median_radon), geometric mean exp(mean(log_radon)) (geom_mean), standard deviation of log_radon (sd_log), and share of homes with activity >= 4 (share_at_least_4). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code so that it shows, for each floor, the number of homes, the median and geometric mean of activity, the standard deviation of log_radon, and the share of homes at 4 pCi/L or more. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -764,11 +812,11 @@ radon |>
 
 ###
 
-Of the 919 surveyed homes, 766 were measured in basements (`floor == 0`), where the geometric mean is 3.77 pCi/L and 49.2% of readings meet or exceed the 4 pCi/L EPA threshold, roughly double the first-floor rate of 24.8%. We will build our county hierarchical model on those 766 basement homes, which span all 85 counties.
+Basements were measured in 766 of the 919 homes, and 49.2% of basement readings reach 4 pCi/L. That is about double the first-floor rate.
 
 ### Exercise 4
 
-Delete the summary so that the chunk only reads `radon`. Start a new chunk that filters `radon` to basement homes (`floor == 0`) as `basements`, fits `lm(log_radon ~ log_uranium, data = basements)` to relate log radon to county soil uranium, and prints a one-row tibble of its `intercept` and `slope` from `coef()`. Render.
+Strip the chunk back to reading `radon`. In a new chunk, keep only the basement homes, as `basements`, and show the intercept and slope of a regression of `log_radon` on `log_uranium`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -776,7 +824,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hierarchical-decision-analysis-for-home-radon-4
 #| echo: false
 learnr2::question(
-  "Delete the summary so that the chunk only reads radon. Start a new chunk that filters radon to basement homes (floor == 0) as basements, fits lm(log_radon ~ log_uranium, data = basements) to relate log radon to county soil uranium, and prints a one-row tibble of its intercept and slope from coef(). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Strip the chunk back to reading radon. In a new chunk, keep only the basement homes, as basements, and show the intercept and slope of a regression of log_radon on log_uranium. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -797,13 +845,11 @@ tibble(intercept = u_coefs[[1]], slope = u_coefs[[2]])
 
 ###
 
-A county at `log_uranium = 0` (1 ppm soil uranium) has a baseline mean log radon of 1.44, or $e^{1.44} = 4.24$ pCi/L, and each unit increase in `log_uranium` adds 0.846 on the log scale. That county-level predictor anchors priors for sparsely sampled counties that have only one or two surveyed basements.
+Each unit of `log_uranium` adds 0.846 to a county's mean log radon. This county-level line anchors the priors for counties with only one or two surveyed basements.
 
 ### Exercise 5
 
-Decompose the variance of basement `log_radon` for an empirical-Bayes hierarchical model. Section 9.4 reports that a short-term charcoal-canister test has measurement error geometric standard deviation 1.8, so $\sigma_y = \log(1.8)$ on the log scale.
-
-Start a new chunk. Compute the pooled within-county variance `s2_w` of `log_radon` across `basements` (`sum((log_radon - mean(log_radon))^2)` within counties divided by `n() - n_distinct(county)`), set `sigma_y <- log(1.8)` and true within-county home variance `s2_home <- s2_w - sigma_y^2`, summarize `basements` by `county` into `counties` (`n`, `y_bar = mean(log_radon)`, `log_uranium = first(log_uranium)`, plus `u_prior = u_coefs[[1]] + u_coefs[[2]] * log_uranium`), and estimate the between-county variance `tau2` around the uranium line as `(sum(n * (y_bar - u_prior)^2) - n() * s2_w) / sum(n)`. Print a tibble showing `sd_within = sqrt(s2_w)`, `sd_test = sigma_y`, `sd_home = sqrt(s2_home)`, and `tau = sqrt(tau2)`. Render.
+A canister test's error has a geometric standard deviation of 1.8 (Section 9.4). In a new chunk, estimate the standard deviations of basement `log_radon` within counties, of test error, of true home-to-home variation, and between counties around the uranium line. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -811,7 +857,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hierarchical-decision-analysis-for-home-radon-5
 #| echo: false
 learnr2::question(
-  "Start a new chunk. Compute the pooled within-county variance s2_w of log_radon across basements, set sigma_y <- log(1.8) and s2_home <- s2_w - sigma_y^2, summarize basements by county into counties (n, y_bar, log_uranium, and u_prior), and estimate tau2 as (sum(n * (y_bar - u_prior)^2) - n() * s2_w) / sum(n). Print a tibble showing sd_within = sqrt(s2_w), sd_test = sigma_y, sd_home = sqrt(s2_home), and tau = sqrt(tau2). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "A canister test's error has a geometric standard deviation of 1.8 (Section 9.4). In a new chunk, estimate the standard deviations of basement log_radon within counties, of test error, of true home-to-home variation, and between counties around the uranium line. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -853,11 +899,11 @@ tibble(
 
 ###
 
-Canister measurement noise (`sd_test = 0.588`) is larger than true house-to-house variation inside a county (`sd_home = 0.386`), and together they produce the 0.703 within-county standard deviation. Once soil uranium is included, residual county variation shrinks to `tau = 0.147`.
+Test noise, 0.588, is larger than the true variation between homes in a county, 0.386. Once soil uranium is included, counties differ by only 0.147 around the line.
 
 ### Exercise 6
 
-In that chunk, replace the four-column tibble at the bottom with `county_priors`: for an unmeasured basement home in each county, its true long-term log radon $\omega \sim \text{N}(M, S^2)$ has county posterior variance `V_county = 1 / (1 / tau2 + n / s2_w)`, precision-weighted county mean `M = V_county * (u_prior / tau2 + n * y_bar / s2_w)`, predictive standard deviation `S = sqrt(V_county + s2_home)`, and expected radon $\text{E}(\theta) = e^{M + S^2 / 2}$ in `prior_radon = exp(M + 0.5 * S^2)`. Sort `county_priors` by `prior_radon` and print the three lowest and three highest counties (`slice(c(1:3, 83:85))`), showing `county`, `n`, `log_uranium`, `y_bar`, `M`, `S`, and `prior_radon`. Render.
+Change the code to save `county_priors`, which gives, for an unmeasured basement in each county, the expected radon level, partially pooling the county's homes toward the uranium line. Show the three lowest and three highest counties. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -865,7 +911,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hierarchical-decision-analysis-for-home-radon-6
 #| echo: false
 learnr2::question(
-  "In that chunk, replace the four-column tibble at the bottom with county_priors: compute V_county = 1 / (1 / tau2 + n / s2_w), M = V_county * (u_prior / tau2 + n * y_bar / s2_w), S = sqrt(V_county + s2_home), and prior_radon = exp(M + 0.5 * S^2). Sort county_priors by prior_radon and print the three lowest and three highest counties (slice(c(1:3, 83:85))), showing county, n, log_uranium, y_bar, M, S, and prior_radon. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to save county_priors, which gives, for an unmeasured basement in each county, the expected radon level, partially pooling the county's homes toward the uranium line. Show the three lowest and three highest counties. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -911,15 +957,15 @@ county_priors |>
   slice(c(1:3, 83:85))
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-Prior expected basement radon spans more than a threefold range across Minnesota, from 2.08 pCi/L in low-uranium Koochiching County (`log_uranium = -0.882`) up to 7.21 pCi/L in high-uranium Lincoln County (`log_uranium = 0.445`). Notice how partial pooling pulls Lincoln's extreme three-home raw mean `y_bar = 2.43` back down to `M = 1.89`.
+Expected basement radon runs from 2.08 pCi/L in Koochiching County to 7.21 in Lincoln County. Lincoln has only three homes, so partial pooling pulls its mean down toward the uranium line.
 
 ### Exercise 7
 
-Delete the `slice()` print statement so that chunk only saves `county_priors`. Now see how hierarchical shrinkage alters a homeowner's decision after a single canister reading of 5.0 pCi/L (`y = log(5)`), which exceeds the 4 pCi/L EPA cutoff.
-
-Start a new chunk that filters `county_priors` to `"Koochiching"`, `"Anoka"`, `"St Louis"`, `"Otter Tail"`, `"Hennepin"`, and `"Lincoln"`. Using Section 9.4's normal update $\omega \mid y \sim \text{N}(\Lambda, V)$ with `V_post = 1 / (1 / S^2 + 1 / sigma_y^2)` and `lambda = V_post * (M / S^2 + log(5) / sigma_y^2)`, compute `post_radon = exp(lambda + 0.5 * V_post)` and display `county`, `n`, `prior_radon`, and `post_radon` ordered by `prior_radon`. Render.
+Strip the printing so the chunk only saves `county_priors`. In a new chunk, update the prior for a home with one canister reading of 5.0 pCi/L in Koochiching, Anoka, St Louis, Otter Tail, Hennepin, and Lincoln. Show each county's prior and posterior expected radon. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -927,7 +973,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hierarchical-decision-analysis-for-home-radon-7
 #| echo: false
 learnr2::question(
-  "Delete the slice() print statement so that chunk only saves county_priors. Start a new chunk that filters county_priors to \"Koochiching\", \"Anoka\", \"St Louis\", \"Otter Tail\", \"Hennepin\", and \"Lincoln\". With V_post = 1 / (1 / S^2 + 1 / sigma_y^2) and lambda = V_post * (M / S^2 + log(5) / sigma_y^2), compute post_radon = exp(lambda + 0.5 * V_post) and display county, n, prior_radon, and post_radon ordered by prior_radon. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Strip the printing so the chunk only saves county_priors. In a new chunk, update the prior for a home with one canister reading of 5.0 pCi/L in Koochiching, Anoka, St Louis, Otter Tail, Hennepin, and Lincoln. Show each county's prior and posterior expected radon. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -951,13 +997,11 @@ county_priors |>
 
 ###
 
-Because canister noise (`sigma_y = 0.588`) exceeds true within-county home variation (`S` near `0.41`), the posterior puts more weight on the county prior than on a single reading. The exact same 5.0 pCi/L canister reading shrinks below the 4 pCi/L action threshold in Koochiching (2.77), Anoka (3.12), and St. Louis (3.18), while staying above 4 pCi/L in Otter Tail (4.32), Hennepin (4.47), and Lincoln (6.40).
+The test is noisier than homes vary within a county, so the posterior leans on the county prior. The same 5.0 reading ends below the 4 pCi/L threshold in Koochiching, Anoka, and St. Louis, but above it in the other three.
 
 ### Exercise 8
 
-Evaluate county-wide policies across all 85 counties using Section 9.4's simulation method. Set the remediation action threshold to $R_0 = 4$ pCi/L (so remediation caps radon loss at 4 pCi/L-equivalent units, matching \$1,000 per pCi/L in Section 9.4) and the test cost to `0.05` pCi/L-equivalent units (\$50).
-
-Replace the code in that chunk. Set the seed to 1. For each county in `county_priors`, simulate 5,000 canister measurements `y = rnorm(5000, mean = M, sd = sqrt(S^2 + sigma_y^2))` with `reframe(..., .by = county)`, compute `V_post`, `lambda`, and `post_radon = exp(lambda + 0.5 * V_post)`, and summarize each county into `county_decisions` with `n = first(n)`, `log_uranium = first(log_uranium)`, `prior_radon = first(prior_radon)`, `remed_raw = mean(exp(y) > 4)`, `remed_shrink = mean(post_radon > 4)`, `loss_no_test = min(4, mean(post_radon))`, `loss_test_raw = 0.05 + mean(if_else(exp(y) > 4, 4, post_radon))`, `loss_test_shrink = 0.05 + mean(pmin(4, post_radon))`, and `evsi = min(4, mean(post_radon)) - mean(pmin(4, post_radon))`. Add `test_worth_it = evsi > 0.05` and `loss_selective = pmin(loss_no_test, loss_test_shrink)`. Print a one-row summary of the county-average losses (`loss_no_test`, `loss_test_raw`, `loss_test_shrink`, `loss_selective`), `counties_tested = sum(test_worth_it)`, and `share_counties_tested = mean(test_worth_it)`. Render.
+Fixing a home costs the same as 4 pCi/L of radon, and a test costs 0.05. Replace that chunk. With the seed set to 1, simulate 5,000 readings per county, and save as `county_decisions` the expected loss of never testing, of testing and acting on the raw reading, and of testing and acting on the shrunken estimate. Show the averages across counties. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -965,7 +1009,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hierarchical-decision-analysis-for-home-radon-8
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk. Set the seed to 1. Simulate 5,000 canister measurements y = rnorm(5000, mean = M, sd = sqrt(S^2 + sigma_y^2)) per county in county_priors, compute V_post, lambda, and post_radon, and summarize each county into county_decisions with n, log_uranium, prior_radon, remed_raw, remed_shrink, loss_no_test, loss_test_raw (with test cost 0.05), loss_test_shrink (with test cost 0.05), and evsi, plus test_worth_it = evsi > 0.05 and loss_selective = pmin(loss_no_test, loss_test_shrink). Print the mean of the four loss columns across counties, counties_tested = sum(test_worth_it), and share_counties_tested = mean(test_worth_it). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Fixing a home costs the same as 4 pCi/L of radon, and a test costs 0.05. Replace that chunk. With the seed set to 1, simulate 5,000 readings per county, and save as county_decisions the expected loss of never testing, of testing and acting on the raw reading, and of testing and acting on the shrunken estimate. Show the averages across counties. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1016,13 +1060,15 @@ county_decisions |>
   )
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-Testing every home and acting on the unshrunk canister reading (`loss_test_raw = 3.83`) actually performs worse than never testing at all (`loss_no_test = 3.73`). Using the shrinkage posterior lowers universal-testing loss to 3.70, and testing selectively in only the 31 counties (36.5%) where `evsi > 0.05` lowers average loss further to 3.68.
+Testing every home and acting on the raw reading does worse than never testing, 3.83 against 3.73. The noise in a single reading leads to too many wrong decisions.
 
 ### Exercise 9
 
-Delete that summary at the bottom of the simulation chunk so it only creates `county_decisions`. Start a new chunk that filters `county_decisions` to low-radon counties (`prior_radon < 3`) and summarizes `low_counties = n()`, `remed_raw = mean(remed_raw)`, `remed_shrink = mean(remed_shrink)`, `max_evsi = max(evsi)`, and `any_worth_testing = sum(test_worth_it)`. Render.
+Strip the summary so the chunk only saves `county_decisions`. In a new chunk, summarize the counties with prior expected radon below 3 pCi/L: how many there are, the share of homes remediated using raw and shrunken readings, and how many are worth testing. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1030,7 +1076,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hierarchical-decision-analysis-for-home-radon-9
 #| echo: false
 learnr2::question(
-  "Delete that summary at the bottom of the simulation chunk so it only creates county_decisions. Start a new chunk that filters county_decisions to low-radon counties (prior_radon < 3) and summarizes low_counties = n(), remed_raw = mean(remed_raw), remed_shrink = mean(remed_shrink), max_evsi = max(evsi), and any_worth_testing = sum(test_worth_it). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Strip the summary so the chunk only saves county_decisions. In a new chunk, summarize the counties with prior expected radon below 3 pCi/L: how many there are, the share of homes remediated using raw and shrunken readings, and how many are worth testing. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1054,11 +1100,11 @@ county_decisions |>
 
 ###
 
-Across the 14 low-uranium counties with `prior_radon < 3` pCi/L, acting on a single noisy canister reading remediates 23.8% of homes compared with just 3.28% under shrinkage, a sevenfold jump driven by lucky measurement spikes. None of those 14 counties justifies universal testing, since the largest `evsi` among them is 0.0413, below the 0.05 test cost.
+In the 14 low-radon counties, raw readings remediate 23.8% of homes, against 3.28% after shrinkage. Most of those raw remediations come from lucky spikes of measurement noise.
 
 ### Exercise 10
 
-Replace that low-county summary with the five counties where a home measurement is most valuable: apply `slice_max(evsi, n = 5)` to `county_decisions` and select `county`, `n`, `log_uranium`, `prior_radon`, `evsi`, `loss_no_test`, and `loss_test_shrink`. Render.
+Replace that summary with the five counties where a test is worth the most. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1066,7 +1112,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hierarchical-decision-analysis-for-home-radon-10
 #| echo: false
 learnr2::question(
-  "Replace that low-county summary with the five counties where a home measurement is most valuable: apply slice_max(evsi, n = 5) to county_decisions and select county, n, log_uranium, prior_radon, evsi, loss_no_test, and loss_test_shrink. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace that summary with the five counties where a test is worth the most. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1084,11 +1130,11 @@ county_decisions |>
 
 ###
 
-All five top counties sit right next to the 4 pCi/L action threshold, led by Otter Tail (`prior_radon = 4.02`, `evsi = 0.346`), Morrison (`3.93`, `evsi = 0.338`), and Mille Lacs (`3.94`, `evsi = 0.336`). At \$1,000 per pCi/L, a \$50 measurement in Otter Tail saves \$346 in expected loss before subtracting the test fee, nearly seven times its cost.
+All five sit right at the 4 pCi/L threshold. In Otter Tail, the first, a test is worth 0.346, nearly seven times its cost.
 
 ### Exercise 11
 
-Replace that top-five table with a scatterplot of `evsi` against `prior_radon` across all 85 counties in `county_decisions`, coloring the points by `log_uranium`, with a dashed horizontal line at the `0.05` test cost and a dotted vertical line at the `4` pCi/L EPA threshold. Render.
+Replace that table with a scatterplot of each county's value of a test against its prior expected radon, colored by `log_uranium`, with a dashed line at the 0.05 test cost and a dotted line at 4 pCi/L. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1096,7 +1142,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: hierarchical-decision-analysis-for-home-radon-11
 #| echo: false
 learnr2::question(
-  "Replace that top-five table with a scatterplot of evsi against prior_radon across all 85 counties in county_decisions, coloring the points by log_uranium, with a dashed horizontal line at the 0.05 test cost and a dotted vertical line at the 4 pCi/L EPA threshold. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace that table with a scatterplot of each county's value of a test against its prior expected radon, colored by log_uranium, with a dashed line at the 0.05 test cost and a dotted line at 4 pCi/L. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1119,11 +1165,11 @@ county_decisions |>
 
 ###
 
-The 85 counties trace a sharp tent centered on the dotted 4 pCi/L threshold: dark, low-uranium counties sit on the lower left near zero, moderate-uranium counties climb steeply above the 0.05 test-cost line, and bright, high-uranium counties slope back down below 0.05 on the right because immediate remediation already dominates there.
+The counties trace a tent centered on 4 pCi/L. Far below the threshold no reading changes the decision, and far above it fixing the home right away wins.
 
 ### Exercise 12
 
-Improve the plot. Increase point size slightly (`size = 2`), apply `theme_minimal()`, and add a Title Case title, a subtitle stating the main finding, human-readable axis and legend labels with units, and a source caption. Render.
+Improve the plot. Make the points a little larger. Add a title, a subtitle that states the main finding, axis and legend labels with units, and a source caption. Use a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1131,7 +1177,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: hierarchical-decision-analysis-for-home-radon-12
 #| echo: false
 learnr2::question(
-  "Improve the plot. Increase point size slightly (size = 2), apply theme_minimal(), and add a Title Case title, a subtitle stating the main finding, human-readable axis and legend labels with units, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Make the points a little larger. Add a title, a subtitle that states the main finding, axis and legend labels with units, and a source caption. Use a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1163,11 +1209,36 @@ county_decisions |>
 
 ###
 
-Both topics arrive at the same principle: information pays for itself only when prior uncertainty straddles an action threshold. Hierarchical modeling sharpens both stages of the radon problem, identifying the 31 counties near 4 pCi/L where testing is worthwhile and shrinking noisy canister spikes so homeowners in low-uranium counties do not over-remediate.
+Information pays only when prior uncertainty straddles an action threshold. Hierarchical modeling finds the 31 counties where that happens and keeps noisy readings from triggering needless remediation elsewhere.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: hierarchical-decision-analysis-for-home-radon-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the expected value of a radon test in each of Minnesota's 85 counties against the county's expected radon level. The value peaks near the 4 pCi/L threshold, and testing beats its 0.05 cost in 31 counties.
+
+###
+
+A test is worth the most in Otter Tail County, at 0.35, where expected radon sits right at 4 pCi/L. There a single reading is most likely to change what the homeowner does.
 
 ## Summary
 
-This tutorial covered Chapter 9: Decision Analysis from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how to choose actions that maximize expected utility under posterior uncertainty, how to fold back a two-stage medical decision tree to measure the expected value of sample information, and how hierarchical shrinkage guides home radon testing and remediation across counties.
+This tutorial covered Chapter 9: Decision Analysis from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned to choose actions by expected utility, to measure the value of a diagnostic test, and to use hierarchical shrinkage to decide where home radon tests are worth their cost.
 
 For the clinical case study behind Section 9.3, see Steven V. Moroff and Stephen G. Pauker's "[What to Do When the Patient Outlives the Literature](https://doi.org/10.1177/0272989X8300300305)," in *Medical Decision Making*. For the national radon decision analysis behind Section 9.4, see Chia-Yu Lin, Andrew Gelman, Phillip N. Price, and David H. Krantz's "[Analysis of Local Decisions Using Hierarchical Modeling, Applied to Home Radon Measurement and Remediation](https://doi.org/10.1214/ss/1009212241)," in *Statistical Science*.
 
@@ -1195,7 +1266,7 @@ https://github.com/your-github-username/decision-analysis/blob/main/analysis.qmd
 
 ###
 
-Section 9.5 distinguishes personal decision analysis from institutional decision analysis. A transparent institutional model separates the probability model for unknown quantities from the utility weights placed on dollars and health, so policymakers can vary an action threshold like $R_0 = 4$ pCi/L and inspect how recommendations shift.
+Section 9.5 separates personal decisions from institutional ones. An institutional analysis keeps the probability model apart from the utilities, so policymakers can vary a threshold like 4 pCi/L and see how the recommendations change.
 
 ### Exercise 2
 
@@ -1225,7 +1296,7 @@ https://your-github-username.github.io/decision-analysis/
 
 ###
 
-Chapters 1 through 9 built posterior and predictive distributions by direct formulas, grids, and conjugate simulation. Starting in Chapter 10, Part III develops Monte Carlo and Markov chain simulation methods for hierarchical and regression models whose posteriors have no closed form.
+A decision analysis needs both a probability model and a utility. The same posterior can lead two people to different actions if they value the outcomes differently.
 
 ## Your Answers
 

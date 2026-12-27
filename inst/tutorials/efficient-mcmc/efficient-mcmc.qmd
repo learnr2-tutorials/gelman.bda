@@ -33,7 +33,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 12: Computationally Efficient Markov Chain Simulation from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how reparameterizing a hierarchical model with auxiliary variables breaks the funnel dependence that traps Gibbs and Metropolis samplers near zero variance, how optimal random-walk Metropolis step sizes scale with dimension and correlation, and how Hamiltonian Monte Carlo uses gradients and leapfrog dynamics to cross correlated posteriors in single trajectories.
+This tutorial covers Chapter 12: Computationally Efficient Markov Chain Simulation from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how a non-centered parameterization frees a hierarchical sampler from a funnel, and how Hamiltonian Monte Carlo uses gradients to move quickly through correlated posteriors. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -71,7 +71,7 @@ analysis_files
 
 ###
 
-Basic Gibbs and Metropolis samplers explore a posterior by small local steps. When parameters are strongly correlated or linked through a hierarchical scale parameter, local steps zig-zag for thousands of iterations unless we either reshape the parameter space or replace random walks with momentum-driven trajectories.
+Gibbs and Metropolis samplers explore a posterior in small local steps. When parameters are strongly correlated, those steps zig-zag for thousands of iterations unless we reshape the parameters or add momentum.
 
 ### Exercise 2
 
@@ -99,7 +99,7 @@ library(posterior)
 
 ###
 
-Every sampler in this tutorial is a short loop in base R, summarized with **[dplyr](https://dplyr.tidyverse.org/)** and **posterior** and plotted with **[ggplot2](https://ggplot2.tidyverse.org/)**. Chapter 12 introduces [Stan](https://mc-stan.org/), which R packages such as **[rstan](https://mc-stan.org/rstan/)** and **[cmdstanr](https://mc-stan.org/cmdstanr/)** compile to C++, and writing its leapfrog engine in 15 lines of R shows what happens inside every draw.
+Every sampler here is a short loop in base R, summarized with **[dplyr](https://dplyr.tidyverse.org/)** and **posterior** and plotted with **[ggplot2](https://ggplot2.tidyverse.org/)**. Chapter 12 introduces [Stan](https://mc-stan.org/), which **[rstan](https://mc-stan.org/rstan/)** and **[cmdstanr](https://mc-stan.org/cmdstanr/)** run from R.
 
 ### Exercise 3
 
@@ -129,11 +129,11 @@ schools.csv
 
 ###
 
-`schools.csv` records the coaching estimates and standard errors from Donald Rubin's eight-schools experiment in Chapter 5, Table 5.2. Chapter 12 returns to these eight schools in Section 12.5 because we know their exact marginal posterior on a grid and can see immediately when a Markov chain misses part of the space.
+`schools.csv` holds the coaching estimates and standard errors of the eight-schools experiment, from Table 5.2. We know their exact posterior on a grid, so we can see at once when a Markov chain misses part of it.
 
 ## Centered and non-centered parameterizations
 
-A Gibbs or Metropolis sampler mixes fastest when the parameters it updates are nearly independent in the posterior. In the eight-schools hierarchical model, $y_j \mid \theta_j \sim \text{N}(\theta_j, \sigma_j^2)$ and $\theta_j \mid \mu, \tau \sim \text{N}(\mu, \tau^2)$, the between-school standard deviation $\tau$ controls how tightly the eight effects $\theta_j$ cluster around $\mu$, creating a curved funnel as $\tau$ approaches zero.
+A Gibbs or Metropolis sampler mixes fastest when the parameters it updates are nearly independent. In the eight-schools model, the between-school standard deviation $\tau$ controls how tightly the school effects cluster around $\mu$, which creates a funnel as $\tau$ approaches zero.
 
 ### Exercise 1
 
@@ -163,19 +163,11 @@ schools
 
 ###
 
-Each school's standard error `sigma`, from 9 points in school E to 18 in school H, is large relative to the spread of the estimates `y` from -3 to 28. Because the data allow $\tau$ near zero as well as $\tau$ above 15, a Markov chain over $(\theta_1, \dots, \theta_8, \mu, \tau)$ must move smoothly across two orders of magnitude in $\tau$.
+The standard errors, from 9 to 18 points, are large next to the spread of the estimates. The data allow $\tau$ near zero as well as above 15, so a chain must move across a wide range of $\tau$.
 
 ### Exercise 2
 
-With a flat prior $p(\mu, \tau) \propto 1$ on $\tau > 0$, Chapter 5's equation (5.21) gives the exact marginal posterior of $\tau$ after integrating out $\theta$ and $\mu$:
-
-$$
-p(\tau \mid y) \propto V_\mu^{1/2} \prod_{j=1}^{J} (\sigma_j^2 + \tau^2)^{-1/2} \exp\left(-\frac{(y_j - \hat{\mu})^2}{2(\sigma_j^2 + \tau^2)}\right)
-$$
-
-where $V_\mu = 1 / \sum_j (\sigma_j^2 + \tau^2)^{-1}$ and $\hat{\mu} = V_\mu \sum_j y_j / (\sigma_j^2 + \tau^2)$.
-
-Delete the line that prints `schools`, so that the chunk only reads the data. Start a new chunk that builds `tau_grid` for `tau` from `0.01` to `40` in steps of `0.01`, with `prob` normalized to sum to 1 and `density` equal to `prob / 0.01`. Summarize `tau_grid` into the exact probabilities that $\tau < 1$, $\tau < 0.5$, and $\tau < 0.25$, along with the exact posterior median of `tau` (the first grid value where `cumsum(prob) >= 0.5`). Render.
+Strip the chunk back to reading `schools`. In a new chunk, build `tau_grid`, the exact marginal posterior of $\tau$ under a flat prior (Chapter 5, equation 5.21), on a grid from 0.01 to 40 in steps of 0.01. Show the exact probabilities that $\tau$ is below 1, 0.5, and 0.25, and its median. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -183,7 +175,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: centered-and-non-centered-parameterizations-2
 #| echo: false
 learnr2::question(
-  "Delete the line that prints schools, so that the chunk only reads the data. Start a new chunk that builds tau_grid for tau from 0.01 to 40 in steps of 0.01, with prob normalized to sum to 1 and density equal to prob / 0.01. Summarize tau_grid into the exact probabilities that tau < 1, tau < 0.5, and tau < 0.25, along with the exact posterior median of tau (the first grid value where cumsum(prob) >= 0.5). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Strip the chunk back to reading schools. In a new chunk, build tau_grid, the exact marginal posterior of tau under a flat prior (Chapter 5, equation 5.21), on a grid from 0.01 to 40 in steps of 0.01. Show the exact probabilities that tau is below 1, 0.5, and 0.25, and its median. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -219,17 +211,11 @@ tau_grid |>
 
 ###
 
-The exact posterior puts 10.2% of its probability below $\tau = 1$, 5.05% below $\tau = 0.5$, and 2.48% below $\tau = 0.25$, with a median of 5.23 points. Because $p(\tau \mid y)$ peaks right at $\tau = 0$, a sampler that avoids small values of $\tau$ misses the highest-density region of the marginal posterior.
+The exact posterior puts 5.05% of its probability below 0.5, with a median of 5.23 points. It peaks right at zero, so a sampler that avoids small $\tau$ misses its highest-density region.
 
 ### Exercise 3
 
-In the *centered parameterization*, the chain updates $(\theta_1, \dots, \theta_8, \mu, \log \tau)$. Transforming $\tau > 0$ to $\log \tau$ removes the boundary at zero and multiplies the density by the Jacobian $\tau = e^{\log \tau}$, so conditional on $\theta$ and $\mu$,
-
-$$
-\log p(\log \tau \mid \theta, \mu, y) = -(J - 1)\log \tau - \frac{1}{2 e^{2\log \tau}} \sum_{j=1}^{J} (\theta_j - \mu)^2 + \text{constant}
-$$
-
-Delete the summary of `tau_grid`, so that the chunk only creates `tau_grid`. Start a new chunk that defines `run_centered(S, jump_sd, init_log_tau)`: initialize `theta` at `schools$y` and `mu` at `mean(schools$y)`, then in each of `S` iterations draw each $\theta_j \mid \mu, \tau, y \sim \text{N}(V_j(y_j/\sigma_j^2 + \mu/\tau^2), V_j)$ where $V_j = (1/\sigma_j^2 + 1/\tau^2)^{-1}$, draw $\mu \mid \theta, \tau \sim \text{N}(\bar{\theta}, \tau^2/J)$, and update `log_tau` with a normal random-walk Metropolis step of standard deviation `jump_sd`. Return a tibble of `iter`, `theta_A`, `mu`, `log_tau`, `tau`, and `accept` (the overall acceptance rate). Set the seed to 1, run `run_centered(1500, jump_sd = 0.6, init_log_tau = 2)`, keep `iter > 500`, and summarize `accept`, `median(tau)`, `mean(tau < 1)`, and `min(tau)`. Render.
+Strip the summary so the chunk only creates `tau_grid`. In a new chunk, define `run_centered()`, a Gibbs sampler for the school effects and $\mu$ with a Metropolis step on $\log \tau$. With the seed set to 1, run 1,500 iterations with a jump size of 0.6 from $\log \tau$ = 2, and summarize $\tau$ in the last 1,000. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -237,7 +223,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: centered-and-non-centered-parameterizations-3
 #| echo: false
 learnr2::question(
-  "Delete the summary of tau_grid, so that the chunk only creates tau_grid. Start a new chunk that defines run_centered(S, jump_sd, init_log_tau): initialize theta at schools$y and mu at mean(schools$y), then in each of S iterations draw each theta_j given mu, tau, y from its normal conditional, draw mu given theta, tau from N(mean(theta), tau^2 / J), and update log_tau with a normal random-walk Metropolis step of standard deviation jump_sd. Return a tibble of iter, theta_A, mu, log_tau, tau, and accept. Set the seed to 1, run run_centered(1500, jump_sd = 0.6, init_log_tau = 2), keep iter > 500, and summarize accept, median(tau), mean(tau < 1), and min(tau). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Strip the summary so the chunk only creates tau_grid. In a new chunk, define run_centered(), a Gibbs sampler for the school effects and mu with a Metropolis step on log tau. With the seed set to 1, run 1,500 iterations with a jump size of 0.6 from log tau = 2, and summarize tau in the last 1,000. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -288,13 +274,15 @@ run_centered(1500, jump_sd = 0.6, init_log_tau = 2) |>
   )
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-Section 12.2 shows that a one-dimensional normal random-walk Metropolis step is most efficient near an acceptance rate of 0.44, and `jump_sd = 0.6` gives 0.479 here. Yet in 1,000 post-warmup draws the chain gets stuck in the lower neck for stretches, pulling `median_tau` down to 2.34 against the exact 5.23 while never reaching below `min_tau = 0.134`.
+This is the *centered parameterization*, and its acceptance rate, 0.479, is close to the ideal for a one-dimensional step. Yet the chain gets stuck for stretches, and its median $\tau$ is 2.34 against the exact 5.23.
 
 ### Exercise 4
 
-To see why `run_centered()` struggles, plot `theta_A - mu` on the y-axis against `log_tau` on the x-axis for those 1,000 post-warmup centered draws (setting the seed to 1 again), and add two dashed curves at $\pm 2 e^{\log \tau}$, the central 95% prior band of $\theta_{\text{A}} - \mu$ given $\tau$. Keep `run_centered()` in its own chunk first so later chunks can call it. Render.
+Keep `run_centered()` in its own chunk. In a new chunk, with the seed set to 1, plot $\theta_A - \mu$ against $\log \tau$ for the 1,000 kept centered draws, with dashed curves at $\pm 2\tau$. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -302,7 +290,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: centered-and-non-centered-parameterizations-4
 #| echo: false
 learnr2::question(
-  "Keep run_centered() in its own chunk, and start a new chunk that sets the seed to 1, runs run_centered(1500, jump_sd = 0.6, init_log_tau = 2) for iter > 500, and plots theta_A - mu on the y-axis against log_tau on the x-axis, with dashed curves at +2 * exp(log_tau) and -2 * exp(log_tau). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Keep run_centered() in its own chunk. In a new chunk, with the seed set to 1, plot theta_A - mu against log tau for the 1,000 kept centered draws, with dashed curves at plus or minus 2tau. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -327,17 +315,11 @@ run_centered(1500, jump_sd = 0.6, init_log_tau = 2) |>
 
 ###
 
-This pinch is *Neal's funnel*: when `log_tau` exceeds 2, `theta_A - mu` spans more than 50 points, so any Metropolis proposal that drops `log_tau` below 0 lands far outside the $\pm 2\tau$ curves and is rejected. Conversely, once `log_tau` drifts down near -2, the Gibbs step pins all eight $\theta_j$ within 0.3 points of $\mu$, and the chain takes dozens of iterations to climb back out.
+This pinch is *Neal's funnel*. When $\log \tau$ is large the school effects spread widely, so a step down to a small $\tau$ lands outside the curves and is rejected.
 
 ### Exercise 5
 
-Section 12.1 resolves this dependence with *auxiliary variables*: introduce standardized school effects $\eta_j \sim \text{N}(0, 1)$ and define $\theta_j = \mu + \tau \eta_j$. In this *non-centered parameterization*, $\eta_j$ and $\tau$ are independent in the prior, and $\tau = e^{\log \tau}$ enters only through the likelihood $y_j \sim \text{N}(\mu + \tau \eta_j, \sigma_j^2)$:
-
-$$
-\eta_j \mid \mu, \tau, y \sim \text{N}\!\left(\frac{\tau(y_j - \mu)/\sigma_j^2}{1 + \tau^2/\sigma_j^2}, \frac{1}{1 + \tau^2/\sigma_j^2}\right), \qquad \log p(\log \tau \mid \eta, \mu, y) = \log \tau - \sum_{j=1}^{J} \frac{(y_j - \mu - e^{\log \tau}\eta_j)^2}{2\sigma_j^2}
-$$
-
-Replace the funnel plot chunk with a chunk that defines `run_noncentered(S, jump_sd, init_log_tau)`: initialize `eta` at zero and `mu` at `mean(schools$y)`, then in each iteration draw `eta` from its normal conditional above, draw $\mu \mid \eta, \tau, y \sim \text{N}(V_\mu \sum_j (y_j - \tau\eta_j)/\sigma_j^2, V_\mu)$ with $V_\mu = 1/\sum_j \sigma_j^{-2}$, update `log_tau` by normal random-walk Metropolis with `jump_sd`, and compute `theta_A = mu + exp(log_tau) * eta[1]`. Return a tibble of `iter`, `theta_A`, `eta_A`, `mu`, `log_tau`, `tau`, and `accept`. In a test call below it, set the seed to 1, run `run_noncentered(1500, jump_sd = 1.5, init_log_tau = 2)` for `iter > 500`, and summarize `accept`, `median(tau)`, `mean(tau < 1)`, and `min(tau)`. Render.
+Replace the funnel chunk with one that defines `run_noncentered()`, a sampler for the *non-centered parameterization*, $\theta_j = \mu + \tau \eta_j$ with standard normal $\eta_j$. Below it, with the seed set to 1, run 1,500 iterations with a jump size of 1.5 from $\log \tau$ = 2, and summarize $\tau$ in the last 1,000. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -345,7 +327,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: centered-and-non-centered-parameterizations-5
 #| echo: false
 learnr2::question(
-  "Replace the funnel plot chunk with a chunk that defines run_noncentered(S, jump_sd, init_log_tau) using auxiliary variables eta_j ~ N(0, 1) with theta_j = mu + tau * eta_j, returning a tibble of iter, theta_A, eta_A, mu, log_tau, tau, and accept. Below the function, set the seed to 1, run run_noncentered(1500, jump_sd = 1.5, init_log_tau = 2) for iter > 500, and summarize accept, median(tau), mean(tau < 1), and min(tau). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the funnel chunk with one that defines run_noncentered(), a sampler for the non-centered parameterization, theta_j = mu + tau * eta_j with standard normal eta_j. Below it, with the seed set to 1, run 1,500 iterations with a jump size of 1.5 from log tau = 2, and summarize tau in the last 1,000. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -397,13 +379,15 @@ run_noncentered(1500, jump_sd = 1.5, init_log_tau = 2) |>
   )
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-At nearly the same acceptance rate, 0.482, the non-centered sampler takes Metropolis steps 2.5 times as wide (`jump_sd = 1.5` versus `0.6`). Even a single 1,000-draw chain lands at `median_tau = 5.03` (near the exact 5.23), `prob_below_1 = 0.122` (near 0.102), and `min_tau = 0.0125`, more than ten times closer to zero than the centered chain's `0.134`.
+With $\eta_j$ independent of $\tau$ in the prior, the sampler takes steps 2.5 times as wide at nearly the same acceptance rate. Its median $\tau$, 5.03, lands near the exact 5.23.
 
 ### Exercise 6
 
-Delete the summary lines below `run_noncentered()` so that the chunk only defines the function. Start a new chunk that sets the seed to 1, runs `run_noncentered(1500, jump_sd = 1.5, init_log_tau = 2)` for `iter > 500`, and plots `eta_A` on the y-axis against `log_tau` on the x-axis, with horizontal dashed lines at `-2` and `2`. Render.
+Strip the summary so the chunk only defines `run_noncentered()`. In a new chunk, with the seed set to 1, run it as before and plot $\eta_A$ against $\log \tau$, with dashed lines at -2 and 2. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -411,7 +395,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: centered-and-non-centered-parameterizations-6
 #| echo: false
 learnr2::question(
-  "Delete the summary lines below run_noncentered() so that the chunk only defines the function. Start a new chunk that sets the seed to 1, runs run_noncentered(1500, jump_sd = 1.5, init_log_tau = 2) for iter > 500, and plots eta_A on the y-axis against log_tau on the x-axis, with horizontal dashed lines at -2 and 2. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Strip the summary so the chunk only defines run_noncentered(). In a new chunk, with the seed set to 1, run it as before and plot eta_A against log tau, with dashed lines at -2 and 2. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -435,11 +419,11 @@ run_noncentered(1500, jump_sd = 1.5, init_log_tau = 2) |>
 
 ###
 
-Across seven log-units of `log_tau`, from `-4.38` to `3.36`, `eta_A` stays an even horizontal band mostly inside `[-2, 2]` with no funnel at all. Section 12.1's parameter-expanded $t$ model works by the same trick, introducing a redundant scale factor $\alpha$ to break the bottleneck between latent variances $V_i$ and $\sigma^2$ near zero.
+Across seven units of $\log \tau$, $\eta_A$ stays in an even band with no funnel. Section 12.1's parameter-expanded $t$ model uses the same trick, adding a redundant scale to break the link between parameters.
 
 ### Exercise 7
 
-To diagnose convergence and effective sample size properly, run four chains from dispersed starting values `inits <- c(1.5, 2.0, 2.5, 3.0)` for `S = 1500` iterations, discarding the first 500 warmup iterations so each sampler keeps 4,000 fixed-phase draws. Replace the scatterplot chunk with code that sets the seed to 1 before the four centered chains (`jump_sd = 0.6`) and sets the seed to 1 again before the four non-centered chains (`jump_sd = 1.5`, dropping `eta_A`), stacks them into `param_draws` with a `sampler` column of `"centered"` or `"non-centered"` and `.chain` from `1` to `4`, and prints `param_draws`. Render.
+Replace the scatterplot. With the seed set to 1 before each sampler, run four centered chains (jump 0.6) and four non-centered chains (jump 1.5) of 1,500 iterations, from $\log \tau$ of 1.5, 2.0, 2.5, and 3.0. Save the last 1,000 draws of each chain as `param_draws`, marking the sampler and chain, and print it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -447,7 +431,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: centered-and-non-centered-parameterizations-7
 #| echo: false
 learnr2::question(
-  "Replace the scatterplot chunk with code that defines inits <- c(1.5, 2.0, 2.5, 3.0), sets the seed to 1 and runs 4 chains of run_centered(1500, jump_sd = 0.6, init_log_tau = inits[ch]) keeping iter > 500, sets the seed to 1 again and runs 4 chains of run_noncentered(1500, jump_sd = 1.5, init_log_tau = inits[ch]) keeping iter > 500 and dropping eta_A, stacks both into param_draws with column sampler (\"centered\" or \"non-centered\") and .chain, and prints param_draws. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the scatterplot. With the seed set to 1 before each sampler, run four centered chains (jump 0.6) and four non-centered chains (jump 1.5) of 1,500 iterations, from log tau of 1.5, 2.0, 2.5, and 3.0. Save the last 1,000 draws of each chain as param_draws, marking the sampler and chain, and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -488,11 +472,11 @@ param_draws
 
 ###
 
-Section 12.2 stresses that any tuning of `jump_sd` must stop at the end of warmup, with inference based only on draws from the fixed second phase (here `iter > 500` in each of the 4 chains, giving 8,000 rows in `param_draws`). Changing proposal scales mid-run based on recent draws breaks detailed balance and makes the chain converge to the wrong distribution.
+Tuning of a jump size must stop at the end of warmup, and inference uses only the draws after it. Changing the proposal mid-run, based on recent draws, makes the chain converge to the wrong distribution.
 
 ### Exercise 8
 
-Delete the line that prints `param_draws`, so that the chunk only builds it. Start a new chunk that summarizes `param_draws` by `sampler`: the mean `accept`, plus `rhat()`, `ess_bulk()`, and `ess_tail()` on the 1,000-by-4 matrix `matrix(log_tau, ncol = 4)`, and `ess_bulk()` on `matrix(mu, ncol = 4)` and `matrix(theta_A, ncol = 4)`. Render.
+Strip the printing so the chunk only builds `param_draws`. In a new chunk, show for each sampler the mean acceptance rate, the $\widehat{R}$ and bulk and tail effective sample sizes of $\log \tau$, and the bulk effective sample sizes of $\mu$ and $\theta_A$. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -500,7 +484,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: centered-and-non-centered-parameterizations-8
 #| echo: false
 learnr2::question(
-  "Delete the line that prints param_draws, so that the chunk only builds it. Start a new chunk that summarizes param_draws by sampler: mean(accept), rhat(matrix(log_tau, ncol = 4)), ess_bulk(matrix(log_tau, ncol = 4)), ess_tail(matrix(log_tau, ncol = 4)), ess_bulk(matrix(mu, ncol = 4)), and ess_bulk(matrix(theta_A, ncol = 4)). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Strip the printing so the chunk only builds param_draws. In a new chunk, show for each sampler the mean acceptance rate, the R-hat and bulk and tail effective sample sizes of log tau, and the bulk effective sample sizes of mu and theta_A. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -525,11 +509,11 @@ param_draws |>
 
 ###
 
-Both samplers accept 46.5% to 46.7% of their Metropolis proposals, yet the centered chain finishes with $\hat{R} = 1.07$ and only 51.7 bulk effective draws of `log_tau` and 128 of `mu`. Switching to non-centered parameters cuts $\hat{R}$ to 1.01, multiplies `ess_log_tau` more than fivefold to 283, and lifts `ess_mu` more than tenfold from 128 to 1,413.
+Both samplers accept nearly the same share of proposals, yet the centered chains give only 51.7 effective draws of $\log \tau$. The non-centered chains give 283 and bring $\widehat{R}$ down to 1.01.
 
 ### Exercise 9
 
-Replace the diagnostic table in that chunk with a comparison against Chapter 5's exact marginal distribution near $\tau = 0$: for each `sampler`, compute `median(tau)`, `mean(tau < 1)`, `mean(tau < 0.5)`, `mean(tau < 0.25)`, `min(tau)`, and `sum(tau > 25)`. Render.
+Replace the diagnostics with a comparison to the exact posterior: for each sampler, the median $\tau$, the shares of draws below 1, 0.5, and 0.25, the minimum $\tau$, and the number of draws above 25. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -537,7 +521,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: centered-and-non-centered-parameterizations-9
 #| echo: false
 learnr2::question(
-  "Replace the diagnostic table in that chunk with a summary of param_draws by sampler: median(tau), mean(tau < 1), mean(tau < 0.5), mean(tau < 0.25), min(tau), and sum(tau > 25). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the diagnostics with a comparison to the exact posterior: for each sampler, the median tau, the shares of draws below 1, 0.5, and 0.25, the minimum tau, and the number of draws above 25. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -562,11 +546,11 @@ param_draws |>
 
 ###
 
-Out of 4,000 draws, the centered sampler puts only 2.8% below $\tau = 0.5$ (against the exact 5.05%) and literally zero draws below $\tau = 0.25$ (`min_tau = 0.258`), while piling up just above 0.5 so `median_tau` drops to 3.44. The non-centered sampler recovers `median_tau = 5.32`, `prob_below_05 = 0.0542`, and `prob_below_025 = 0.0275`, reaching `min_tau = 0.0124` without needing Section 12.3's slice sampling or tempering.
+The centered sampler puts only 2.8% of its draws below 0.5, against the exact 5.05%, and none below 0.25. The non-centered sampler puts 5.42% below 0.5.
 
 ### Exercise 10
 
-Replace that summary with a faceted histogram of `tau` for `tau <= 25`, using `binwidth = 0.5` and `boundary = 0`, with one panel per `sampler`. Overlay Chapter 5's exact expected count per 0.5-point bin, `4000 * 0.5 * density` = `2000 * density` from `tau_grid` filtered to `tau <= 25`, as a line on both panels. Render.
+Replace that summary with a histogram of $\tau$ up to 25, in bins of 0.5 starting at zero, one panel per sampler, with the exact expected count per bin from `tau_grid` drawn as a line. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -574,7 +558,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: centered-and-non-centered-parameterizations-10
 #| echo: false
 learnr2::question(
-  "Replace that summary with a faceted histogram of tau from param_draws filtered to tau <= 25, with binwidth = 0.5, boundary = 0, and facet_wrap(~ sampler). Overlay a line from tau_grid filtered to tau <= 25 at y = 2000 * density. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace that summary with a histogram of tau up to 25, in bins of 0.5 starting at zero, one panel per sampler, with the exact expected count per bin from tau_grid drawn as a line. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -601,11 +585,11 @@ param_draws |>
 
 ###
 
-The two leftmost bars tell the whole story of the funnel: in `[0, 0.5)` the centered chain lands only 112 times against 202 expected, while in `[0.5, 1)` it stalls for 450 iterations, more than twice the curve. In the non-centered panel, `[0, 0.5)` and `[0.5, 1)` hold 217 and 215 draws, right on top of the exact marginal curve.
+In the first bin, the centered chain lands 112 times against 202 expected, and in the second it stalls for 450 draws. The non-centered bars sit right on the exact curve.
 
 ### Exercise 11
 
-Improve the plot. Format `sampler` labels to `"Centered"` and `"Non-centered"`, give the bars a light fill (`"steelblue"`, `alpha = 0.7`) so the black exact posterior curve stands out, and apply `theme_minimal()`. Add a Title Case title, a subtitle stating the main finding, human-readable axis labels with units, and a caption noting the 4,000 post-warmup draws per panel, the excluded draws above 25 points (24 centered, 74 non-centered), and the source. Render.
+Improve the plot. Give the panels clean names and the bars a light fill, so that the exact curve stands out. Add a title, a subtitle that states the main finding, axis labels with units, and a caption giving the draws per panel, the draws above 25 left out, and the source. Use a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -613,7 +597,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: centered-and-non-centered-parameterizations-11
 #| echo: false
 learnr2::question(
-  "Improve the plot. Format sampler labels to \"Centered\" and \"Non-centered\", give the histogram fill = \"steelblue\" and alpha = 0.7 so the exact curve stands out, and add theme_minimal(), a Title Case title, a takeaway subtitle, axis labels with units, and a caption stating the draw count, excluded draws above 25, and the source. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Give the panels clean names and the bars a light fill, so that the exact curve stands out. Add a title, a subtitle that states the main finding, axis labels with units, and a caption giving the draws per panel, the draws above 25 left out, and the source. Use a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -650,9 +634,34 @@ param_draws |>
 
 ###
 
-Adding auxiliary variables did not change the statistical model or the prior on $(\theta, \mu, \tau)$ at all, yet it turned a biased, poorly mixed chain ($\hat{R} = 1.07$, zero draws below 0.25) into an accurate posterior sample. Whenever data in a hierarchical group are noisy enough to allow $\tau$ near zero, the non-centered parameterization avoids Neal's funnel.
+Adding auxiliary variables changed neither the model nor the prior, yet it turned a biased chain into an accurate one. When noisy group data allow $\tau$ near zero, the non-centered parameterization avoids the funnel.
 
 ### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: centered-and-non-centered-parameterizations-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows histograms of 4,000 draws of $\tau$ from the centered and non-centered samplers, against the exact posterior curve. The centered sampler stalls near 0.5 and misses half the mass below it, while the non-centered sampler matches the exact curve.
+
+###
+
+Papaspiliopoulos, Roberts, and Sköld (2007) showed that the centered form wins only when each group's data pin down its own effect tightly. The eight schools, with standard errors of 9 to 18 points, are the opposite case.
+
+### Exercise 13
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -663,7 +672,7 @@ Compare eight-schools parameterizations
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: centered-and-non-centered-parameterizations-12
+#| label: centered-and-non-centered-parameterizations-13
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Compare eight-schools parameterizations In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -682,17 +691,15 @@ a4c91e2 (HEAD -> main, origin/main) Compare eight-schools parameterizations
 
 ###
 
-Omiros Papaspiliopoulos, Gareth Roberts, and Martin Sköld's 2007 *Statistical Science* paper systematized centered and non-centered parameterizations across hierarchical models, showing that centered sampling wins only when each group's data tightly pin $\theta_j$ on their own.
+Reparameterizing changes how the sampler moves, not what it estimates. Both forms target the same posterior, so any difference in their results is a failure of the sampler.
 
 ## Hamiltonian Monte Carlo in R
 
-Even after reparameterizing, random-walk Metropolis proposes blind spherical jumps and must shrink its step size as dimension $d$ and correlation grow, reducing its efficiency roughly like $0.3 / d$. Section 12.4 introduces *Hamiltonian Monte Carlo* (HMC), which pairs the parameter vector $\theta$ with an independent standard normal momentum vector $\phi \sim \text{N}(0, I_d)$ and uses the gradient $\nabla \log p(\theta \mid y)$ to glide along curved contours.
+Random-walk Metropolis proposes blind jumps and must shrink them as dimension and correlation grow. Section 12.4's *Hamiltonian Monte Carlo* (HMC) gives the parameters a random momentum and uses the gradient of the log posterior to glide along its contours.
 
 ### Exercise 1
 
-Each HMC iteration draws fresh momentum $\phi_0 \sim \text{N}(0, I_d)$ and runs $L$ *leapfrog* steps of size $\epsilon$: a half-step of momentum $\phi \leftarrow \phi + \frac{1}{2}\epsilon \nabla \log p(\theta \mid y)$, alternating full steps $\theta \leftarrow \theta + \epsilon \phi$ and $\phi \leftarrow \phi + \epsilon \nabla \log p(\theta \mid y)$ for the interior updates, and a closing half-step of $\phi$. A Metropolis check then accepts the endpoint $(\theta^*, \phi^*)$ with probability $\min(1, e^{\Delta})$, where $\Delta = [\log p(\theta^* \mid y) - \frac{1}{2}\|\phi^*\|^2] - [\log p(\theta \mid y) - \frac{1}{2}\|\phi_0\|^2]$.
-
-Start a new chunk that defines `hmc_step(theta, log_post, grad_log_post, eps, L)`, returning `list(theta = ..., accept = ..., delta = delta)` (treating non-finite `delta` as a rejection). Below it, set the seed to 1, call `hmc_step()` once from `theta = c(1, -1)` on a 2D standard normal (`log_post = \(x) -0.5 * sum(x^2)`, `grad_log_post = \(x) -x`, `eps = 0.2`, `L = 10`), and print `theta_1`, `theta_2`, `accept`, and `delta` in a one-row tibble. Render.
+Start a new chunk that defines `hmc_step()`, one HMC iteration with `L` leapfrog steps of size `eps` and a Metropolis check. Below it, with the seed set to 1, take one step from (1, -1) on a 2D standard normal with `eps = 0.2` and `L = 10`. Show the new point, whether it was accepted, and the change in log density. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -700,7 +707,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hamiltonian-monte-carlo-in-r-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk that defines hmc_step(theta, log_post, grad_log_post, eps, L), returning list(theta = ..., accept = ..., delta = delta). Below it, set the seed to 1, call hmc_step() once from theta = c(1, -1) on a 2D standard normal (log_post = \\(x) -0.5 * sum(x^2), grad_log_post = \\(x) -x, eps = 0.2, L = 10), and print theta_1, theta_2, accept, and delta in a one-row tibble. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that defines hmc_step(), one HMC iteration with L leapfrog steps of size eps and a Metropolis check. Below it, with the seed set to 1, take one step from (1, -1) on a 2D standard normal with eps = 0.2 and L = 10. Show the new point, whether it was accepted, and the change in log density. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -745,13 +752,15 @@ tibble(
 )
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-One 10-step trajectory carried `theta` across the origin from `(1, -1)` to `(-0.991, 0.587)` while changing the joint log density by only `delta = 0.00337`, so `accept = 1`. Because the half-step splitting makes discretization errors weave back and forth around exact Hamiltonian conservation instead of accumulating linearly, HMC can propose distant points with high acceptance rates.
+One 10-step trajectory carried the point across the origin while changing the joint log density by only 0.00337. Leapfrog errors oscillate instead of piling up, so HMC can propose distant points that are still accepted.
 
 ### Exercise 2
 
-Delete the `step1` test lines so that the chunk only defines `hmc_step()`. Start a new chunk that builds a correlated 10-dimensional normal target $\theta \sim \text{N}(0, \Sigma)$ with autoregressive correlation $\Sigma_{jk} = 0.9^{|j - k|}$, saving `Sigma_90`, its inverse `Prec_90 <- solve(Sigma_90)`, `lp_mvn90(theta)` returning $-\frac{1}{2}\theta^\top \Sigma^{-1}\theta$, and `grad_mvn90(theta)` returning $-\Sigma^{-1}\theta$. Below them, set the seed to 1 and test Section 12.4's tuning rule by holding trajectory length $\epsilon L = 2$ fixed across `eps = c(0.50, 0.25, 0.125, 0.0625)` and `L = c(4L, 8L, 16L, 32L)`: for each pair, run 200 steps from `rep(0, 10)` and report `accept_rate` and `median(abs(delta))`. Render.
+Strip the test lines so the chunk only defines `hmc_step()`. In a new chunk, define a 10-dimensional normal target with correlation $0.9^{|j-k|}$, with its log density and gradient. With the seed set to 1 and `eps * L` held at 2, run 200 steps from zero for `eps` of 0.5, 0.25, 0.125, and 0.0625. Show the acceptance rate and median absolute energy error. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -759,7 +768,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hamiltonian-monte-carlo-in-r-2
 #| echo: false
 learnr2::question(
-  "Delete the step1 test lines so that the chunk only defines hmc_step(). Start a new chunk that defines Sigma_90 (0.9^|j-k| for j, k in 1:10), Prec_90 <- solve(Sigma_90), lp_mvn90(theta), and grad_mvn90(theta). Below them, set the seed to 1 and run 200 HMC steps from rep(0, 10) for each pair of eps = c(0.50, 0.25, 0.125, 0.0625) and L = c(4L, 8L, 16L, 32L), reporting accept_rate and median_abs_delta. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Strip the test lines so the chunk only defines hmc_step(). In a new chunk, define a 10-dimensional normal target with correlation 0.9^{|j-k|}, with its log density and gradient. With the seed set to 1 and eps * L held at 2, run 200 steps from zero for eps of 0.5, 0.25, 0.125, and 0.0625. Show the acceptance rate and median absolute energy error. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -797,11 +806,11 @@ tibble(eps = c(0.50, 0.25, 0.125, 0.0625), L = c(4L, 8L, 16L, 32L)) |>
 
 ###
 
-At `eps = 0.5`, the step size exceeds the leapfrog stability limit along the narrowest cross-section of the ridge, blowing `median_abs_delta` up to `383` and accepting `0` moves. Once `eps` drops to `0.25` (`accept_rate = 0.83`), each halving of `eps` cuts `median_abs_delta` by roughly four (`0.222` to `0.0603` to `0.0175`), confirming second-order $O(\epsilon^2)$ energy accuracy.
+At `eps` = 0.5 the step is too large for the narrowest direction, and no move is accepted. Below that, each halving of `eps` cuts the energy error by about four, as second-order accuracy predicts.
 
 ### Exercise 3
 
-Keep `Sigma_90`, `Prec_90`, `lp_mvn90()`, and `grad_mvn90()` in that chunk and delete the tuning table below them. Start a new chunk that defines a symmetric normal vector random-walk helper `rwm_step(theta, log_post, scale)` returning `list(theta = ..., accept = ...)`. Compare 1,500 iterations from `rep(0, 10)` (discarding `iter <= 300` to leave 1,200 draws) of `rwm_step()` with `scale = 0.28` (tuned to Section 12.2's optimal high-dimensional acceptance rate of 0.23, setting the seed to 1) against `hmc_step()` with `eps = 0.22` and `L = 20` (setting the seed to 1 again). Save the combined 2,400 post-warmup rows (`sampler`, `iter`, `theta_1`, `theta_2`, `accept`) as `mvn_draws`, and summarize `accept`, lag-1 autocorrelation `acf(theta_1, plot = FALSE)$acf[2]`, `ess_basic(theta_1)`, and `sd(theta_1)` by `sampler`. Render.
+Strip the tuning table, keeping the target. In a new chunk, define `rwm_step()`, one random-walk Metropolis step. With the seed set to 1 before each, run 1,500 iterations of Metropolis with `scale = 0.28` and of HMC with `eps = 0.22` and `L = 20`, and save the last 1,200 of each as `mvn_draws`. Compare their acceptance, lag-1 autocorrelation, effective sample size, and standard deviation of $\theta_1$. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -809,7 +818,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: hamiltonian-monte-carlo-in-r-3
 #| echo: false
 learnr2::question(
-  "Keep Sigma_90, Prec_90, lp_mvn90(), and grad_mvn90() in their chunk and delete the tuning table. Start a new chunk that defines rwm_step(theta, log_post, scale), runs 1,500 steps of rwm_step(scale = 0.28) with set.seed(1) and 1,500 steps of hmc_step(eps = 0.22, L = 20) with set.seed(1) from rep(0, 10), keeps iter > 300 in mvn_draws, and summarizes accept, lag-1 autocorrelation of theta_1, ess_basic(theta_1), and sd(theta_1) by sampler. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Strip the tuning table, keeping the target. In a new chunk, define rwm_step(), one random-walk Metropolis step. With the seed set to 1 before each, run 1,500 iterations of Metropolis with scale = 0.28 and of HMC with eps = 0.22 and L = 20, and save the last 1,200 of each as mvn_draws. Compare their acceptance, lag-1 autocorrelation, effective sample size, and standard deviation of theta_1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -872,11 +881,11 @@ mvn_draws |>
 
 ###
 
-Random-walk Metropolis hits Section 12.2's textbook 0.233 acceptance rate yet gets `acf_lag1 = 0.987`, only `1.72` effective draws out of 1,200, and an underestimated `sd_theta1 = 0.844` (true value 1). HMC accepts 88.1% of its trajectories, sweeps past the mode to create *negative* lag-1 autocorrelation (`-0.170`), and achieves `1,496` effective draws from 1,200 raw iterations (`sd_theta1 = 0.993`).
+Metropolis hits the textbook acceptance rate, yet gets only 1.72 effective draws out of 1,200. HMC sweeps past the mode, which makes its autocorrelation negative, and gets 1,496.
 
 ### Exercise 4
 
-Keep `rwm_step()` in its own chunk and start a new chunk after `mvn_draws` (removing the summary table from the `mvn_draws` chunk) that plots the first 60 post-warmup draws (`iter <= 360`) of `theta_2` against `theta_1`, connected in order with `geom_path(alpha = 0.5)` and `geom_point(size = 1.5)` and faceted by `sampler`. Render.
+Strip the summary so the chunk only builds `mvn_draws`. In a new chunk, plot the path of the first 60 kept draws of $\theta_2$ against $\theta_1$, one panel per sampler. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -884,7 +893,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: hamiltonian-monte-carlo-in-r-4
 #| echo: false
 learnr2::question(
-  "Delete the summary table at the end of the mvn_draws chunk, and start a new chunk that filters mvn_draws to iter <= 360 and plots theta_2 against theta_1 with geom_path(alpha = 0.5), geom_point(size = 1.5), and facet_wrap(~ sampler). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Strip the summary so the chunk only builds mvn_draws. In a new chunk, plot the path of the first 60 kept draws of theta_2 against theta_1, one panel per sampler. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -908,25 +917,44 @@ mvn_draws |>
 
 ###
 
-All 60 Metropolis draws wander inside one corner between `0.2` and `1.8`, because any spherical step large enough to slide down the diagonal ridge almost surely steps off the narrow perpendicular wall. HMC's gradient pulls momentum back toward the ridge on every leapfrog step, turning corners so 60 draws cover the entire `[-2.5, 2.5]` diagonal.
+All 60 Metropolis draws stay in one corner, because a step big enough to move along the ridge almost always falls off its narrow sides. HMC's gradient keeps steering it back onto the ridge, so its 60 draws cover the whole diagonal.
 
 ### Exercise 5
 
-Now apply HMC to the ten-parameter non-centered eight-schools posterior (Section 12.5). Setting $\omega = (\eta_1, \dots, \eta_8, \mu / 10, \log \tau)$ puts all ten unconstrained coordinates near unit scale, doing the work of Section 12.5's diagonal mass matrix:
-
-$$
-\log p(\omega \mid y) = -\frac{1}{2}\sum_{j=1}^{8}\eta_j^2 + \log \tau - \sum_{j=1}^{8}\frac{(y_j - 10\omega_9 - e^{\omega_{10}}\eta_j)^2}{2\sigma_j^2}
-$$
-
-Replace the 60-draw path plot chunk with a chunk defining `lp_schools(omega)` and its analytic gradient `grad_schools(omega)`: writing $r_j = (y_j - \theta_j)/\sigma_j^2$ with $\theta_j = 10\omega_9 + \tau\eta_j$, the partial derivatives are $-\eta_j + \tau r_j$ for $\eta_j$, $10\sum_j r_j$ for $\omega_9$, and $1 + \tau\sum_j \eta_j r_j$ for $\omega_{10}$. Follow Section 12.4's mandatory check by comparing `grad_schools(omega_test)` against central finite differences of step `1e-5` at `omega_test <- c(seq(-0.7, 0.7, length.out = 8), 0.8, 1.5)` in a 10-row tibble (`param`, `analytic`, `numeric`, `abs_diff`). Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what does Hamiltonian Monte Carlo add to a random-walk Metropolis step?
 
 ```{r}
 #| label: hamiltonian-monte-carlo-in-r-5
 #| echo: false
 learnr2::question(
-  "Replace the 60-draw path plot chunk with a chunk defining lp_schools(omega) and grad_schools(omega) on omega = (eta_1..8, mu / 10, log_tau), and compare grad_schools(omega_test) against central finite differences of step 1e-5 at omega_test <- c(seq(-0.7, 0.7, length.out = 8), 0.8, 1.5) in a 10-row tibble with columns param, analytic, numeric, and abs_diff. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what does Hamiltonian Monte Carlo add to a random-walk Metropolis step?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+HMC gives the parameters a random momentum and uses the gradient of the log posterior to move them along a long trajectory. That lets it travel far across the posterior and still be accepted most of the time.
+
+###
+
+Each leapfrog step costs one gradient evaluation, so an HMC iteration with 20 steps costs about 20 times as much as a Metropolis step. HMC pays off when its effective draws grow faster than that cost.
+
+### Exercise 6
+
+Now apply HMC to the non-centered eight-schools model (Section 12.5), on ten coordinates: the eight $\eta_j$, $\mu / 10$, and $\log \tau$. Replace the path plot with a chunk that defines `lp_schools()` and its analytic gradient `grad_schools()`. Check the gradient against central finite differences at `omega_test <- c(seq(-0.7, 0.7, length.out = 8), 0.8, 1.5)`. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: hamiltonian-monte-carlo-in-r-6
+#| echo: false
+learnr2::question(
+  "Now apply HMC to the non-centered eight-schools model (Section 12.5), on ten coordinates: the eight eta_j, mu / 10, and log tau. Replace the path plot with a chunk that defines lp_schools() and its analytic gradient grad_schools(). Check the gradient against central finite differences at omega_test <- c(seq(-0.7, 0.7, length.out = 8), 0.8, 1.5). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -935,7 +963,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: hamiltonian-monte-carlo-in-r-5-answer
+#| label: hamiltonian-monte-carlo-in-r-6-answer
 #| echo: true
 lp_schools <- function(omega) {
   eta <- omega[1:8]
@@ -969,19 +997,19 @@ tibble(
 
 ###
 
-All ten partial derivatives match to at least ten decimal places, with the largest gap `3.13e-11` on `log_tau` (confirming the $+1$ from the Jacobian $\log \tau$ and the chain-rule factor $\tau$). Finite differences need $2d = 20$ log-posterior evaluations per gradient step, so Section 12.4 uses them once to verify the calculus and then runs HMC with the analytic function.
+All ten partial derivatives match the finite differences to about ten decimal places. A finite-difference gradient costs 20 log-posterior evaluations, so we use it only once, to check the calculus.
 
-### Exercise 6
+### Exercise 7
 
-Keep `lp_schools()` and `grad_schools()` in their chunk and delete the gradient check below them. Start a new chunk that runs 1,500 iterations from `c(rep(0, 8), 0.8, 1.5)` (keeping `iter > 300`, 1,200 post-warmup draws) of 10D random-walk Metropolis (`rwm_step()` with `scale = 0.60`, `set.seed(1)`) against HMC (`hmc_step()` with `eps = 0.25` and `L` drawn at each iteration via `sample.int(20L, 1L)` as in Section 12.5, `set.seed(1)`). Save the reconstructed draws (`sampler`, `iter`, `theta_A`, `mu`, `log_tau`, `tau`, `accept`) as `schools_hmc`, and summarize `accept`, `ess_basic()` of `theta_A`, `mu`, and `log_tau`, `median(theta_A)`, and `median(tau)` by `sampler`. Render.
+Strip the gradient check. In a new chunk, with the seed set to 1 before each, run 1,500 iterations from `c(rep(0, 8), 0.8, 1.5)` of Metropolis with `scale = 0.60` and of HMC with `eps = 0.25` and `L` drawn from 1 to 20 at each iteration. Keep the last 1,200 as `schools_hmc`, and compare acceptance, effective sample sizes, and medians. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: hamiltonian-monte-carlo-in-r-6
+#| label: hamiltonian-monte-carlo-in-r-7
 #| echo: false
 learnr2::question(
-  "Keep lp_schools() and grad_schools() in their chunk and delete the gradient check. Start a new chunk that runs 1,500 steps of rwm_step(scale = 0.60) with set.seed(1) and 1,500 steps of hmc_step(eps = 0.25, L = sample.int(20L, 1L)) with set.seed(1) from c(rep(0, 8), 0.8, 1.5), saves post-warmup (iter > 300) draws in schools_hmc with reconstructed mu, tau, and theta_A, and summarizes accept, ess_basic() of theta_A, mu, and log_tau, median(theta_A), and median(tau) by sampler. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Strip the gradient check. In a new chunk, with the seed set to 1 before each, run 1,500 iterations from c(rep(0, 8), 0.8, 1.5) of Metropolis with scale = 0.60 and of HMC with eps = 0.25 and L drawn from 1 to 20 at each iteration. Keep the last 1,200 as schools_hmc, and compare acceptance, effective sample sizes, and medians. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -990,7 +1018,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: hamiltonian-monte-carlo-in-r-6-answer
+#| label: hamiltonian-monte-carlo-in-r-7-answer
 #| echo: true
 set.seed(1)
 w_r <- c(rep(0, 8), 0.8, 1.5)
@@ -1038,7 +1066,7 @@ schools_hmc |>
 
 ###
 
-Tuned 10D Metropolis (`accept = 0.233`) manages only `14.0` effective draws of `log_tau` and underestimates `median_tau` at `3.97`, while HMC (`accept = 0.928`) lifts `ess_log_tau` 16-fold to `227` and `ess_mu` to `577`, recovering `median_theta_A = 10.7` and `median_tau = 5.52`. Section 12.6 explains how Stan automates the log-posterior, reverse-mode differentiation, and trajectory length from a six-line model block:
+Tuned Metropolis gets only 14.0 effective draws of $\log \tau$, while HMC gets 227. Stan does the same work from a short model block, computing the gradient itself:
 
 ```stan
 parameters { vector[8] eta; real mu; real<lower=0> tau; }
@@ -1049,17 +1077,17 @@ model {
 }
 ```
 
-### Exercise 7
+### Exercise 8
 
-Replace the summary at the end of the `schools_hmc` chunk with code that filters `schools_hmc` to `sampler == "HMC"`, pivots `theta_A`, `mu`, and `tau` longer with **[tidyr](https://tidyr.tidyverse.org/)** (`pivot_longer()`), and uses `reframe()` to report each parameter's posterior median and central 50% and 95% intervals. Render.
+Replace the summary with the posterior median and 50% and 95% intervals of $\theta_A$, $\mu$, and $\tau$ from the HMC draws. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: hamiltonian-monte-carlo-in-r-7
+#| label: hamiltonian-monte-carlo-in-r-8
 #| echo: false
 learnr2::question(
-  "Replace the summary at the end of the schools_hmc chunk with code that filters schools_hmc to sampler == \"HMC\", pivots theta_A, mu, and tau longer into parameter and value, and uses reframe() to compute the median and central 50% and 95% intervals by parameter. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the summary with the posterior median and 50% and 95% intervals of theta_A, mu, and tau from the HMC draws. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1068,7 +1096,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: hamiltonian-monte-carlo-in-r-7-answer
+#| label: hamiltonian-monte-carlo-in-r-8-answer
 #| echo: true
 schools_hmc |>
   filter(sampler == "HMC") |>
@@ -1084,21 +1112,19 @@ schools_hmc |>
 
 ###
 
-From 1,200 plain-R leapfrog draws, `theta_A` has median `10.7` with 95% interval `[-2.27, 32.8]`, `mu` has median `7.66` (`[-4.70, 18.0]`), and `tau` has median `5.52` (`[0.273, 23.5]`), matching Chapter 5's exact hierarchical intervals (`10.4` and `[-2.03, 31.3]` for school A). Randomizing `L` between 1 and 20 kept trajectories from looping back onto their starting point while sweeping all ten dimensions together.
+School A's median is 10.7, with a 95% interval from -2.27 to 32.8, close to Chapter 5's exact answer. Drawing `L` at random keeps trajectories from looping back to where they started.
 
-### Exercise 8
+### Exercise 9
 
-How systematically does correlation widen the gap between random-walk Metropolis and HMC? In a 10-dimensional normal target $\Sigma_{jk} = \rho^{|j - k|}$, as $\rho$ grows toward 1 the narrowest cross-section shrinks like $\sqrt{(1 - \rho)/(1 + \rho)}$ while the diagonal ridge stretches like $\sqrt{(1 + \rho)/(1 - \rho)}$.
-
-Start a new chunk that sets the seed to 1 and loops over `rhos <- c(0, 0.3, 0.6, 0.8, 0.9)` using **[purrr](https://purrr.tidyverse.org/)** (`map()`), simulating `S_b <- 1200` stationary draws (starting from a single Cholesky draw `as.numeric(t(chol(Sigma)) %*% rnorm(10))`) for both `"random-walk Metropolis"` with `scale = (2.38 / sqrt(10)) * sqrt(1 - rho^2)` and `"Hamiltonian Monte Carlo"` with `eps0 = 0.55 * sqrt((1 - rho) / (1 + rho))` and `L` drawn from `sample.int(2L * L0, 1L)` where `L0 = max(3L, round(1.8 * sqrt((1 + rho) / (1 - rho)) / eps0))`. Save `corr_bench` with `rho`, `sampler`, `accept`, mean coordinate lag-1 autocorrelation `acf1`, mean coordinate `ess` (`ess_basic()`), total density/gradient `evals` (`S_b` for Metropolis, sum of `L_s` for HMC), and `ess_per_eval = ess / evals`, and print `corr_bench`. Render.
+Start a new chunk that, with the seed set to 1, compares Metropolis and HMC on 10-dimensional normal targets with correlation $\rho^{|j-k|}$, for $\rho$ of 0, 0.3, 0.6, 0.8, and 0.9, with 1,200 draws each and step sizes scaled to the correlation. Save `corr_bench` with the acceptance rate, autocorrelation, effective sample size, evaluations, and effective draws per evaluation, and print it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: hamiltonian-monte-carlo-in-r-8
+#| label: hamiltonian-monte-carlo-in-r-9
 #| echo: false
 learnr2::question(
-  "Start a new chunk that sets the seed to 1 and builds corr_bench across rhos <- c(0, 0.3, 0.6, 0.8, 0.9) for S_b <- 1200 stationary draws of the 10D AR(1) normal target, comparing \"random-walk Metropolis\" (scale = (2.38 / sqrt(10)) * sqrt(1 - rho^2)) and \"Hamiltonian Monte Carlo\" (eps0 = 0.55 * sqrt((1 - rho) / (1 + rho)), L_s = sample.int(2L * L0, 1L) with L0 = max(3L, round(1.8 * sqrt((1 + rho) / (1 - rho)) / eps0))). Record rho, sampler, accept, mean coordinate acf1, mean coordinate ess (ess_basic()), evals, and ess_per_eval, and print corr_bench. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that, with the seed set to 1, compares Metropolis and HMC on 10-dimensional normal targets with correlation rho^{|j-k|}, for rho of 0, 0.3, 0.6, 0.8, and 0.9, with 1,200 draws each and step sizes scaled to the correlation. Save corr_bench with the acceptance rate, autocorrelation, effective sample size, evaluations, and effective draws per evaluation, and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1107,7 +1133,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: hamiltonian-monte-carlo-in-r-8-answer
+#| label: hamiltonian-monte-carlo-in-r-9-answer
 #| echo: true
 rhos <- c(0, 0.3, 0.6, 0.8, 0.9)
 S_b <- 1200
@@ -1171,21 +1197,23 @@ corr_bench <- map(rhos, \(rho) {
 corr_bench
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-As $\rho$ rises from `0` to `0.9`, random-walk Metropolis drops monotonically from `41.1` effective draws (`ess_per_eval = 0.0343`) to `1.52` (`0.00127`). HMC stays above `1,160` effective draws at every correlation and beats the raw sample size `S_b = 1,200` at $\rho = 0, 0.3, 0.6$ (`1,536`, `1,310`, and `1,412`) because half-orbit trajectories induce negative lag-1 autocorrelation (`-0.132` to `-0.107`).
+As $\rho$ rises from 0 to 0.9, Metropolis falls from 41.1 effective draws to 1.52. HMC stays above 1,160 at every correlation.
 
-### Exercise 9
+### Exercise 10
 
-Delete the line that prints `corr_bench` so that the chunk only builds it. Start a new chunk that pivots `corr_bench` wider on `sampler` for `ess` and `ess_per_eval` and computes `ess_ratio` (HMC effective draws divided by Metropolis effective draws) and `eval_ratio` (HMC `ess_per_eval` divided by Metropolis `ess_per_eval`) at each `rho`. Render.
+Strip the printing so the chunk only builds `corr_bench`. In a new chunk, show at each $\rho$ how many times as many effective draws HMC gets as Metropolis, per iteration and per evaluation. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: hamiltonian-monte-carlo-in-r-9
+#| label: hamiltonian-monte-carlo-in-r-10
 #| echo: false
 learnr2::question(
-  "Delete the line that prints corr_bench so that the chunk only builds it. Start a new chunk that pivots corr_bench wider on sampler for ess and ess_per_eval and computes ess_ratio and eval_ratio (HMC divided by random-walk Metropolis) at each rho. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Strip the printing so the chunk only builds corr_bench. In a new chunk, show at each rho how many times as many effective draws HMC gets as Metropolis, per iteration and per evaluation. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1194,7 +1222,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: hamiltonian-monte-carlo-in-r-9-answer
+#| label: hamiltonian-monte-carlo-in-r-10-answer
 #| echo: true
 corr_bench |>
   select(rho, sampler, ess, ess_per_eval) |>
@@ -1209,46 +1237,11 @@ corr_bench |>
 
 ###
 
-Per saved iteration, HMC's lead grows from `37.4` times as many effective draws at $\rho = 0$ to `762` times as many at $\rho = 0.9$. Even after charging HMC for every leapfrog gradient step (`74,960` evaluations at $\rho = 0.9$ versus `1,200` for Metropolis), `eval_ratio` is `10.8` at $\rho = 0$ and rises back to `12.2` at $\rho = 0.9$, because coherent travel distance scales linearly with $L$ while random-walk diffusion scales only with $\sqrt{L}$.
-
-### Exercise 10
-
-Replace that ratio table with a line-and-point plot of `ess` against `rho` from `corr_bench`, colored by `sampler`, with a dashed horizontal line at `1200`, the raw number of draws $S$. Render.
-
-Take a screenshot of the plot in your rendered page and paste it below.
-
-```{r}
-#| label: hamiltonian-monte-carlo-in-r-10
-#| echo: false
-learnr2::question(
-  "Replace that ratio table with a plot of ess against rho from corr_bench, using geom_line(), geom_point(size = 2.5), color = sampler, and a dashed horizontal line at 1200. Render. Take a screenshot of the plot in your rendered page and paste it below.",
-  type = "reflection",
-  allow_image = TRUE,
-  allow_text = FALSE,
-  show_text = FALSE
-)
-```
-
-###
-
-```{r}
-#| label: hamiltonian-monte-carlo-in-r-10-answer
-#| echo: true
-#| fig-alt: "Line chart of effective sample size ess on the y-axis from 0 to over 1,500 against correlation rho from 0 to 0.9 on the x-axis, with one curve for Hamiltonian Monte Carlo and one for random-walk Metropolis, plus a dashed horizontal line at 1,200. Hamiltonian Monte Carlo stays between 1,161 and 1,536, sitting above the 1,200 line for rho up to 0.6, while random-walk Metropolis hugs the bottom below 42 and drops near zero at 0.9."
-corr_bench |>
-  ggplot(aes(x = rho, y = ess, color = sampler)) +
-  geom_hline(yintercept = 1200, linetype = "dashed") +
-  geom_line() +
-  geom_point(size = 2.5)
-```
-
-###
-
-Independent Monte Carlo draws cannot exceed the dashed line at $S = 1,200$ in expectation, yet HMC sits above `1,200` from $\rho = 0$ through $\rho = 0.6$ because negative lag-1 autocorrelation makes consecutive draws antithetic. Random-walk Metropolis starts at `41.1` even when all ten coordinates are uncorrelated ($\rho = 0$) and collapses to `1.52` at $\rho = 0.9$.
+Per iteration, HMC's lead grows from 37.4 times at $\rho$ = 0 to 762 times at 0.9. Charged for every gradient step, HMC still gets 12.2 times as many effective draws per evaluation at 0.9.
 
 ### Exercise 11
 
-Improve the plot. Capitalize `"Random-walk Metropolis"` in `sampler`, format y-axis ticks with commas via `scales::label_comma()`, label the dashed line `"Independent-sample benchmark (S = 1,200)"` with `annotate()`, and apply `theme_minimal()`. Add a Title Case title, a takeaway subtitle, human-readable axis labels, a legend title, and a source caption. Render.
+Replace that table with a line-and-point plot of effective sample size against $\rho$, colored by sampler, with a dashed line at the 1,200 raw draws. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1256,7 +1249,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: hamiltonian-monte-carlo-in-r-11
 #| echo: false
 learnr2::question(
-  "Improve the plot. Recode \"random-walk Metropolis\" to \"Random-walk Metropolis\", format the y-axis with scales::label_comma(), annotate the dashed line at 1,200, and add theme_minimal(), a Title Case title, a takeaway subtitle, axis labels, a legend title, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace that table with a line-and-point plot of effective sample size against rho, colored by sampler, with a dashed line at the 1,200 raw draws. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1268,6 +1261,41 @@ learnr2::question(
 
 ```{r}
 #| label: hamiltonian-monte-carlo-in-r-11-answer
+#| echo: true
+#| fig-alt: "Line chart of effective sample size ess on the y-axis from 0 to over 1,500 against correlation rho from 0 to 0.9 on the x-axis, with one curve for Hamiltonian Monte Carlo and one for random-walk Metropolis, plus a dashed horizontal line at 1,200. Hamiltonian Monte Carlo stays between 1,161 and 1,536, sitting above the 1,200 line for rho up to 0.6, while random-walk Metropolis hugs the bottom below 42 and drops near zero at 0.9."
+corr_bench |>
+  ggplot(aes(x = rho, y = ess, color = sampler)) +
+  geom_hline(yintercept = 1200, linetype = "dashed") +
+  geom_line() +
+  geom_point(size = 2.5)
+```
+
+###
+
+HMC sits above the dashed line from $\rho$ = 0 to 0.6, because negative autocorrelation makes consecutive draws partly cancel. Independent draws could not beat the line on average.
+
+### Exercise 12
+
+Improve the plot. Clean up the sampler names, put commas in the y-axis numbers, and label the dashed line. Add a title, a subtitle that states the main finding, axis labels, a legend title, and a source caption. Use a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: hamiltonian-monte-carlo-in-r-12
+#| echo: false
+learnr2::question(
+  "Improve the plot. Clean up the sampler names, put commas in the y-axis numbers, and label the dashed line. Add a title, a subtitle that states the main finding, axis labels, a legend title, and a source caption. Use a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: hamiltonian-monte-carlo-in-r-12-answer
 #| echo: true
 #| fig-alt: "Line chart of mean coordinate effective sample size from 0 to 1,536 against autoregressive correlation rho from 0 to 0.9 on a 10-dimensional normal target, comparing Hamiltonian Monte Carlo and Random-walk Metropolis against a dashed benchmark at S = 1,200 raw draws. Hamiltonian Monte Carlo stays near or above 1,200 across all correlations (1,536 at rho = 0 and 1,161 at rho = 0.9), while Random-walk Metropolis falls from 41 to 1.5."
 corr_bench |>
@@ -1303,11 +1331,36 @@ corr_bench |>
 
 ###
 
-In our benchmark we grew `L0` with $\rho$ by hand using the known correlation, which we do not know before fitting a real model. Section 12.4's *no-U-turn sampler* (NUTS), the default engine in Stan, removes that hand-tuning by extending the leapfrog trajectory forward and backward in a balanced binary tree until the momentum turns back toward the starting point.
+Our benchmark grew the trajectory length with $\rho$ by hand, which a real model does not allow. Section 12.4's *no-U-turn sampler* (NUTS), the default in Stan, sets it automatically by extending the trajectory until it starts to turn back.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: hamiltonian-monte-carlo-in-r-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the effective sample size from 1,200 draws against the correlation $\rho$, for random-walk Metropolis and HMC. HMC stays above 1,160 everywhere and above the 1,200 benchmark at low correlation, while Metropolis falls from 41.1 to 1.52.
+
+###
+
+The gap grows with correlation because Metropolis must shrink its steps to fit the narrowest direction. HMC's momentum carries it along the long direction instead.
 
 ## Summary
 
-This tutorial covered Chapter 12: Computationally Efficient Markov Chain Simulation from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how reparameterizing a hierarchical model with auxiliary variables breaks the funnel dependence that traps Gibbs and Metropolis samplers near zero variance, how optimal random-walk Metropolis step sizes scale with dimension and correlation, and how Hamiltonian Monte Carlo uses gradients and leapfrog dynamics to cross correlated posteriors in single trajectories.
+This tutorial covered Chapter 12: Computationally Efficient Markov Chain Simulation from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how a non-centered parameterization frees a hierarchical sampler from Neal's funnel, and how Hamiltonian Monte Carlo uses gradients to move quickly through correlated posteriors.
 
 For a deeper visual and mathematical introduction to leapfrog integration and Hamiltonian dynamics for statisticians, read Radford Neal's "[MCMC Using Hamiltonian Dynamics](https://arxiv.org/abs/1206.1901)," in the *Handbook of Markov Chain Monte Carlo*. For the adaptive trajectory algorithm built on top of HMC and used in Stan, read Matthew Hoffman and Andrew Gelman's "[The No-U-Turn Sampler: Adaptively Setting Path Lengths in Hamiltonian Monte Carlo](https://jmlr.org/papers/v15/hoffman14a.html)," in the *Journal of Machine Learning Research*.
 
@@ -1335,7 +1388,7 @@ https://github.com/your-github-username/efficient-mcmc/blob/main/analysis.qmd
 
 ###
 
-Chapter 12's two themes work together in modern Bayesian workflow, not as rivals. Even Hamiltonian Monte Carlo struggles inside Neal's centered funnel because no single leapfrog step size $\epsilon$ fits both the wide mouth and the razor-thin neck, which is why Stan models still use the non-centered parameterization from Topic 1.
+The two halves of Chapter 12 work together. Even HMC struggles in a centered funnel, since no single step size fits both the wide mouth and the narrow neck, so Stan models still use the non-centered form.
 
 ### Exercise 2
 
@@ -1365,7 +1418,7 @@ https://your-github-username.github.io/efficient-mcmc/
 
 ###
 
-Discrete parameters have no gradient with respect to $\theta$, so Hamiltonian dynamics cannot update them directly. Section 12.4 notes that models with discrete latent indicators either marginalize the discrete states out of the log-posterior—Stan's approach in finite mixture and hidden Markov models—or alternate HMC steps on continuous blocks with Gibbs or Metropolis steps on discrete ones.
+Discrete parameters have no gradient, so HMC cannot update them directly. Stan instead sums the discrete states out of the log posterior, as in finite mixture models.
 
 ## Your Answers
 

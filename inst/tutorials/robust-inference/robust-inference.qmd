@@ -35,7 +35,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 17: Models for Robust Inference from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how to replace fragile normal assumptions with heavy-tailed Student-$t$ distributions written as latent scale mixtures of normals, how to fit those mixtures by Gibbs and Metropolis sampling so extreme values are smoothly downweighted instead of deleted by hand, and how to test sensitivity across degrees of freedom in a hierarchical model.
+This tutorial covers Chapter 17: Models for Robust Inference from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will replace normal models with heavy-tailed Student-$t$ models, first for Newcomb's speed-of-light measurements and then for the population of the eight schools, and see when the choice matters. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -73,11 +73,11 @@ analysis_files
 
 ###
 
-Normal likelihoods and priors have thin exponential tails, so a single extreme data point or group effect forces the shared variance up and distorts estimates across the entire model. Expanding the model to a heavier-tailed family keeps every observation exchangeable while letting unusual values carry high variance of their own.
+Normal distributions have thin tails, so a single extreme value can force the shared variance up and distort every estimate in the model. A heavier-tailed model lets an unusual value carry a large variance of its own.
 
 ### Exercise 2
 
-Add a chunk to `analysis.qmd` that loads **[tidyverse](https://www.tidyverse.org/)**, with `#| message: false` so startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
+Add a chunk to `analysis.qmd` that loads the **[tidyverse](https://www.tidyverse.org/)**, with `#| message: false` so the startup messages stay out of the rendered page. Add `execute: echo: false` to the YAML header. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -85,7 +85,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: introduction-2
 #| echo: false
 learnr2::question(
-  "Add a chunk to analysis.qmd that loads tidyverse, with #| message: false so startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a chunk to analysis.qmd that loads the tidyverse, with #| message: false so the startup messages stay out of the rendered page. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -100,7 +100,7 @@ library(tidyverse)
 
 ###
 
-Every model in this tutorial is a short loop in base R, summarized with **[dplyr](https://dplyr.tidyverse.org/)** and **[tidyr](https://tidyr.tidyverse.org/)** and plotted with **[ggplot2](https://ggplot2.tidyverse.org/)**. Packages such as **[brms](https://paulbuerkner.com/brms/)** fit Student-$t$ models through [Stan](https://mc-stan.org/), and building the scale-mixture sampler directly makes each observation's latent weight visible.
+Every model here is a short loop in base R, summarized with **[dplyr](https://dplyr.tidyverse.org/)** and **[tidyr](https://tidyr.tidyverse.org/)** and plotted with **[ggplot2](https://ggplot2.tidyverse.org/)**. **[brms](https://paulbuerkner.com/brms/)** fits Student-$t$ models through [Stan](https://mc-stan.org/), but writing the sampler yourself makes each observation's latent weight visible.
 
 ### Exercise 3
 
@@ -130,21 +130,15 @@ light.csv
 
 ###
 
-`light.csv` holds Simon Newcomb's 66 travel-time measurements of light from 1882, recorded as nanoseconds minus 24,800. Chapter 3 showed that a normal model on all 66 rows is stretched by two extreme negative values, -44 and -2, yet dropping points by hand abandons a unified probability model.
+`light.csv` holds Simon Newcomb's 66 travel-time measurements of light from 1882, recorded as nanoseconds minus 24,800. Two extreme values, -44 and -2, stretch a normal model, and Chapter 3 could only drop them by hand.
 
 ## Student-t scale mixtures on Newcomb's measurements
 
-A Student-$t$ distribution $t_\nu(\mu, \sigma^2)$ with center $\mu$, scale $\sigma$, and degrees of freedom $\nu > 0$ can be written as a normal mixture in which each observation $y_i$ draws its own latent variance $V_i$:
-
-$$
-y_i \mid \mu, V_i \sim \text{N}(\mu, V_i), \qquad V_i \mid \nu, \sigma^2 \sim \text{Inv-}\chi^2(\nu, \sigma^2)
-$$
-
-Integrating $V_i$ out recovers $y_i \sim t_\nu(\mu, \sigma^2)$, which approaches the Cauchy distribution as $\nu \to 1$ and the normal distribution as $\nu \to \infty$. Keeping $V_1, \dots, V_n$ inside the sampler turns a nonconjugate likelihood into conjugate normal and gamma updates.
+A Student-$t$ distribution is a mixture of normals in which each observation $y_i$ has its own latent variance $V_i$. Keeping the $V_i$ in the sampler turns a hard likelihood into simple normal and gamma updates, and a measurement with a large $V_i$ counts for little.
 
 ### Exercise 1
 
-Start a new chunk that reads `data/light.csv` into `light`, keeping the column-type message out of the rendered page. Summarize `deviation` into its count `n`, `mean`, `sd`, `median`, interquartile range `iqr` (`IQR()`), and `far_share`, the proportion of rows where `abs(deviation - median)` exceeds `1.5 * iqr`. Render.
+Start a new chunk that reads `data/light.csv` into `light`, without the message about column types. Summarize `deviation`: its count, mean, standard deviation, median, interquartile range, and the share of measurements more than 1.5 interquartile ranges from the median. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -152,7 +146,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: student-t-scale-mixtures-on-newcombs-measurements-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk that reads data/light.csv into light, keeping the column-type message out of the rendered page. Summarize deviation into its count n, mean, sd, median, interquartile range iqr (IQR()), and far_share, the proportion of rows where abs(deviation - median) exceeds 1.5 * iqr. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that reads data/light.csv into light, without the message about column types. Summarize deviation: its count, mean, standard deviation, median, interquartile range, and the share of measurements more than 1.5 interquartile ranges from the median. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -176,11 +170,11 @@ light |>
 
 ###
 
-In a true normal distribution, less than 1% of draws fall more than 1.5 interquartile ranges from the median, and the standard deviation equals `iqr / 1.35`, about 5.0 here. Instead, 9.09% of Newcomb's 66 measurements cross that threshold, and the sample standard deviation of 10.7 is more than double 5.0.
+Here 9.09% of the measurements fall that far from the median. The standard deviation, 10.7, is about twice the 5.0 that the interquartile range implies for a normal distribution.
 
 ### Exercise 2
 
-Delete the summary so that the chunk only reads `light`. Start a new chunk for the Chapter 3 normal baseline on all 66 rows. Set the seed to 1. From `n`, `y_bar = mean(deviation)`, and `s2 = var(deviation)`, draw 5,000 rows into `norm_draws` with `sigma2 = (n - 1) * s2 / rchisq(5000, df = n - 1)`, `mu = rnorm(5000, mean = y_bar, sd = sqrt(sigma2 / n))`, and predictive draw `y_tilde = rnorm(5000, mean = mu, sd = sqrt(sigma2))`. Reshape `mu` and `y_tilde` and print their medians and central 50% and 95% intervals. Render.
+Delete the summary. Start a new chunk that sets the seed to 1 and draws 5,000 simulations from Chapter 3's normal model on all 66 measurements: $\sigma^2$, $\mu$, and a predicted measurement. Save them as `norm_draws`. Show the median and 50% and 95% intervals of $\mu$ and of the prediction. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -188,7 +182,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: student-t-scale-mixtures-on-newcombs-measurements-2
 #| echo: false
 learnr2::question(
-  "Delete the summary so that the chunk only reads light. Start a new chunk for the Chapter 3 normal baseline on all 66 rows. Set the seed to 1. From n, y_bar = mean(deviation), and s2 = var(deviation), draw 5,000 rows into norm_draws with sigma2 = (n - 1) * s2 / rchisq(5000, df = n - 1), mu = rnorm(5000, mean = y_bar, sd = sqrt(sigma2 / n)), and predictive draw y_tilde = rnorm(5000, mean = mu, sd = sqrt(sigma2)). Reshape mu and y_tilde and print their medians and central 50% and 95% intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the summary. Start a new chunk that sets the seed to 1 and draws 5,000 simulations from Chapter 3's normal model on all 66 measurements: sigma^2, mu, and a predicted measurement. Save them as norm_draws. Show the median and 50% and 95% intervals of mu and of the prediction. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -217,11 +211,11 @@ norm_draws |>
 
 ###
 
-Under the normal model, $\mu$ centers at 26.2 with a 95% interval from 23.6 to 28.8, a span of 5.15 nanoseconds. Meanwhile, the 50% predictive interval for $\tilde{y}$, from 18.6 to 33.1, spans 14.4 nanoseconds—more than twice the data's interquartile range of 6.75—while its 95% lower bound of 5.18 still misses -2 and -44 completely.
+Under the normal model, the 95% interval for $\mu$ is 5.15 nanoseconds wide. The 50% predictive interval spans 14.4, more than twice the data's interquartile range, yet the 95% predictive interval still misses -2 and -44.
 
 ### Exercise 3
 
-Section 17.3 asks whether we can reweight those 5,000 normal draws to approximate a $t_\nu$ model without running a new sampler. Delete the summary lines so the chunk only creates `norm_draws`. Start a new chunk using `map_dbl()` and `map2_dbl()` from **[purrr](https://purrr.tidyverse.org/)** over `nu = c(2, 4, 8, 16, 32)`. For each `nu`, compute each draw's log importance ratio $\sum_{i=1}^{66} [\log t_\nu(y_i \mid \mu, \sigma^2) - \log \text{N}(y_i \mid \mu, \sigma^2)]$, recalling that $t_\nu(y_i \mid \mu, \sigma^2) = \sigma^{-1} t_\nu((y_i - \mu)/\sigma)$, normalize the weights to sum to 1, and report the effective sample size `1 / sum(w^2)`. Render.
+Delete the summary. Start a new chunk that reweights the 5,000 normal draws toward a $t_\nu$ model, for $\nu$ of 2, 4, 8, 16, and 32, and reports the effective sample size of the weights for each. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -229,7 +223,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: student-t-scale-mixtures-on-newcombs-measurements-3
 #| echo: false
 learnr2::question(
-  "Section 17.3 asks whether we can reweight those 5,000 normal draws to approximate a t_nu model without running a new sampler. Delete the summary lines so the chunk only creates norm_draws. Start a new chunk using map_dbl() and map2_dbl() from purrr over nu = c(2, 4, 8, 16, 32). For each nu, compute each draw's log importance ratio summed over all 66 observations, recalling that the scaled t density divides dt((y - mu) / s, df = nu) by s, normalize the weights to sum to 1, and report the effective sample size 1 / sum(w^2). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the summary. Start a new chunk that reweights the 5,000 normal draws toward a t model, for nu of 2, 4, 8, 16, and 32, and reports the effective sample size of the weights for each. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -257,21 +251,11 @@ tibble(nu = c(2, 4, 8, 16, 32)) |>
 
 ###
 
-Out of 5,000 normal draws, reweighting to $t_4$ leaves an effective sample size of just 6.93 draws, and even $t_{32}$ leaves only 19.2. Almost every normal draw sits near $\sigma \approx 10.8$, far above the $t_\nu$ posterior's scale, so importance resampling collapses and Markov chain simulation is required.
+Reweighting to $t_4$ leaves an effective sample size of just 6.93 of 5,000 draws. The normal draws put $\sigma$ far above the scale of the $t_\nu$ posterior, so importance sampling fails and a Markov chain is needed.
 
 ### Exercise 4
 
-With a flat prior $p(\mu, \log \sigma) \propto 1$ and fixed $\nu$, the latent-variance representation yields three exact Gibbs updates at each iteration:
-
-$$
-\begin{aligned}
-V_i \mid \mu, \sigma^2, \nu, y &\sim \text{Inv-}\chi^2\!\left(\nu + 1, \frac{\nu \sigma^2 + (y_i - \mu)^2}{\nu + 1}\right) \\
-\mu \mid V, y &\sim \text{N}\!\left(\frac{\sum_{i=1}^n y_i / V_i}{\sum_{i=1}^n 1 / V_i}, \frac{1}{\sum_{i=1}^n 1 / V_i}\right) \\
-\sigma^2 \mid V, \nu &\sim \text{Gamma}\!\left(\frac{n\nu}{2}, \frac{\nu}{2} \sum_{i=1}^n \frac{1}{V_i}\right)
-\end{aligned}
-$$
-
-Replace the importance-weight chunk with a function `fit_t_fixed(y, nu, n_iter = 5500, burn = 500)` initialized at `mu = median(y)` and `sigma2 = mad(y)^2` that returns a tibble of post-burn-in draws `mu` and `sigma`. Set the seed to 1, run `t4_draws <- fit_t_fixed(light$deviation, nu = 4)`, and summarize `mu` and `sigma` by their medians and central 50% and 95% intervals. Render.
+Replace the reweighting chunk with a Gibbs sampler for the $t_4$ model, under a flat prior, that updates each $V_i$, then $\mu$, then $\sigma^2$. Set the seed to 1, run 5,500 iterations, and keep the last 5,000. Show the median and 50% and 95% intervals of $\mu$ and $\sigma$. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -279,7 +263,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: student-t-scale-mixtures-on-newcombs-measurements-4
 #| echo: false
 learnr2::question(
-  "Replace the importance-weight chunk with a function fit_t_fixed(y, nu, n_iter = 5500, burn = 500) initialized at mu = median(y) and sigma2 = mad(y)^2 that runs the three Gibbs updates for V_i, mu, and sigma2 and returns a tibble of post-burn-in draws mu and sigma. Set the seed to 1, run t4_draws <- fit_t_fixed(light$deviation, nu = 4), and summarize mu and sigma by their medians and central 50% and 95% intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the reweighting chunk with a Gibbs sampler for the t4 model, under a flat prior, that updates each V_i, then mu, then sigma^2. Set the seed to 1, run 5,500 iterations, and keep the last 5,000. Show the median and 50% and 95% intervals of mu and sigma. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -320,13 +304,11 @@ t4_draws |>
 
 ###
 
-Switching from normal errors to $t_4$ on all 66 rows shifts the median of $\mu$ from 26.2 up to 27.5 and narrows its 95% interval from [23.6, 28.8] to [26.2, 28.8], half as wide. The scale parameter $\sigma$ drops to a median of 4.58 because the two negative outliers no longer inflate the scale of the central mound.
+Switching to $t_4$ moves the median of $\mu$ from 26.2 to 27.5 and halves its 95% interval. The scale $\sigma$ falls to 4.58, because the two outliers no longer inflate it.
 
 ### Exercise 5
 
-With 66 observations, the data can estimate the tail thickness $\nu$ instead of fixing $\nu = 4$. Following Section 17.4, parameterize the shape by $1/\nu \in (0, 1]$ with a uniform prior on $(0, 1]$, spanning from the normal limit near 0 to the Cauchy at 1.
-
-Start a new chunk defining `fit_t_gibbs(y, n_iter = 5500, burn = 500)` initialized with `inv_nu = 0.25`. Before drawing `V` at each iteration, propose `prop = inv_nu + rnorm(1, mean = 0, sd = 0.15)` and accept it inside `(0, 1]` using the Student-$t$ log-likelihood ratio of `z = (y - mu) / sqrt(sigma2)` at `df = 1 / prop` versus `df = 1 / inv_nu`. Return a list with `draws` (`mu`, `sigma`, `inv_nu`, `nu`) and matrix `V` of kept latent variances. Set the seed to 1, run `t_fit <- fit_t_gibbs(light$deviation)`, and print `t_fit$draws`. Render.
+Let the data estimate $\nu$. Start a new chunk with a sampler that adds a Metropolis step for $1/\nu$, with a uniform prior from 0 to 1 and a proposal standard deviation of 0.15, and that keeps the latent variances. Set the seed to 1, run 5,500 iterations, keep the last 5,000 as `t_fit`, and print its draws. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -334,7 +316,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: student-t-scale-mixtures-on-newcombs-measurements-5
 #| echo: false
 learnr2::question(
-  "Start a new chunk defining fit_t_gibbs(y, n_iter = 5500, burn = 500) initialized with inv_nu = 0.25. Before drawing V at each iteration, propose prop = inv_nu + rnorm(1, mean = 0, sd = 0.15) and accept it inside (0, 1] using the Student-t log-likelihood ratio of z = (y - mu) / sqrt(sigma2) at df = 1 / prop versus df = 1 / inv_nu. Return a list with draws (mu, sigma, inv_nu, nu) and matrix V of kept latent variances. Set the seed to 1, run t_fit <- fit_t_gibbs(light$deviation), and print t_fit$draws. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Let the data estimate nu. Start a new chunk with a sampler that adds a Metropolis step for 1/nu, with a uniform prior from 0 to 1 and a proposal standard deviation of 0.15, and that keeps the latent variances. Set the seed to 1, run 5,500 iterations, keep the last 5,000 as t_fit, and print its draws. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -382,13 +364,15 @@ t_fit <- fit_t_gibbs(light$deviation)
 t_fit$draws
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-Evaluating the Metropolis step on the marginal $t_\nu$ likelihood before drawing $V_1, \dots, V_n$ updates $(1/\nu, V)$ as a joint block, avoiding slow mixing between $\nu$ and the 66 latent variances. The chain accepts about two-thirds of its proposals and moves briskly between $\nu \approx 1.4$ and $\nu \approx 3.5$.
+A uniform prior on $1/\nu$ runs from the normal, near 0, to the Cauchy, at 1. Proposing $1/\nu$ from the marginal $t_\nu$ likelihood, before drawing the $V_i$, updates them as one block and avoids slow mixing.
 
 ### Exercise 6
 
-Replace the line that prints `t_fit$draws` with a summary of `mu`, `sigma`, `inv_nu`, and `nu` giving the median and central 50% and 95% intervals for each parameter. Render.
+Replace the printing of the draws with the median and central 50% and 95% intervals of each parameter. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -396,7 +380,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: student-t-scale-mixtures-on-newcombs-measurements-6
 #| echo: false
 learnr2::question(
-  "Replace the line that prints t_fit$draws with a summary of mu, sigma, inv_nu, and nu giving the median and central 50% and 95% intervals for each parameter. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the printing of the draws with the median and central 50% and 95% intervals of each parameter. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -452,11 +436,11 @@ t_fit$draws |>
 
 ###
 
-The 95% interval for $1/\nu$ runs from 0.267 to 0.861 ($\nu$ from 1.16 to 3.75, median 1.94), staying far away from the normal model at $1/\nu = 0$. A uniform prior on $1/\nu$ places half its prior probability on $\nu \in [1, 2]$, where the $t_\nu$ variance is infinite, yet $\mu$ stays pinned at a median of 27.4 with 95% interval [26.2, 28.6], matching fixed $t_4$ within a tenth of a nanosecond.
+The data put $\nu$ at a median of 1.94, far from the normal model. Yet the median of $\mu$, 27.4, is within a tenth of a nanosecond of the fixed $t_4$ fit.
 
 ### Exercise 7
 
-Delete the summary pipe so the chunk only creates `t_fit`. Start a new chunk to see how the latent variances $V_i$ treat individual measurements. Build a tibble with `obs = seq_len(nrow(light))`, `deviation = light$deviation`, `median_V = apply(t_fit$V, 2, median)`, and `rel_weight = median(median_V) / median_V`, which compares each observation's precision weight $1/V_i$ to a typical measurement. Show the 6 rows with the largest `median_V`. Render.
+Delete that summary, so the chunk only creates `t_fit`. Start a new chunk that shows each measurement's median latent variance and its weight relative to a typical measurement, for the 6 measurements with the largest variances. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -464,7 +448,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: student-t-scale-mixtures-on-newcombs-measurements-7
 #| echo: false
 learnr2::question(
-  "Delete the summary pipe so the chunk only creates t_fit. Start a new chunk to see how the latent variances V_i treat individual measurements. Build a tibble with obs = seq_len(nrow(light)), deviation = light$deviation, median_V = apply(t_fit$V, 2, median), and rel_weight = median(median_V) / median_V, which compares each observation's precision weight 1 / V_i to a typical measurement. Show the 6 rows with the largest median_V. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete that summary, so the chunk only creates t_fit. Start a new chunk that shows each measurement's median latent variance and its weight relative to a typical measurement, for the 6 measurements with the largest variances. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -485,11 +469,11 @@ tibble(obs = seq_len(nrow(light)),
 
 ###
 
-A typical measurement near 27 receives a median variance $V_i$ of 17.6, whereas row 6 (-44) receives 2,152 and row 10 (-2) receives 367—more than 120 times and 20 times larger. In the conditional update for $\mu$, those two points carry relative weights of 0.00820 and 0.0482, mirroring Section 17.5's iteratively reweighted least squares weights $(\nu + 1) / (\nu \sigma^2 + (y_i - \mu)^2)$ inside a full posterior.
+A typical measurement gets a median latent variance of 17.6, but -44 gets 2,152 and -2 gets 367. The model keeps both points but gives them very little weight in the estimate of $\mu$.
 
 ### Exercise 8
 
-Section 17.3 generates a posterior predictive draw $\tilde{y}$ from the Student-$t$ mixture in two steps: draw $V_{\text{new}} \sim \text{Inv-}\chi^2(\nu, \sigma^2)$ and then $\tilde{y} \sim \text{N}(\mu, V_{\text{new}})$. Replace that chunk with code that sets the seed to 1, simulates one `y_tilde` per row of `t_fit$draws`, stacks those predictions with `norm_draws`, and summarizes `median`, `iqr = IQR(y_tilde)`, 95% bounds `q2.5` and `q97.5`, and `prob_below_0 = mean(y_tilde < 0)` for each model. Render.
+Replace that chunk with one predicted measurement for each draw in `t_fit`, with the seed set to 1. Compare these predictions with the normal model's: the median, interquartile range, 95% interval, and chance of a negative value. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -497,7 +481,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: student-t-scale-mixtures-on-newcombs-measurements-8
 #| echo: false
 learnr2::question(
-  "Section 17.3 generates a posterior predictive draw y_tilde from the Student-t mixture in two steps: draw V_tilde from Inv-chisq(nu, sigma^2) and then y_tilde from N(mu, V_tilde). Replace that chunk with code that sets the seed to 1, simulates one y_tilde per row of t_fit$draws, stacks those predictions with norm_draws, and summarizes median, iqr = IQR(y_tilde), 95% bounds q2.5 and q97.5, and prob_below_0 = mean(y_tilde < 0) for each model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace that chunk with one predicted measurement for each draw in t_fit, with the seed set to 1. Compare these predictions with the normal model's: the median, interquartile range, 95% interval, and chance of a negative value. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -526,11 +510,11 @@ bind_rows(Normal = select(norm_draws, y_tilde),
 
 ###
 
-The Student-$t$ predictive distribution fixes both flaws of the normal fit at once: its interquartile range shrinks from 14.4 down to 6.23 nanoseconds, matching the data's 6.75, while its heavy tails raise the chance of a negative measurement from 0.007 to 0.0112 and occasionally reach past -44.
+The Student-$t$ predictive interquartile range shrinks from 14.4 to 6.23 nanoseconds, close to the data's 6.75. Its heavy tails also raise the chance of a negative measurement, the kind Newcomb actually recorded.
 
 ### Exercise 9
 
-Replace that chunk with a direct comparison of three posteriors for $\mu$. Set the seed to 1, draw 5,000 conjugate normal draws `norm_trim` on the 64 rows with `deviation > 0` (Chapter 3's outlier-deletion check), and stack `Normal (all 66)`, `Normal (drop 2 outliers)`, and `Student-t (all 66)` into `mu_compare`. Summarize each model's `median`, `q2.5`, `q97.5`, and `width_95 = q97.5 - q2.5`. Render.
+Replace that chunk with three posteriors for $\mu$, stacked in `mu_compare`: the normal model on all 66 measurements, the normal model without the two negative ones, and the Student-$t$ model. Set the seed to 1 for the 5,000 trimmed draws. Show each model's median and 95% interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -538,7 +522,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: student-t-scale-mixtures-on-newcombs-measurements-9
 #| echo: false
 learnr2::question(
-  "Replace that chunk with a direct comparison of three posteriors for mu. Set the seed to 1, draw 5,000 conjugate normal draws norm_trim on the 64 rows with deviation > 0 (Chapter 3's outlier-deletion check), and stack Normal (all 66), Normal (drop 2 outliers), and Student-t (all 66) into mu_compare. Summarize each model's median, q2.5, q97.5, and width_95 = q97.5 - q2.5. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace that chunk with three posteriors for mu, stacked in mu_compare: the normal model on all 66 measurements, the normal model without the two negative ones, and the Student-t model. Set the seed to 1 for the 5,000 trimmed draws. Show each model's median and 95% interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -573,11 +557,11 @@ mu_compare |>
 
 ###
 
-Keeping all 66 measurements under the Student-$t$ model cuts the 95% interval width from 5.15 down to 2.48 nanoseconds—a 52% reduction that matches hand-deleting the two negative rows (2.47) while retaining mild tail uncertainty and slightly lower center (27.4 versus 27.7) because row 8 and row 65 at 16 are also moderately downweighted.
+Keeping all 66 measurements, the Student-$t$ model cuts the 95% interval from 5.15 to 2.48 nanoseconds. That matches deleting the two negative values by hand, 2.47, without throwing away any data.
 
 ### Exercise 10
 
-Replace the summary table at the bottom of that chunk with a rough density plot of `mu` from `mu_compare`, filled by `model` with `alpha = 0.4`, and add a dashed vertical line at 33.0, the modern value in Newcomb's units. Render.
+Replace the summary with a density plot of $\mu$ for each model, with a dashed vertical line at 33.0, the modern value in Newcomb's units. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -585,7 +569,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: student-t-scale-mixtures-on-newcombs-measurements-10
 #| echo: false
 learnr2::question(
-  "Replace the summary table at the bottom of that chunk with a rough density plot of mu from mu_compare, filled by model with alpha = 0.4, and add a dashed vertical line at 33.0, the modern value in Newcomb's units. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the summary with a density plot of mu for each model, with a dashed vertical line at 33.0, the modern value in Newcomb's units. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -621,11 +605,11 @@ mu_compare |>
 
 ###
 
-The Student-$t$ curve on all 66 observations rises to the same sharp peak as the trimmed normal fit, leaving the unadjusted normal posterior spread across values below 25. Yet all three posteriors vanish before 30, reminding us that robust statistical modeling protects against aberrant measurements in the tail, not systematic instrument bias.
+The Student-$t$ curve peaks as sharply as the trimmed normal one, while the normal fit on all the data spreads below 25. All three fall away before 30, so robust models guard against stray measurements, not against a bias in the instrument.
 
 ### Exercise 11
 
-Improve the plot. Label the dashed line `"Modern value (33.0)"`, drop the uninterpretable density y-axis (`y = NULL` with `axis.text.y` and `axis.ticks.y` blanked out), add a Title Case title, a subtitle stating the exact shift and interval reduction, a human-readable x-axis label with units, a legend title, and a source caption, and apply `theme_minimal()`. Render.
+Improve the plot. Label the dashed line, and hide the density axis, which has no useful units. Add a title, an x-axis label with units, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -633,7 +617,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: student-t-scale-mixtures-on-newcombs-measurements-11
 #| echo: false
 learnr2::question(
-  "Improve the plot. Label the dashed line \"Modern value (33.0)\", drop the uninterpretable density y-axis (y = NULL with axis.text.y and axis.ticks.y blanked out), add a Title Case title, a subtitle stating the exact shift and interval reduction, a human-readable x-axis label with units, a legend title, and a source caption, and apply theme_minimal(). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Label the dashed line, and hide the density axis, which has no useful units. Add a title, an x-axis label with units, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -682,9 +666,34 @@ mu_compare |>
 
 ###
 
-Section 17.2 constructs overdispersed counterparts for discrete models by the exact same mixture logic: mixing Poisson rates over a gamma prior yields the negative binomial distribution, mixing binomial probabilities over a beta prior yields the beta-binomial, and mixing latent Student-$t$ utilities in binary regression yields robit regression.
+Section 17.2 builds overdispersed versions of discrete models the same way. Mixing Poisson rates over a gamma gives the negative binomial, and mixing binomial probabilities over a beta gives the beta-binomial.
 
 ### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: student-t-scale-mixtures-on-newcombs-measurements-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the posterior of Newcomb's mean travel time under three models, with the modern value of 33.0 marked. The Student-$t$ model on all 66 measurements moves the median from 26.2 to 27.4 and halves the 95% interval, as deleting the outliers by hand does.
+
+###
+
+Mixing over latent Student-$t$ errors in a binary regression gives *robit* regression, a robust alternative to logistic regression.
+
+### Exercise 13
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -695,7 +704,7 @@ Fit Student-t scale mixture to Newcomb measurements
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: student-t-scale-mixtures-on-newcombs-measurements-12
+#| label: student-t-scale-mixtures-on-newcombs-measurements-13
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Fit Student-t scale mixture to Newcomb measurements In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -714,17 +723,11 @@ learnr2::question(
 
 ###
 
-In Newcomb's data, heavy tails entered the observation likelihood $p(y \mid \theta)$. Next we move heavy tails up one level into the prior distribution $p(\theta \mid \varphi)$ of a hierarchical model.
+In Newcomb's data, the heavy tails were in the likelihood, $p(y \mid \theta)$. A hierarchical model can put them one level up instead, in the population distribution of the group effects.
 
 ## Robust Student-t priors for the eight schools
 
-In the eight-schools coaching study of Chapter 5, each school's sample size of roughly 60 students justifies the normal sampling likelihood $y_j \mid \theta_j \sim \text{N}(\theta_j, \sigma_j^2)$ via the central limit theorem. The normal population prior $\theta_j \sim \text{N}(\mu, \tau^2)$ has no such guarantee, so Section 17.4 replaces it with a Student-$t$ population distribution:
-
-$$
-\theta_j \mid \nu, \mu, \tau \sim t_\nu(\mu, \tau^2), \qquad j = 1, \dots, 8
-$$
-
-with the same flat hyperprior $p(\mu, \tau \mid \nu) \propto 1$ on $\tau > 0$.
+In the eight schools of Chapter 5, each school's roughly 60 students justify a normal likelihood for its estimate. Nothing justifies a normal population of school effects, so Section 17.4 tries a Student-$t$ population instead.
 
 ### Exercise 1
 
@@ -758,7 +761,7 @@ light.csv  schools.csv
 
 ### Exercise 2
 
-Start a new chunk that reads `data/schools.csv` into `schools`, suppressing column-type messages. Add two columns: `pooled`, the precision-weighted grand mean $\sum (y_j / \sigma_j^2) / \sum (1 / \sigma_j^2)$, and `z = (y - pooled) / sigma`, showing how many sampling standard errors each school sits from complete pooling. Render.
+Start a new chunk that reads `data/schools.csv` into `schools`, without the message about column types. Add the precision-weighted mean of the eight effects, and how many standard errors each school sits from it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -766,7 +769,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: robust-student-t-priors-for-the-eight-schools-2
 #| echo: false
 learnr2::question(
-  "Start a new chunk that reads data/schools.csv into schools, suppressing column-type messages. Add two columns: pooled, the precision-weighted grand mean sum(y / sigma^2) / sum(1 / sigma^2), and z = (y - pooled) / sigma, showing how many sampling standard errors each school sits from complete pooling. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that reads data/schools.csv into schools, without the message about column types. Add the precision-weighted mean of the eight effects, and how many standard errors each school sits from it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -786,11 +789,11 @@ schools |>
 
 ###
 
-School A's raw estimate of 28 looks dramatic beside the pooled average of 7.69, yet its large standard error of 15 leaves `z` at just 1.35. Every single school sits within 1.4 standard errors of 7.69, a clue that will explain what happens when we swap the normal prior for a Cauchy.
+School A's 28 looks dramatic beside the pooled mean of 7.69, but its standard error of 15 puts it only 1.35 standard errors away. Every school sits within 1.4 standard errors of the pooled mean.
 
 ### Exercise 3
 
-Delete the `mutate()` pipe so the chunk only reads `schools`. Start a new chunk with a helper function `fit_schools_normal(df, n_draws = 5000)` that computes Chapter 5's exact marginal posterior of $\tau$ on `seq(0.01, 60, by = 0.02)`, samples `n_draws` rows weighted by `posterior`, draws `mu` and each school's `theta`, and records `V_school = tau^2`. Set the seed to 1, run `schools_norm <- fit_schools_normal(schools)`, and print each school's 2.5%, 25%, 50%, 75%, and 97.5% quantiles rounded to 1 decimal place. Render.
+Delete those columns. Start a new chunk with a function, `fit_schools_normal()`, that draws 5,000 simulations from Chapter 5's normal hierarchical model, using a grid for $\tau$ from 0.01 to 60 in steps of 0.02. Set the seed to 1, save the draws as `schools_norm`, and show each school's 2.5%, 25%, 50%, 75%, and 97.5% quantiles. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -798,7 +801,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: robust-student-t-priors-for-the-eight-schools-3
 #| echo: false
 learnr2::question(
-  "Delete the mutate() pipe so the chunk only reads schools. Start a new chunk with a helper function fit_schools_normal(df, n_draws = 5000) that computes Chapter 5's exact marginal posterior of tau on seq(0.01, 60, by = 0.02), samples n_draws rows weighted by posterior, draws mu and each school's theta, and records V_school = tau^2. Set the seed to 1, run schools_norm <- fit_schools_normal(schools), and print each school's 2.5%, 25%, 50%, 75%, and 97.5% quantiles rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete those columns. Start a new chunk with a function, fit_schools_normal(), that draws 5,000 simulations from Chapter 5's normal hierarchical model, using a grid for tau from 0.01 to 60 in steps of 0.02. Set the seed to 1, save the draws as schools_norm, and show each school's 2.5%, 25%, 50%, 75%, and 97.5% quantiles. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -844,13 +847,15 @@ schools_norm |>
   mutate(across(where(is.numeric), \(x) round(x, 1)))
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
 These quantiles reproduce Chapter 5's Table 5.3: School A is pulled from 28 down to a median of 10.2 (95% interval [-2.2, 30.8]), and School E moves from -1 up to 5.6.
 
 ### Exercise 4
 
-In Equation (17.5), the likelihood and hyperprior cancel out of the importance ratio from the normal hierarchical posterior to the $t_4$ population model, leaving only $\prod_{j=1}^8 t_4(\theta_j \mid \mu, \tau^2) / \text{N}(\theta_j \mid \mu, \tau^2)$. Delete the quantile summary so the chunk keeps `fit_schools_normal()` and `schools_norm`. Start a new chunk that computes `log_ratio` for each `draw` in `schools_norm`, normalizes `weight`, and summarizes `ess = 1 / sum(weight^2)`, `max_weight = max(weight)`, and `top10_share`, the sum of the 10 largest weights. Render.
+Delete the quantile summary. Start a new chunk that reweights `schools_norm` toward a $t_4$ population model and shows the effective sample size, the largest weight, and the share of the total held by the 10 largest weights. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -858,7 +863,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: robust-student-t-priors-for-the-eight-schools-4
 #| echo: false
 learnr2::question(
-  "In Equation (17.5), the likelihood and hyperprior cancel out of the importance ratio from the normal hierarchical posterior to the t4 population model, leaving only the product over the eight schools of t4(theta_j | mu, tau^2) / N(theta_j | mu, tau^2). Delete the quantile summary so the chunk keeps fit_schools_normal() and schools_norm. Start a new chunk that computes log_ratio for each draw in schools_norm, normalizes weight, and summarizes ess = 1 / sum(weight^2), max_weight = max(weight), and top10_share, the sum of the 10 largest weights. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the quantile summary. Start a new chunk that reweights schools_norm toward a t4 population model and shows the effective sample size, the largest weight, and the share of the total held by the 10 largest weights. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -882,13 +887,11 @@ schools_norm |>
 
 ###
 
-Unlike Newcomb's data (where `ess` collapsed to 6.93), the eight-schools normal posterior overlaps heavily with the $t_4$ posterior, retaining an effective sample size of 1,906 out of 5,000 draws. Even so, the 10 largest draws capture 4.35% of the total weight—over 20 times their fair share of 0.2%—confirming Section 17.4's warning that heavy-tailed importance weights still skew tail quantiles.
+For a population prior, the weight depends only on the school effects, and here the effective sample size stays at 1,906 of 5,000. Even so, the 10 largest weights hold 4.35% of the total, over 20 times their fair share.
 
 ### Exercise 5
 
-To sample the $t_\nu(\mu, \tau^2)$ school model cleanly without getting trapped near $\tau = 0$, Section 12.1 and Appendix C write $\theta_j = \mu + \alpha \eta_j$ with $\eta_j \mid V_j \sim \text{N}(0, V_j)$, $V_j \sim \text{Inv-}\chi^2(\nu, 1)$, and flat prior $p(\mu, \alpha) \propto 1$, so $\tau = |\alpha|$ and each school's effective population variance is $V_{\text{school}, j} = \alpha^2 V_j$. At each step, $\eta_j$ is normal, $(\mu, \alpha)$ is a two-column weighted regression of $y$ on $(1, \eta)$ with known variances $\sigma_j^2$, and $V_j \sim \text{Inv-}\chi^2(\nu + 1, (\nu + \eta_j^2)/(\nu + 1))$.
-
-Replace the importance-weight chunk with `fit_schools_t(df, nu, n_iter = 6000, burn = 1000)`, set the seed to 1, run `schools_t4 <- fit_schools_t(schools, nu = 4)`, and print Table 17.1's five posterior quantiles rounded to 1 decimal place. Render.
+Replace the reweighting chunk with a function, `fit_schools_t()`, a Gibbs sampler for the $t_\nu$ population model. Set the seed to 1, run 6,000 iterations for $\nu = 4$, keep the last 5,000, and show the same five quantiles for each school. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -896,7 +899,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: robust-student-t-priors-for-the-eight-schools-5
 #| echo: false
 learnr2::question(
-  "Replace the importance-weight chunk with fit_schools_t(df, nu, n_iter = 6000, burn = 1000) implementing the parameter-expanded Gibbs sampler (theta_j = mu + alpha * eta_j, V_j ~ Inv-chisq(nu, 1), tau = abs(alpha), V_school = alpha^2 * V_j). Set the seed to 1, run schools_t4 <- fit_schools_t(schools, nu = 4), and print Table 17.1's five posterior quantiles rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the reweighting chunk with a function, fit_schools_t(), a Gibbs sampler for the t population model. Set the seed to 1, run 6,000 iterations for nu = 4, keep the last 5,000, and show the same five quantiles for each school. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -965,13 +968,15 @@ schools_t4 |>
   mutate(across(where(is.numeric), \(x) round(x, 1)))
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-The quantiles match the book's Table 17.1 within simulation noise, and they are practically indistinguishable from the normal table you printed two exercises ago: School A's median is 10.1 (95% interval [-2.0, 31.7]) against 10.2 ([-2.2, 30.8]) under normality.
+The quantiles match the book's Table 17.1 and are nearly the same as the normal model's, with School A at a median of 10.1 against 10.2. Writing each effect as $\mu$ plus a scaled latent term keeps the sampler from sticking near $\tau = 0$.
 
 ### Exercise 6
 
-Delete the `schools_t4` run and summary so the chunk only defines `fit_schools_t()`. Start a new chunk for Section 17.4's sensitivity check across degrees of freedom. Set the seed to 1, stack draws from `Cauchy (nu = 1)`, `t4 (nu = 4)`, `t10 (nu = 10)`, and `Normal (nu = Inf)` into `nu_draws`, and print a wide table of posterior medians rounded to 1 decimal place for all eight schools. Render.
+Delete the run and summary, so the chunk only defines `fit_schools_t()`. Start a new chunk that sets the seed to 1, fits the population model with $\nu$ of 1 (Cauchy), 4, and 10, and the normal model, stacks the draws in `nu_draws`, and shows each school's median under each model. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -979,7 +984,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: robust-student-t-priors-for-the-eight-schools-6
 #| echo: false
 learnr2::question(
-  "Delete the schools_t4 run and summary so the chunk only defines fit_schools_t(). Start a new chunk for Section 17.4's sensitivity check across degrees of freedom. Set the seed to 1, stack draws from Cauchy (nu = 1), t4 (nu = 4), t10 (nu = 10), and Normal (nu = Inf) into nu_draws, and print a wide table of posterior medians rounded to 1 decimal place for all eight schools. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the run and summary, so the chunk only defines fit_schools_t(). Start a new chunk that sets the seed to 1, fits the population model with nu of 1 (Cauchy), 4, and 10, and the normal model, stacks the draws in nu_draws, and shows each school's median under each model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1006,11 +1011,11 @@ nu_draws |>
 
 ###
 
-Even a Cauchy population prior—whose tails are so heavy its mean and variance do not exist—shrinks School A from 28 all the way down to 10.2, within 0.1 points of the normal model's 10.1. Because $\sigma_1 = 15$ already explains $y_1 = 28$ as routine sampling error, the model has no reason to treat School A as a population outlier.
+Even a Cauchy population, whose mean and variance do not exist, shrinks School A from 28 to 10.2. School A's standard error of 15 already explains its 28 as sampling noise, so no model treats it as an outlier.
 
 ### Exercise 7
 
-What if we treat $1/\nu \in (0, 1]$ as an unknown parameter here, just as we did for Newcomb's data (Figure 17.2)? Delete the `pivot_wider()` summary so `nu_draws` stays available. Start a new chunk with `fit_schools_unknown_nu(df, n_iter = 6000, burn = 1000)`, adding a random-walk Metropolis step (proposal SD `0.20`) on `inv_nu` inside `(0, 1]` using `dt(eta, df = 1 / prop, log = TRUE)` before updating `V`. Set the seed to 1, run it on `schools`, and summarize `inv_nu`, `nu`, and `theta_A` by their medians and central 50% and 95% intervals. Render.
+Delete that summary. Start a new chunk with a sampler that treats $1/\nu$ as unknown, as for Newcomb's data, with a Metropolis proposal standard deviation of 0.20. Set the seed to 1, run 6,000 iterations, keep the last 5,000, and summarize $1/\nu$, $\nu$, and School A's effect. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1018,7 +1023,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: robust-student-t-priors-for-the-eight-schools-7
 #| echo: false
 learnr2::question(
-  "Delete the pivot_wider() summary so nu_draws stays available. Start a new chunk with fit_schools_unknown_nu(df, n_iter = 6000, burn = 1000), adding a random-walk Metropolis step (proposal SD 0.20) on inv_nu inside (0, 1] using dt(eta, df = 1 / prop, log = TRUE) before updating V. Set the seed to 1, run it on schools, and summarize inv_nu, nu, and theta_A by their medians and central 50% and 95% intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete that summary. Start a new chunk with a sampler that treats 1/nu as unknown, as for Newcomb's data, with a Metropolis proposal standard deviation of 0.20. Set the seed to 1, run 6,000 iterations, keep the last 5,000, and summarize 1/nu, nu, and School A's effect. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1078,11 +1083,11 @@ fit_schools_unknown_nu(schools) |>
 
 ###
 
-Eight noisy groups carry almost no information about tail shape: the 95% interval for $1/\nu$ stretches from 0.0152 to 0.952 ($\nu$ from 1.05 to 65.8), nearly recovering the uniform prior on $(0, 1]$. Averaging over all that uncertainty still leaves $\theta_A$ at a median of 10.2, because every value of $\nu$ tells the same story on these data.
+Eight noisy schools say almost nothing about tail shape: the 95% interval for $1/\nu$ runs from 0.0152 to 0.952, nearly the whole prior. Every value of $\nu$ tells the same story here, so School A's median stays at 10.2.
 
 ### Exercise 8
 
-When *does* a heavy-tailed population prior matter? Replace the unknown-$\nu$ chunk with a counterfactual in which School A's observed effect is `80` instead of `28` (`schools_outlier`), nearly five standard errors above the rest while every $\sigma_j$ and Schools B through H stay unchanged. Set the seed to 1, fit `Cauchy (nu = 1)`, `t4 (nu = 4)`, and `Normal (nu = Inf)` into `outlier_draws`, and print each model's median `tau`, School A's median `theta`, median latent scales $\sqrt{V_{\text{school}}}$ for Schools A and B, and the mean 95% interval width across Schools B through H, all rounded to 1 decimal place. Render.
+Replace that chunk with a scenario, `schools_outlier`, in which School A's estimate is 80 instead of 28. Set the seed to 1 and fit the Cauchy, $t_4$, and normal models into `outlier_draws`. For each model, compare $\tau$, School A's effect, and the width of the other schools' intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1090,7 +1095,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: robust-student-t-priors-for-the-eight-schools-8
 #| echo: false
 learnr2::question(
-  "Replace the unknown-nu chunk with a counterfactual in which School A's observed effect is 80 instead of 28 (schools_outlier), keeping every sigma_j and Schools B through H unchanged. Set the seed to 1, fit Cauchy (nu = 1), t4 (nu = 4), and Normal (nu = Inf) into outlier_draws, and print each model's median tau, School A's median theta, median latent scales sqrt(V_school) for Schools A and B, and the mean 95% interval width across Schools B through H, all rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace that chunk with a scenario, schools_outlier, in which School A's estimate is 80 instead of 28. Set the seed to 1 and fit the Cauchy, t4, and normal models into outlier_draws. For each model, compare tau, School A's effect, and the width of the other schools' intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1129,19 +1134,44 @@ outlier_draws |>
 
 ###
 
-Now the models diverge sharply: the normal prior inflates the shared scale $\tau$ to 24.8, dragging School A down 20 points to 60.1 while widening the average 95% interval of Schools B through H to 42.7 points. The Cauchy prior assigns School A a latent scale of 56.7 while keeping School B's scale at 6.8 and $\tau$ at 5.4, leaving School A at 74.1 and sparing the other seven schools 9.3 points of interval inflation.
+The normal prior inflates $\tau$ to 24.8 and drags School A down to 60.1, widening every other school's interval. The Cauchy prior gives School A a large scale of its own, leaving it at 74.1 and sparing the other seven schools.
 
 ### Exercise 9
 
-Delete the summary pipe so `outlier_draws` stays in the chunk. Start a new chunk that combines the three matching models from `nu_draws` (`Actual data (School A = 28)`) with `outlier_draws` (`Outlier scenario (School A = 80)`), summarizes each school's median and 95% interval bounds of `theta`, and draws a rough `geom_pointrange()` plot with `school` on the x-axis, dodged by `model`, and faceted by `scenario` with `scales = "free_y"`. Render.
-
-Take a screenshot of the plot in your rendered page and paste it below.
+In your own words, how do the normal and Cauchy priors treat School A when its estimate is 80?
 
 ```{r}
 #| label: robust-student-t-priors-for-the-eight-schools-9
 #| echo: false
 learnr2::question(
-  "Delete the summary pipe so outlier_draws stays in the chunk. Start a new chunk that combines the three matching models from nu_draws (Actual data (School A = 28)) with outlier_draws (Outlier scenario (School A = 80)), summarizes each school's median and 95% interval bounds of theta, and draws a rough geom_pointrange() plot with school on the x-axis, dodged by model, and faceted by scenario with scales = \"free_y\". Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "In your own words, how do the normal and Cauchy priors treat School A when its estimate is 80?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The normal prior raises the shared scale and pulls School A far down, to 60.1, which also widens the other schools' intervals. The Cauchy prior gives School A a large scale of its own, so it stays near 74.1 and the other schools are left alone.
+
+###
+
+That is what a heavy-tailed population is for: one extreme group can stand apart without dragging the others along. With the real data, where no school is extreme, the choice of prior made no difference.
+
+### Exercise 10
+
+Delete that summary. Start a new chunk that plots each school's posterior median and 95% interval under the Cauchy, $t_4$, and normal models, with one panel for the real data and one for the outlier scenario, each with its own y-axis. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: robust-student-t-priors-for-the-eight-schools-10
+#| echo: false
+learnr2::question(
+  "Delete that summary. Start a new chunk that plots each school's posterior median and 95% interval under the Cauchy, t4, and normal models, with one panel for the real data and one for the outlier scenario, each with its own y-axis. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1152,7 +1182,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: robust-student-t-priors-for-the-eight-schools-9-answer
+#| label: robust-student-t-priors-for-the-eight-schools-10-answer
 #| echo: true
 #| fig-alt: "Two-panel point-and-interval plot of posterior medians and 95% intervals for Schools A through H across Cauchy, t4, and Normal priors. In the Actual data panel, the three models sit nearly on top of one another between -12 and 38 for every school, whereas in the Outlier scenario panel, School A rises to 74 under Cauchy versus 60 under Normal while Schools B through H have noticeably wider bars under Normal."
 bind_rows(
@@ -1171,19 +1201,19 @@ bind_rows(
 
 ###
 
-In the left panel, all three triplets of points line up horizontally across every school because sampling noise already accounts for the spread of $y_1, \dots, y_8$. In the right panel, the normal model pulls School A down and simultaneously pulls School G up (from 10.8 under Cauchy to 17.2 under Normal) because one extreme group broke partial pooling for the rest.
+With the real data, the three models agree at every school. In the outlier scenario, the normal model pulls School A down and School G up, from 10.8 to 17.2, because one extreme school breaks the pooling for the rest.
 
-### Exercise 10
+### Exercise 11
 
-Improve the plot. Add a dashed horizontal line at `0`, order the models from `Normal` to `t4` to `Cauchy` with clean labels, add a Title Case title, a takeaway subtitle with concrete numbers, human-readable axis labels with units, a legend title, and a source caption, and apply `theme_minimal()`. Render.
+Improve the plot. Add a dashed line at zero, order the models from normal to Cauchy with clear labels, and add a title, axis labels with units, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: robust-student-t-priors-for-the-eight-schools-10
+#| label: robust-student-t-priors-for-the-eight-schools-11
 #| echo: false
 learnr2::question(
-  "Improve the plot. Add a dashed horizontal line at 0, order the models from Normal to t4 to Cauchy with clean labels, add a Title Case title, a takeaway subtitle with concrete numbers, human-readable axis labels with units, a legend title, and a source caption, and apply theme_minimal(). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Add a dashed line at zero, order the models from normal to Cauchy with clear labels, and add a title, axis labels with units, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1194,7 +1224,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: robust-student-t-priors-for-the-eight-schools-10-answer
+#| label: robust-student-t-priors-for-the-eight-schools-11-answer
 #| echo: true
 #| fig-alt: "Two-panel dot-and-interval chart of posterior medians and 95% intervals of SAT-V coaching effects in points for Schools A through H under Normal, Student-t (df = 4), and Cauchy population priors, with dashed zero lines. On the actual eight schools all three priors give School A a median near 10 points, whereas when School A observes 80 points, the Cauchy prior leaves School A at 74.1 and keeps the other seven schools' 95% intervals 9.3 points narrower on average than the Normal prior."
 bind_rows(
@@ -1224,11 +1254,36 @@ bind_rows(
 
 ###
 
-Sensitivity depends on the estimand as well as the data: Section 17.4 notes that even on the actual eight schools, 50% and 95% intervals scarcely move with $\nu$, whereas extreme 99.9% tail intervals always depend strongly on the assumed tail power.
+Sensitivity depends on the question as well as the data. Section 17.4 notes that 50% and 95% intervals scarcely move with $\nu$, but extreme tail intervals, such as 99.9%, always depend on the assumed tails.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: robust-student-t-priors-for-the-eight-schools-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows each school's posterior median and 95% interval under normal, Student-$t$, and Cauchy population priors, for the real data and for a scenario where School A scores 80. With the real data the priors agree, but in the scenario the Cauchy prior leaves School A at 74.1 against the normal prior's 60.1.
+
+###
+
+Refitting under several tail assumptions and checking whether the conclusions change is the standard test of a model's robustness.
 
 ## Summary
 
-This tutorial covered Chapter 17: Models for Robust Inference from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how to express Student-$t$ likelihoods and population priors as normal scale mixtures with inverse-chi-square variances, how to sample those latent variances alongside $1/\nu$ so outliers are smoothly downweighted without ad-hoc deletion, and how to test when posterior conclusions hinge on normal tail assumptions.
+This tutorial covered Chapter 17: Models for Robust Inference from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You wrote Student-$t$ models as mixtures of normals, fit them to Newcomb's measurements and to the eight schools, and found when heavy tails change the answer.
 
 For a broad treatment of Student-$t$ likelihoods, regression, and mixture computations, read Kenneth Lange, Roderick Little, and Jeremy Taylor's "[Robust Statistical Modeling Using the $t$ Distribution](https://doi.org/10.1080/01621459.1989.10478852)," in the *Journal of the American Statistical Association*. For an early Bayesian perspective on outlier accommodation via variance mixtures, read George Box and George Tiao's "[A Bayesian Approach to Some Outlier Problems](https://doi.org/10.1093/biomet/55.1.119)," in *Biometrika*.
 
@@ -1256,7 +1311,7 @@ https://github.com/your-github-username/robust-inference/blob/main/analysis.qmd
 
 ###
 
-Section 17.5 extends the exact same latent-variance representation to linear regression $y_i \sim t_\nu(X_i \beta, \sigma^2)$: the EM algorithm finds the posterior mode by alternating weighted least squares with weights $(\nu + 1) / (\nu \sigma^2 + (y_i - X_i \beta)^2)$, while Gibbs sampling averages over the full uncertainty in those weights.
+Section 17.5 applies the same latent variances to linear regression. Its EM algorithm finds the posterior mode by alternating weighted least squares with new weights, and Gibbs sampling averages over the uncertainty in those weights.
 
 ### Exercise 2
 
@@ -1286,7 +1341,7 @@ https://your-github-username.github.io/robust-inference/
 
 ###
 
-When degrees of freedom $\nu$ are very small in a regression or location model, the marginal posterior can develop multiple modes corresponding to different subsets of points treated as outliers, so running dispersed starting values—as taught in Chapter 11—is essential before trusting a single chain.
+With very small $\nu$, the posterior can have several modes, one for each set of points treated as outliers. Running chains from dispersed starting values, as in Chapter 11, guards against trusting just one.
 
 ## Your Answers
 

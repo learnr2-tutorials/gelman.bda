@@ -28,7 +28,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 1: Probability and Inference from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how Bayes' rule combines a prior distribution and a likelihood into a posterior distribution, how to measure how much a posterior depends on its prior, and how to assign probabilities from data with a simple model and then test that model on data it never saw.
+This tutorial covers Chapter 1: Probability and Inference from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will use Bayes' rule to turn a prior and a likelihood into a posterior, and you will build a probability model from football data and test it on seasons it never saw. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -66,7 +66,7 @@ analysis_files
 
 ###
 
-The book divides a Bayesian analysis into three steps. Write down a joint probability model for everything in the problem, observed or not, then condition on the data you saw to get a posterior distribution, and finally ask whether the model fits and how much the answers hinge on its assumptions.
+The book divides a Bayesian analysis into three steps. Set up a joint probability model for everything in the problem, condition on the observed data to get a posterior distribution, and then check the model's fit and how much the answers depend on its assumptions.
 
 ### Exercise 2
 
@@ -93,7 +93,7 @@ library(tidyverse)
 
 ###
 
-Every calculation in this tutorial is arithmetic on a tibble with **[dplyr](https://dplyr.tidyverse.org/)**, plotted with **[ggplot2](https://ggplot2.tidyverse.org/)**. The book's authors fit most of their models with [Stan](https://mc-stan.org/), which packages such as **[rstanarm](https://mc-stan.org/rstanarm/)** and **[brms](https://paulbuerkner.com/brms/)** call from R, but the small models of this chapter need nothing more than multiplication and division.
+Every calculation in this tutorial is arithmetic on a tibble with **[dplyr](https://dplyr.tidyverse.org/)**, plotted with **[ggplot2](https://ggplot2.tidyverse.org/)**. The book's authors fit most models with [Stan](https://mc-stan.org/), which **[rstanarm](https://mc-stan.org/rstanarm/)** and **[brms](https://paulbuerkner.com/brms/)** call from R, but this chapter's small models need only multiplication and division.
 
 ### Exercise 3
 
@@ -131,9 +131,9 @@ Bayes' rule says that the posterior distribution is proportional to the prior ti
 
 ### Exercise 1
 
-A woman's brother has hemophilia, a disease whose gene sits on the X chromosome, and her father does not. So her mother must carry the gene, and the woman has a 50% chance of carrying it as well. She has two sons, and neither has the disease.
+A woman's brother has hemophilia and her father does not, so her mother carries the gene and the woman has a 50% chance of carrying it too. She has two sons, neither with the disease.
 
-Add a chunk that makes a tibble, `hemophilia`, with one row for each value of $\theta$: 1 if she is a carrier and 0 if she is not. Give it a column, `prior`, of 0.5 for each, and a column, `likelihood`, for the probability of two unaffected sons: 0.25 if she is a carrier and 1 if she is not. Print `hemophilia`. Render.
+Add a chunk that makes a tibble, `hemophilia`, with a row for each value of $\theta$, 1 for a carrier and 0 for not. Give each row its prior and the likelihood of two unaffected sons: 0.25 for a carrier and 1 for not. Print `hemophilia`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -141,7 +141,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: bayes-rule-1
 #| echo: false
 learnr2::question(
-  "A woman's brother has hemophilia, a disease whose gene sits on the X chromosome, and her father does not. So her mother must carry the gene, and the woman has a 50% chance of carrying it as well. She has two sons, and neither has the disease. Add a chunk that makes a tibble, hemophilia, with one row for each value of theta: 1 if she is a carrier and 0 if she is not. Give it a column, prior, of 0.5 for each, and a column, likelihood, for the probability of two unaffected sons: 0.25 if she is a carrier and 1 if she is not. Print hemophilia. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "A woman's brother has hemophilia and her father does not, so her mother carries the gene and the woman has a 50% chance of carrying it too. She has two sons, neither with the disease. Add a chunk that makes a tibble, hemophilia, with a row for each value of theta, 1 for a carrier and 0 for not. Give each row its prior and the likelihood of two unaffected sons: 0.25 for a carrier and 1 for not. Print hemophilia. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -161,11 +161,11 @@ hemophilia
 
 ###
 
-A carrier passes the gene to each son with probability 0.5, so two unaffected sons have probability 0.5 × 0.5 = 0.25. The `likelihood` column sums to 1.25, not 1, because it is a function of $\theta$ for the data we saw, not a distribution over $\theta$.
+A carrier passes the gene to each son with probability 0.5, so two unaffected sons have probability 0.25. The likelihood column sums to 1.25, not 1, because it is a function of $\theta$ for the observed data, not a distribution over $\theta$.
 
 ### Exercise 2
 
-In the same chunk, add a column, `posterior`: each row's prior times its likelihood, divided by the sum of those products over both rows. Render.
+Add each row's posterior probability to `hemophilia`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -173,7 +173,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: bayes-rule-2
 #| echo: false
 learnr2::question(
-  "In the same chunk, add a column, posterior: each row's prior times its likelihood, divided by the sum of those products over both rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add each row's posterior probability to hemophilia. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -198,7 +198,7 @@ Two unaffected sons lower the chance that she is a carrier from 0.5 to 0.2. The 
 
 ### Exercise 3
 
-A third son is born, and he does not have the disease either. Replace the line that prints `hemophilia` with code that updates it: the posterior you just computed becomes the new prior, the likelihood of one more unaffected son is 0.5 for a carrier and 1 for a non-carrier, and the posterior is computed again. Render.
+A third son is born, also unaffected. Replace the printing of `hemophilia` with an update that uses the current posterior as the new prior. One more unaffected son has a likelihood of 0.5 for a carrier and 1 for not. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -206,7 +206,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: bayes-rule-3
 #| echo: false
 learnr2::question(
-  "A third son is born, and he does not have the disease either. Replace the line that prints hemophilia with code that updates it: the posterior you just computed becomes the new prior, the likelihood of one more unaffected son is 0.5 for a carrier and 1 for a non-carrier, and the posterior is computed again. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "A third son is born, also unaffected. Replace the printing of hemophilia with an update that uses the current posterior as the new prior. One more unaffected son has a likelihood of 0.5 for a carrier and 1 for not. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -225,13 +225,13 @@ hemophilia |>
 
 ###
 
-Updating one son at a time gives 0.111, the same answer as using all three sons at once, with likelihoods of 0.125 and 1. In odds, each unaffected son multiplies the prior odds that she is a carrier by the likelihood ratio, 0.5 / 1, so her odds fall from 1 to 0.25 to 0.125.
+Updating one son at a time gives 0.111, the same answer as using all three sons at once. Each unaffected son halves the odds that she is a carrier.
 
 ### Exercise 4
 
 Someone types "radom". Did they mean *random*, *radon*, or *radom*, the name of a city in Poland?
 
-Start a new chunk that reads `data/spelling.csv` into a tibble named `spelling`, keeping the message about column types out of the rendered page, and prints `spelling`. Render.
+Start a new chunk that reads `data/spelling.csv` into a tibble named `spelling`, without the message about column types, and prints `spelling`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -239,7 +239,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: bayes-rule-4
 #| echo: false
 learnr2::question(
-  "Someone types \"radom\". Did they mean random, radon, or radom, the name of a city in Poland? Start a new chunk that reads data/spelling.csv into a tibble named spelling, keeping the message about column types out of the rendered page, and prints spelling. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Someone types \"radom\". Did they mean random, radon, or radom, the name of a city in Poland? Start a new chunk that reads data/spelling.csv into a tibble named spelling, without the message about column types, and prints spelling. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -287,11 +287,11 @@ spelling |>
 
 ###
 
-Neither column sums to 1. The priors are three small slices of a distribution over every word, and each likelihood comes from a different distribution, one for each intended word, so together they describe how well each value of $\theta$ explains "radom", not how probable each value is.
+Neither column sums to 1, because the priors are three small slices of a distribution over every word, and each likelihood comes from a different distribution, one for each intended word.
 
 ### Exercise 6
 
-Replace the code in that chunk so that it adds a column, `product`, the prior times the likelihood, and prints the result. Render.
+Replace the code in that chunk so that it shows, for each word, its prior times its likelihood. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -299,7 +299,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: bayes-rule-6
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk so that it adds a column, product, the prior times the likelihood, and prints the result. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it shows, for each word, its prior times its likelihood. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -316,11 +316,11 @@ spelling |>
 
 ###
 
-These products are the unnormalized posterior, $p(\theta)\,p(y \mid \theta)$. Radom's product, $3.04 \times 10^{-7}$, is about twice random's, $1.47 \times 10^{-7}$, even though random is 244 times as common, because a writer who means radom nearly always types it correctly.
+These products are the unnormalized posterior, $p(\theta)\,p(y \mid \theta)$. Radom's product is about twice random's, even though random is 244 times as common, because a writer who means radom nearly always types it correctly.
 
 ### Exercise 7
 
-Add a column, `posterior`, that divides each `product` by the sum of the products. Render.
+Turn those products into each word's posterior probability. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -328,7 +328,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: bayes-rule-7
 #| echo: false
 learnr2::question(
-  "Add a column, posterior, that divides each product by the sum of the products. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Turn those products into each word's posterior probability. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -346,42 +346,38 @@ spelling |>
 
 ###
 
-Given this model, the writer meant radom with probability 0.673 and random with probability 0.325, while radon gets only 0.00192. Dividing by the sum is the only rescaling needed, which is why the book leaves its three priors as they are, even though they do not add to 1.
+Given this model, the writer meant radom with probability 0.673 and random with probability 0.325. Dividing by the sum is the only rescaling needed, so the priors do not have to add to 1.
 
 ### Exercise 8
 
-Google's frequencies come from text in general. In a statistics book, random is far more common, and the book suggests letting the prior depend on that context. Call the factor by which the context multiplies the prior of random its `boost`.
-
-Replace the code in that chunk so that it pairs each of the three words with every `boost` from 1 to 5, in steps of 0.01, and prints the result. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, how does Bayes' rule turn a prior and a likelihood into a posterior?
 
 ```{r}
 #| label: bayes-rule-8
 #| echo: false
 learnr2::question(
-  "Google's frequencies come from text in general. In a statistics book, random is far more common, and the book suggests letting the prior depend on that context. Call the factor by which the context multiplies the prior of random its boost. Replace the code in that chunk so that it pairs each of the three words with every boost from 1 to 5, in steps of 0.01, and prints the result. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, how does Bayes' rule turn a prior and a likelihood into a posterior?",
   type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
   show_text = FALSE
 )
 ```
 
 ###
 
-```{r}
-#| label: bayes-rule-8-answer
-#| echo: true
-spelling |>
-  cross_join(tibble(boost = seq(1, 5, by = 0.01)))
-```
+Multiply each value's prior by its likelihood. Then divide each product by the sum of the products, so that the posteriors add to 1.
 
 ###
 
-Each of the 3 words appears once with each of the 401 boosts, so the table has 1,203 rows. Writing the context as $x$, the model becomes $p(\theta \mid x, y) \propto p(\theta \mid x)\,p(y \mid \theta)$: the context changes the prior, while the chance of a given typo stays the same.
+The posterior is a whole distribution over the three words, not a single guess. Even radon keeps a probability of 0.00192, small but not zero.
 
 ### Exercise 9
 
-Multiply the prior of random by its boost, leaving the other two words alone. Then, separately for each boost, compute each word's posterior as before. Render.
+In a statistics book, random is far more common than in Google's general text. Call the factor by which the context multiplies the prior of random its `boost`.
+
+Pair each of the three words with every `boost` from 1 to 5, in steps of 0.01. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -389,7 +385,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: bayes-rule-9
 #| echo: false
 learnr2::question(
-  "Multiply the prior of random by its boost, leaving the other two words alone. Then, separately for each boost, compute each word's posterior as before. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In a statistics book, random is far more common than in Google's general text. Call the factor by which the context multiplies the prior of random its boost. Pair each of the three words with every boost from 1 to 5, in steps of 0.01. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -401,19 +397,16 @@ learnr2::question(
 #| label: bayes-rule-9-answer
 #| echo: true
 spelling |>
-  cross_join(tibble(boost = seq(1, 5, by = 0.01))) |>
-  mutate(prior = if_else(word == "random", prior * boost, prior)) |>
-  mutate(posterior = prior * likelihood / sum(prior * likelihood),
-         .by = boost)
+  cross_join(tibble(boost = seq(1, 5, by = 0.01)))
 ```
 
 ###
 
-Each boost is its own model, so the sum you divide by is taken within each boost, over just its three words. The first row, with a boost of 1, gives back the posterior of 0.325, and each step of 0.01 raises it by about 0.002.
+Writing the context as $x$, the model becomes $p(\theta \mid x, y) \propto p(\theta \mid x)\,p(y \mid \theta)$. The context changes the prior, while the chance of a given typo stays the same.
 
 ### Exercise 10
 
-Add steps that keep only the rows for random whose posterior is above 0.5, and then only the row with the smallest boost. Render.
+Multiply the prior of random by its boost, leaving the other two words alone. Then, separately for each boost, compute each word's posterior as before. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -421,7 +414,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: bayes-rule-10
 #| echo: false
 learnr2::question(
-  "Add steps that keep only the rows for random whose posterior is above 0.5, and then only the row with the smallest boost. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Multiply the prior of random by its boost, leaving the other two words alone. Then, separately for each boost, compute each word's posterior as before. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -436,6 +429,38 @@ spelling |>
   cross_join(tibble(boost = seq(1, 5, by = 0.01))) |>
   mutate(prior = if_else(word == "random", prior * boost, prior)) |>
   mutate(posterior = prior * likelihood / sum(prior * likelihood),
+         .by = boost)
+```
+
+###
+
+Each boost is its own model, so the sum you divide by is taken within each boost. The first row, with a boost of 1, gives back the posterior of 0.325.
+
+### Exercise 11
+
+Find the smallest boost at which the posterior of random is above 0.5. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: bayes-rule-11
+#| echo: false
+learnr2::question(
+  "Find the smallest boost at which the posterior of random is above 0.5. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: bayes-rule-11-answer
+#| echo: true
+spelling |>
+  cross_join(tibble(boost = seq(1, 5, by = 0.01))) |>
+  mutate(prior = if_else(word == "random", prior * boost, prior)) |>
+  mutate(posterior = prior * likelihood / sum(prior * likelihood),
          .by = boost) |>
   filter(word == "random", posterior > 0.5) |>
   slice_min(boost)
@@ -443,19 +468,19 @@ spelling |>
 
 ###
 
-Random becomes the more probable reading once the context makes it 2.08 times as common as Google's counts. The likelihood favors radom over random by 505 to 1 and the prior favors random by 244 to 1, so a boost of about 505 / 244 tips the balance.
+Random becomes the more probable reading once the context makes it 2.08 times as common as in Google's counts. At that boost, the prior's preference for random just balances the likelihood's stronger preference for radom.
 
-### Exercise 11
+### Exercise 12
 
-Replace the last two steps with a line plot of each word's posterior against the boost, with one line per word, in different colors. Render.
+Replace the search for that boost with a line plot of each word's posterior against the boost, one line per word. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: bayes-rule-11
+#| label: bayes-rule-12
 #| echo: false
 learnr2::question(
-  "Replace the last two steps with a line plot of each word's posterior against the boost, with one line per word, in different colors. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the search for that boost with a line plot of each word's posterior against the boost, one line per word. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -466,7 +491,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: bayes-rule-11-answer
+#| label: bayes-rule-12-answer
 #| echo: true
 #| fig-alt: "Line chart of the posterior probability of each word, on the y-axis, against the boost from 1 to 5, on the x-axis, with one line each for radom, radon, and random. The radom line falls from about 0.67 as the random line rises from about 0.33, and they cross near a boost of 2, while the radon line stays near zero."
 spelling |>
@@ -480,19 +505,19 @@ spelling |>
 
 ###
 
-The random and radom lines mirror each other and cross near 2, while radon stays near zero at every boost. With one typed word there is no fit to check, so a reader who distrusts the posterior is really claiming knowledge the prior or the likelihood leaves out.
+The random and radom lines mirror each other and cross near 2, while radon stays near zero. With one typed word there is no fit to check, so a reader who distrusts these posteriors is claiming knowledge the prior or the likelihood leaves out.
 
-### Exercise 12
+### Exercise 13
 
-Improve the plot. Capitalize the words, add a dashed vertical line at the boost of 2.08, and show the posteriors as percentages. Add a title, axis labels, a legend title, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render.
+Improve the plot. Mark the boost of 2.08 with a dashed line and show the posteriors as percentages. Add a title, axis labels, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: bayes-rule-12
+#| label: bayes-rule-13
 #| echo: false
 learnr2::question(
-  "Improve the plot. Capitalize the words, add a dashed vertical line at the boost of 2.08, and show the posteriors as percentages. Add a title, axis labels, a legend title, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Mark the boost of 2.08 with a dashed line and show the posteriors as percentages. Add a title, axis labels, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -503,7 +528,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: bayes-rule-12-answer
+#| label: bayes-rule-13-answer
 #| echo: true
 #| fig-alt: "Line chart of the posterior probability, from 0% to about 70%, that the writer of radom meant Radom, Radon, or Random, against the boost to the prior of random, from 1 to 5, with a dashed vertical line at 2.08. Random overtakes Radom at the dashed line, once the context makes random 2.08 times as common as in Google's counts."
 spelling |>
@@ -527,9 +552,34 @@ spelling |>
 
 ###
 
-How much the posterior depends on the prior is part of the book's third step: here a modest change of context reverses the answer. In a document about statistics, where random may be far more than twice as common, a corrector with this prior would read "radom" as random.
+Checking how much the posterior depends on the prior is part of the book's third step. Here a modest change of context reverses the answer.
 
-### Exercise 13
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: bayes-rule-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the posterior probability of each word the writer of "radom" might have meant, as the boost to the prior of random grows from 1 to 5. Random overtakes Radom at a boost of 2.08, while Radon stays near zero.
+
+###
+
+In a statistics book, where random may be far more than twice as common, a corrector with this prior would read "radom" as random.
+
+### Exercise 15
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -540,7 +590,7 @@ Analyze the radom typo
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: bayes-rule-13
+#| label: bayes-rule-15
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Analyze the radom typo In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -597,7 +647,7 @@ football.csv  spelling.csv
 
 ### Exercise 2
 
-Start a new chunk that reads `data/football.csv` into a tibble named `football`, keeping the message about column types out of the rendered page, and prints `football`. Render.
+Start a new chunk that reads `data/football.csv` into a tibble named `football`, without the message about column types, and prints `football`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -605,7 +655,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: football-point-spreads-2
 #| echo: false
 learnr2::question(
-  "Start a new chunk that reads data/football.csv into a tibble named football, keeping the message about column types out of the rendered page, and prints football. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that reads data/football.csv into a tibble named football, without the message about column types, and prints football. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -658,7 +708,7 @@ Each of the ten seasons has 224 games, and 1982 and 1987 are missing, two season
 
 ### Exercise 4
 
-When reading the data, add two columns: `outcome`, the favorite's points minus the underdog's points, and `d`, the outcome minus the spread. Replace the count with printing `football`. Render.
+When reading the data, add the favorite's margin of victory, `outcome`, and how far that margin exceeds the spread, `d`. Replace the count with printing `football`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -666,7 +716,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: football-point-spreads-4
 #| echo: false
 learnr2::question(
-  "When reading the data, add two columns: outcome, the favorite's points minus the underdog's points, and d, the outcome minus the spread. Replace the count with printing football. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "When reading the data, add the favorite's margin of victory, outcome, and how far that margin exceeds the spread, d. Replace the count with printing football. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -690,7 +740,7 @@ The book writes the spread as $x$, the outcome as $y$, and their difference as $
 
 ### Exercise 5
 
-Start a new chunk. For the 1981, 1983, and 1984 seasons, leaving out games with a spread of 0, which have no real favorite, calculate the number of games, the proportion that the favorite won, counting a tie as half a win, and the proportion in which the favorite won by more than the spread. Render.
+Start a new chunk. For the 1981, 1983, and 1984 seasons, leaving out spreads of 0, find the number of games, the share the favorite won, counting a tie as half a win, and the share in which the favorite beat the spread. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -698,7 +748,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: football-point-spreads-5
 #| echo: false
 learnr2::question(
-  "Start a new chunk. For the 1981, 1983, and 1984 seasons, leaving out games with a spread of 0, which have no real favorite, calculate the number of games, the proportion that the favorite won, counting a tie as half a win, and the proportion in which the favorite won by more than the spread. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk. For the 1981, 1983, and 1984 seasons, leaving out spreads of 0, find the number of games, the share the favorite won, counting a tie as half a win, and the share in which the favorite beat the spread. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -752,11 +802,11 @@ football |>
 
 ###
 
-The 8.5-point favorites won all 5 of their games, while the 9-point favorites won only 13 of 20. No one believes that a bigger favorite is less likely to win, so 5 games are too few to give 8.5-point favorites a probability of 1.
+The 8.5-point favorites won all 5 of their games, while the 9-point favorites won only 65% of theirs. Five games are too few to give 8.5-point favorites a probability of 1 of winning.
 
 ### Exercise 7
 
-Replace the code in that chunk with a scatterplot of `d` against `spread` for the 1981, 1983, and 1984 seasons. Many games share the same values, so jitter the points a little, setting the seed to 1 first so that your jitter matches ours. Render.
+Replace the code in that chunk with a scatterplot of `d` against `spread` for the same three seasons. Many games share the same values, so jitter the points a little, setting the seed to 1 first. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -764,7 +814,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: football-point-spreads-7
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with a scatterplot of d against spread for the 1981, 1983, and 1984 seasons. Many games share the same values, so jitter the points a little, setting the seed to 1 first so that your jitter matches ours. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code in that chunk with a scatterplot of d against spread for the same three seasons. Many games share the same values, so jitter the points a little, setting the seed to 1 first. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -821,11 +871,11 @@ football |>
 
 ###
 
-From a mean of 0.0699 and a standard deviation of 13.9, the book builds its model: $d$ is normal with mean 0 and standard deviation 14, whatever the spread. The identity $\text{var}(y) = \text{E}(\text{var}(y \mid x)) + \text{var}(\text{E}(y \mid x))$ explains why the outcome varies a little more than $d$: $\sqrt{13.9^2 + 3.07^2} = 14.2$, close to the 14.3 you found.
+With a mean near zero and a standard deviation of 13.9, $d$ looks like a draw from a normal distribution with mean 0 and standard deviation 14. That is the book's model, and it holds whatever the spread.
 
 ### Exercise 9
 
-Replace the code in that chunk so that it shows the central 50% and 95% intervals of `d` in the same three seasons, next to the same intervals for a normal distribution with mean 0 and standard deviation 14. Render.
+Replace the code in that chunk so that it shows the central 50% and 95% intervals of `d` in the same three seasons, beside the same intervals for the normal model. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -833,7 +883,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: football-point-spreads-9
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk so that it shows the central 50% and 95% intervals of d in the same three seasons, next to the same intervals for a normal distribution with mean 0 and standard deviation 14. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk so that it shows the central 50% and 95% intervals of d in the same three seasons, beside the same intervals for the normal model. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -855,11 +905,11 @@ football |>
 
 ###
 
-The data's 95% interval, from -27.6 to 27.1, nearly matches the model's, from -27.4 to 27.4. The 50% interval, from -8.5 to 9, is a little narrower than the model's, from -9.44 to 9.44, so real games end close to the spread somewhat more often than the normal curve allows.
+The data's 95% interval nearly matches the model's. Its 50% interval is a little narrower, so real games end close to the spread somewhat more often than the normal curve allows.
 
 ### Exercise 10
 
-Replace the code in that chunk with a tibble of the three spreads, 3.5, 8.5, and 9, and a column, `normal`, holding the model's probability that a favorite with that spread wins: the probability that $d$ is greater than minus the spread. Render.
+Replace the code in that chunk with a table of the model's probability that the favorite wins, for spreads of 3.5, 8.5, and 9 points. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -867,7 +917,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: football-point-spreads-10
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with a tibble of the three spreads, 3.5, 8.5, and 9, and a column, normal, holding the model's probability that a favorite with that spread wins: the probability that d is greater than minus the spread. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with a table of the model's probability that the favorite wins, for spreads of 3.5, 8.5, and 9 points. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -888,7 +938,7 @@ The model gives a 3.5-point favorite 0.599, close to the 0.610 observed. It give
 
 ### Exercise 11
 
-Replace the code in that chunk with code that sets the seed to 1, draws 10,000 values of `d` from the normal model, and calculates the proportion of draws in which an 8.5-point favorite would win, that is, in which `d` is greater than -8.5. Render.
+Replace the code in that chunk with a simulation. Set the seed to 1, draw 10,000 values of `d` from the normal model, and find the share of draws in which an 8.5-point favorite wins. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -896,7 +946,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: football-point-spreads-11
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with code that sets the seed to 1, draws 10,000 values of d from the normal model, and calculates the proportion of draws in which an 8.5-point favorite would win, that is, in which d is greater than -8.5. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with a simulation. Set the seed to 1, draw 10,000 values of d from the normal model, and find the share of draws in which an 8.5-point favorite wins. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -918,7 +968,7 @@ The 10,000 draws give 0.727, against the exact 0.728. Most models in the book ha
 
 ### Exercise 12
 
-The model came from 1981 to 1984. Now check it on the seasons it never saw. Replace the code in that chunk so that, for the seasons from 1985 on, leaving out spreads of 0, it calculates for each spread the number of games and the proportion the favorite won, counting a tie as half a win. Keep the spreads with at least 20 games, add the model's probability as a column, `normal`, and sort by spread. Render.
+Now check the model on the seasons from 1985 on, which it never saw. Leaving out spreads of 0, compare the share of games the favorite won at each spread, counting a tie as half a win, with the model's probability. Keep spreads with at least 20 games. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -926,7 +976,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: football-point-spreads-12
 #| echo: false
 learnr2::question(
-  "The model came from 1981 to 1984. Now check it on the seasons it never saw. Replace the code in that chunk so that, for the seasons from 1985 on, leaving out spreads of 0, it calculates for each spread the number of games and the proportion the favorite won, counting a tie as half a win. Keep the spreads with at least 20 games, add the model's probability as a column, normal, and sort by spread. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Now check the model on the seasons from 1985 on, which it never saw. Leaving out spreads of 0, compare the share of games the favorite won at each spread, counting a tie as half a win, with the model's probability. Keep spreads with at least 20 games. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -953,7 +1003,7 @@ At every one of the 15 spreads from 3 to 10 points, the favorites won more often
 
 ### Exercise 13
 
-Replace the code after the filter on the number of games with a plot: a point for each spread at the proportion of games the favorite won, sized by the number of games, and the model's probability drawn as a curve across all spreads. Render.
+Replace the code after the filter on the number of games with a plot of the share of games the favorite won at each spread, with points sized by the number of games and the model's probability drawn as a curve. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -961,7 +1011,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: football-point-spreads-13
 #| echo: false
 learnr2::question(
-  "Replace the code after the filter on the number of games with a plot: a point for each spread at the proportion of games the favorite won, sized by the number of games, and the model's probability drawn as a curve across all spreads. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the code after the filter on the number of games with a plot of the share of games the favorite won at each spread, with points sized by the number of games and the model's probability drawn as a curve. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -988,11 +1038,11 @@ football |>
 
 ###
 
-Every point from 3 to 10 sits above the curve, while the points below 3 fall on both sides. The large points at 3, 3.5, 6, and 6.5, each with more than 100 games, are all above it, so the gap is hard to blame on small samples.
+Every point from 3 to 10 sits above the curve, including the large ones with more than 100 games. The gap is hard to blame on small samples.
 
 ### Exercise 14
 
-Improve the plot. Show the proportions as percentages, and add a title, axis labels, a legend title, a subtitle that states the main finding, and a caption that gives the seasons and the source. Give it a minimal theme. Render.
+Improve the plot. Show the shares as percentages, and add a title, axis labels, a subtitle that states the main finding, and a caption that gives the seasons and the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1000,7 +1050,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: football-point-spreads-14
 #| echo: false
 learnr2::question(
-  "Improve the plot. Show the proportions as percentages, and add a title, axis labels, a legend title, a subtitle that states the main finding, and a caption that gives the seasons and the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Show the shares as percentages, and add a title, axis labels, a subtitle that states the main finding, and a caption that gives the seasons and the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1035,11 +1085,36 @@ football |>
 
 ###
 
-A model can fit the games it was built from and still miss new ones, which is why the book's third step, checking the model, never really ends. Its record-linkage example runs the same kind of test, setting the error rates a model predicts beside the true rates in data where the answer is known.
+A model can fit the games it was built from and still miss new ones. That is why the book's third step, checking the model, never really ends.
+
+### Exercise 15
+
+Describe what this graphic shows.
+
+```{r}
+#| label: football-point-spreads-15
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the percentage of games the favorite won at each point spread from 1985 to 1992, with a curve for the normal model built from 1981 to 1984. Favorites of 3 to 10 points won more often than the model predicts at every spread.
+
+###
+
+The book's record-linkage example runs the same kind of test. It sets the error rates a model predicts beside the true rates in data where the answer is known.
 
 ## Summary
 
-This tutorial covered Chapter 1: Probability and Inference from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how Bayes' rule combines a prior distribution and a likelihood into a posterior distribution, how to measure how much a posterior depends on its prior, and how to assign probabilities from data with a simple model and then test that model on data it never saw.
+This tutorial covered Chapter 1: Probability and Inference from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You used Bayes' rule to turn a prior and a likelihood into a posterior, and you built a probability model from football data and tested it on seasons it never saw.
 
 For a working spelling corrector built on Bayes' rule, read Peter Norvig's [How to Write a Spelling Corrector](https://norvig.com/spell-correct.html). For more on the football data, read Hal Stern's "[On the Probability of Winning a Football Game](https://doi.org/10.1080/00031305.1991.10475798)," in *The American Statistician*.
 
@@ -1067,7 +1142,7 @@ https://github.com/your-github-username/probability-and-inference/blob/main/anal
 
 ###
 
-The book's practical case for Bayesian methods is that they pool information from several sources and carry every source of uncertainty into the final answer. Your two plots show both sides of that: an answer that changes with prior knowledge, and a model that needed more checking.
+The book's practical case for Bayesian methods is that they pool information from several sources and carry every source of uncertainty into the final answer.
 
 ### Exercise 2
 

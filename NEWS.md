@@ -1,3 +1,8 @@
+# gelman.bda (development version)
+
+* Every tutorial now has three voice questions. Exercises after each one are renumbered, so answers saved in a browser under the old numbers no longer line up.
+* Prompts state the goal in plain words, without function names, column names, or rounding instructions. Knowledge drops are at most two sentences.
+
 # gelman.bda 0.1.0
 
 * Completed all remaining tutorials (Chapters 4 and 6–23) so the package now

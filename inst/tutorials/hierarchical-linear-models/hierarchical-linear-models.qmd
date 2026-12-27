@@ -33,7 +33,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 15: Hierarchical Linear Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how varying intercepts compromise between complete pooling and separate group regressions, how group-level predictors explain variation across groups and sharpen intervals in sparse clusters, and how grouping regression coefficients into exchangeable ANOVA batches tames collinear predictors without arbitrary variable selection.
+This tutorial covers Chapter 15: Hierarchical Linear Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how varying intercepts compromise between one pooled regression and a separate regression for each group, and how grouping coefficients into batches tames collinear predictors. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -71,7 +71,7 @@ analysis_files
 
 ###
 
-Classical regression treats all observations as exchangeable after conditioning on measured predictors, yet clustered units such as students within schools, states within election years, or homes within counties share unmeasured group shifts. Giving those group indicators a normal population distribution turns separate regressions and a single pooled line into the $\sigma_\beta = \infty$ and $\sigma_\beta = 0$ endpoints of one continuous family.
+Homes in the same county share influences that no home-level predictor measures. A hierarchical model gives the county effects a common normal distribution, with one pooled line and fully separate county lines as its two extremes.
 
 ### Exercise 2
 
@@ -98,7 +98,7 @@ library(tidyverse)
 
 ###
 
-We will write conjugate and parameter-expanded Gibbs samplers in base R, summarize posterior draws with **[dplyr](https://dplyr.tidyverse.org/)** and **[tidyr](https://tidyr.tidyverse.org/)**, and plot county and batch intervals with **[ggplot2](https://ggplot2.tidyverse.org/)**. Packages such as **[rstanarm](https://mc-stan.org/rstanarm/)** and **[brms](https://paulbuerkner.com/brms/)** fit larger multilevel models with Hamiltonian Monte Carlo, using the noncentered reparameterization $\theta_j = \mu + \tau \eta_j$ introduced in Section 15.5.
+We write the Gibbs samplers in base R. Packages such as **[rstanarm](https://mc-stan.org/rstanarm/)** and **[brms](https://paulbuerkner.com/brms/)** fit larger multilevel models of this kind with Hamiltonian Monte Carlo.
 
 ### Exercise 3
 
@@ -128,15 +128,15 @@ radon.csv
 
 ###
 
-`radon.csv` pairs indoor radon readings from 919 Minnesota residences with county-level soil uranium across 85 counties, combining predictors at two distinct levels of variation. `floor` (`0` for basement, `1` for first floor) varies from home to home, whereas `log_uranium` varies only from county to county.
+`radon.csv` holds radon readings from 919 Minnesota homes in 85 counties. `floor` varies from home to home, while `log_uranium`, the county's soil uranium, varies only from county to county.
 
 ## Varying intercepts and group-level predictors for radon
 
-For home $i$ in county $j[i]$, let $y_i$ be `log_radon` and $x_i$ be `floor`. A varying-intercept model writes $y_i \sim \mathcal{N}(\alpha_{j[i]} + \beta x_i, \sigma_y^2)$ and gives the 85 county baseline levels a normal population distribution, either exchangeable as $\alpha_j \sim \mathcal{N}(\mu_\alpha, \sigma_\alpha^2)$ or regressed on county soil uranium $u_j$ as $\alpha_j \sim \mathcal{N}(\gamma_0 + \gamma_1 u_j, \sigma_\alpha^2)$.
+A varying-intercept model gives each of the 85 counties its own baseline radon level and treats those baselines as draws from one normal distribution. A county's soil uranium can then help predict its baseline.
 
 ### Exercise 1
 
-Start a new chunk that reads `data/radon.csv` into `radon` (`show_col_types = FALSE`) and summarizes `homes = n()`, `counties = n_distinct(county)`, `first_floor = sum(floor == 1)`, `mean_log_radon = mean(log_radon)`, and `sd_log_radon = sd(log_radon)`. Render.
+Start a new chunk that reads `data/radon.csv` into `radon` and summarizes it: the number of homes and counties, the number measured on the first floor, and the mean and standard deviation of `log_radon`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -144,7 +144,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: varying-intercepts-and-group-level-predictors-for-radon-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk that reads data/radon.csv into radon (show_col_types = FALSE) and summarizes homes = n(), counties = n_distinct(county), first_floor = sum(floor == 1), mean_log_radon = mean(log_radon), and sd_log_radon = sd(log_radon). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that reads data/radon.csv into radon and summarizes it: the number of homes and counties, the number measured on the first floor, and the mean and standard deviation of log_radon. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -169,11 +169,11 @@ radon |>
 
 ###
 
-Across all 919 Minnesota homes in the 85 counties, 153 measurements (`16.6%`) were taken on the first floor and 766 in basements. Overall `log_radon` has mean 1.22 (about $\exp(1.22) = 3.39$ pCi/L geometric mean) and standard deviation 0.853.
+Only 153 of the 919 homes were measured on the first floor, and the rest in basements. `log_radon` has a mean of 1.22.
 
 ### Exercise 2
 
-In that chunk, replace the summary so that it creates `counties_df`, summarizing `n = n()`, `n_first = sum(floor == 1)`, `mean_log_radon = mean(log_radon)`, and `log_uranium = first(log_uranium)` by `county` and sorting alphabetically with `arrange(county)`. Then summarize `counties_df` into `single_home = sum(n == 1)`, `at_most_three = sum(n <= 3)`, `one_floor_only = sum(n_first == 0 | n_first == n)`, and `max_homes = max(n)`. Render.
+Change the code to create `counties_df`, one row per `county` with its homes, first-floor homes, mean `log_radon`, and `log_uranium`. Then count the counties with one home, with at most three, and with only one floor measured. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -181,7 +181,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: varying-intercepts-and-group-level-predictors-for-radon-2
 #| echo: false
 learnr2::question(
-  "In that chunk, replace the summary so that it creates counties_df, summarizing n = n(), n_first = sum(floor == 1), mean_log_radon = mean(log_radon), and log_uranium = first(log_uranium) by county and sorting alphabetically with arrange(county). Then summarize counties_df into single_home = sum(n == 1), at_most_three = sum(n <= 3), one_floor_only = sum(n_first == 0 | n_first == n), and max_homes = max(n). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to create counties_df, one row per county with its homes, first-floor homes, mean log_radon, and log_uranium. Then count the counties with one home, with at most three, and with only one floor measured. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -213,11 +213,11 @@ counties_df |>
 
 ###
 
-Sample sizes span two orders of magnitude, from 1 home in 3 rural counties and at most 3 homes in 22 counties up to 116 homes in St. Louis County. Because 25 of the 85 counties contain readings on only one floor, separate least-squares regressions with county-specific floor slopes fail for the same reason classical regressions failed in Section 15.4's 59 business schools.
+Twenty-two counties have at most three homes, while St. Louis County has 116. A county whose readings all come from one floor cannot estimate a floor effect on its own.
 
 ### Exercise 3
 
-Delete the sparsity summary at the bottom of that chunk so it only creates `radon` and `counties_df`. Start a new chunk that fits the two nonhierarchical baselines with `lm()`: `fit_pool <- lm(log_radon ~ floor, data = radon)` ($\sigma_\alpha = 0$) and `fit_nopool <- lm(log_radon ~ 0 + county + floor, data = radon)` ($\sigma_\alpha = \infty$ on county intercepts). Print a two-row tibble comparing `model`, `beta_floor`, `se_floor`, `sigma_y`, `min_alpha`, and `max_alpha`, rounded to 3 decimal places. Render.
+Remove the summary at the bottom of that chunk, keeping `counties_df`. Start a new chunk that regresses `log_radon` on `floor` twice: `fit_pool`, ignoring county, and `fit_nopool`, with a separate intercept for each county. Print a table comparing the two fits. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -225,7 +225,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: varying-intercepts-and-group-level-predictors-for-radon-3
 #| echo: false
 learnr2::question(
-  "Delete the sparsity summary at the bottom of that chunk so it only creates radon and counties_df. Start a new chunk that fits the two nonhierarchical baselines with lm(): fit_pool <- lm(log_radon ~ floor, data = radon) and fit_nopool <- lm(log_radon ~ 0 + county + floor, data = radon). Print a two-row tibble comparing model, beta_floor, se_floor, sigma_y, min_alpha, and max_alpha, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the summary at the bottom of that chunk, keeping counties_df. Start a new chunk that regresses log_radon on floor twice: fit_pool, ignoring county, and fit_nopool, with a separate intercept for each county. Print a table comparing the two fits. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -253,11 +253,11 @@ tibble(
 
 ###
 
-Complete pooling forces every county's basement baseline to 1.327 and understates the first-floor drop (`-0.613` versus `-0.721`) because high-radon counties also have more houses without basements. No pooling lowers residual scatter `sigma_y` from 0.823 to 0.756, yet lets county baseline estimates swing wildly from 0.402 to 2.959 log pCi/L (1.5 to 19.3 pCi/L).
+Complete pooling gives every county the same basement baseline, 1.327. No pooling lets the county baselines swing wildly, from 0.402 to 2.959.
 
 ### Exercise 4
 
-Delete that two-row table at the bottom of the `lm()` chunk so it only creates `fit_pool` and `fit_nopool`. Start a new chunk implementing Section 15.5's blockwise Gibbs sampler for the exchangeable varying-intercept model $y_i \sim \mathcal{N}(\alpha_{j[i]} + \beta x_i, \sigma_y^2)$, $\alpha_j \sim \mathcal{N}(\mu_\alpha, \sigma_\alpha^2)$ under the standard uniform prior on $(\mu_\alpha, \beta, \log \sigma_y, \sigma_\alpha)$. Set the seed to 1, run 2,500 iterations, discard the first 500 as warmup, store the remaining 2,000 parameter draws in `varint_pars` (including the intraclass correlation `icc = sigma_alpha^2 / (sigma_y^2 + sigma_alpha^2)`) and county draws in `alpha_varint`, and print the posterior median and central 50% and 95% intervals of `varint_pars`, rounded to 3 decimal places. Render.
+Remove the table at the bottom of that chunk. Start a new chunk that fits the varying-intercept model with a Gibbs sampler: seed 1, 2,500 iterations, the first 500 dropped. Save the parameter draws in `varint_pars` and the county intercepts in `alpha_varint`, and summarize `varint_pars`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -265,7 +265,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: varying-intercepts-and-group-level-predictors-for-radon-4
 #| echo: false
 learnr2::question(
-  "Delete that two-row table at the bottom of the lm() chunk so it only creates fit_pool and fit_nopool. Start a new chunk implementing Section 15.5's blockwise Gibbs sampler for the exchangeable varying-intercept model under the uniform prior on (mu_alpha, beta, log sigma_y, sigma_alpha). Set the seed to 1, run 2,500 iterations, discard the first 500 as warmup, store the remaining 2,000 draws in varint_pars (including icc = sigma_alpha^2 / (sigma_y^2 + sigma_alpha^2)) and county draws in alpha_varint, and print the posterior median and central 50% and 95% intervals of varint_pars, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the table at the bottom of that chunk. Start a new chunk that fits the varying-intercept model with a Gibbs sampler: seed 1, 2,500 iterations, the first 500 dropped. Save the parameter draws in varint_pars and the county intercepts in alpha_varint, and summarize varint_pars. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -326,11 +326,11 @@ varint_pars |>
 
 ###
 
-Between-county standard deviation `sigma_alpha` has posterior median 0.332 (95% interval 0.247 to 0.434), giving an intraclass correlation `icc` of 0.163: two homes on the same floor in the same county correlate 0.163 before county geology is measured. Partial pooling puts the floor slope `beta` at -0.692 (95% interval -0.828 to -0.551), an almost 50% reduction in radon concentration ($\exp(-0.692) = 0.501$) on the first floor relative to a basement.
+The intraclass correlation, 0.163, is the share of the variation in `log_radon` that lies between counties rather than within them. The floor slope of -0.692 means a first-floor reading is about half a basement reading.
 
 ### Exercise 5
 
-Delete that summary at the bottom of the varying-intercept chunk so it only creates `varint_pars`, `alpha_varint`, and the index vectors. Start a new chunk that adds county soil uranium at the second level, $\alpha_j = \gamma_0 + \gamma_1 u_j + \eta_j$ with $\eta_j \sim \mathcal{N}(0, \sigma_\alpha^2)$, using Section 15.5's parameter-expanded Gibbs step (`zeta` regression rescale) so the chain mixes cleanly when $\sigma_\alpha$ shrinks. Set the seed to 1, run 2,500 iterations (500 warmup), save `uran_pars` and `alpha_uran`, and print the posterior median and 50% and 95% intervals of `uran_pars`, rounded to 3 decimal places. Render.
+Remove the summary at the bottom of that chunk. Start a new chunk that adds `log_uranium` as a predictor of the county intercepts, with a parameter-expanded Gibbs sampler: seed 1, 2,500 iterations, the first 500 dropped. Save `uran_pars` and `alpha_uran`, and summarize `uran_pars`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -338,7 +338,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: varying-intercepts-and-group-level-predictors-for-radon-5
 #| echo: false
 learnr2::question(
-  "Delete that summary at the bottom of the varying-intercept chunk so it only creates varint_pars, alpha_varint, and the index vectors. Start a new chunk that adds county soil uranium at the second level, alpha_j = gamma0 + gamma1 * u_j + eta_j with eta_j ~ N(0, sigma_alpha^2), using Section 15.5's parameter-expanded Gibbs step. Set the seed to 1, run 2,500 iterations (500 warmup), save uran_pars and alpha_uran, and print the posterior median and 50% and 95% intervals of uran_pars, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the summary at the bottom of that chunk. Start a new chunk that adds log_uranium as a predictor of the county intercepts, with a parameter-expanded Gibbs sampler: seed 1, 2,500 iterations, the first 500 dropped. Save uran_pars and alpha_uran, and summarize uran_pars. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -395,11 +395,11 @@ uran_pars |>
 
 ###
 
-County soil uranium carries a strong positive slope `gamma1` of 0.723 (95% interval 0.534 to 0.904): doubling soil uranium raises expected indoor radon by $2^{0.723} = 1.65$, or 65%. Adding a county predictor leaves within-county scatter `sigma_y` nearly unchanged at 0.760 while cutting unexplained county standard deviation `sigma_alpha` more than in half, from 0.332 to 0.161.
+The slope on `log_uranium` is 0.723, so counties with more uranium in their soil have more radon in their homes. With uranium in the model, the unexplained county standard deviation falls from 0.332 to 0.161.
 
 ### Exercise 6
 
-Delete that summary at the bottom of the uranium Gibbs chunk so it only creates `uran_pars` and `alpha_uran`. Start a new chunk that compares the between-county variance $\sigma_\alpha^2$ across `"Exchangeable counties"` and `"With log uranium"`, reporting the posterior median (`sigma_alpha2_med`), 95% interval (`sigma_alpha2_lo`, `sigma_alpha2_hi`), and percentage reduction in median county variance (`pct_explained`), rounded to 3 decimal places. Render.
+Remove the summary at the bottom of that chunk. Start a new chunk that compares the between-county variance in the two models: its median, its 95% interval, and the percentage of it that uranium explains. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -407,7 +407,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: varying-intercepts-and-group-level-predictors-for-radon-6
 #| echo: false
 learnr2::question(
-  "Delete that summary at the bottom of the uranium Gibbs chunk so it only creates uran_pars and alpha_uran. Start a new chunk that compares the between-county variance sigma_alpha^2 across \"Exchangeable counties\" and \"With log uranium\", reporting the posterior median (sigma_alpha2_med), 95% interval (sigma_alpha2_lo, sigma_alpha2_hi), and percentage reduction in median county variance (pct_explained), rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the summary at the bottom of that chunk. Start a new chunk that compares the between-county variance in the two models: its median, its 95% interval, and the percentage of it that uranium explains. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -435,11 +435,11 @@ tibble(
 
 ###
 
-County soil uranium reduces the median between-county variance $\sigma_\alpha^2$ from 0.110 to 0.026, explaining 76.4% of the county-to-county variance in baseline log radon. Even so, $\sigma_\alpha^2$ remains strictly positive (95% interval 0.005 to 0.069), so keeping the county random effect avoids the false precision that Section 15.2 diagnosed in nonhierarchical election forecasts.
+Soil uranium explains 76.4% of the variance between counties, cutting its median from 0.110 to 0.026. What remains is still clearly above zero, so the model keeps a county effect.
 
 ### Exercise 7
 
-Replace that variance table with code that builds `county_models`, stacking county baseline estimates and 95% intervals (`median`, `lower_95`, `upper_95`, `width_95`) across all 85 counties for `"No pooling"`, `"Partial pooling"`, and `"Uranium + partial pooling"`. Then filter to five illustrative counties (`"Cook"`, `"Hennepin"`, `"Lac Qui Parle"`, `"Murray"`, and `"St Louis"`), pivot their medians and 95% widths side by side using short suffixes (`nopool`, `partial`, `uran`), and round numeric columns to 2 decimal places. Render.
+Replace that table with code that builds `county_models`: each county's baseline estimate and 95% interval under no pooling, partial pooling, and partial pooling with uranium. Print the medians and interval widths for Cook, Hennepin, Lac Qui Parle, Murray, and St Louis. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -447,7 +447,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: varying-intercepts-and-group-level-predictors-for-radon-7
 #| echo: false
 learnr2::question(
-  "Replace that variance table with code that builds county_models, stacking county baseline estimates and 95% intervals (median, lower_95, upper_95, width_95) across all 85 counties for \"No pooling\", \"Partial pooling\", and \"Uranium + partial pooling\". Then filter to five illustrative counties (\"Cook\", \"Hennepin\", \"Lac Qui Parle\", \"Murray\", and \"St Louis\"), pivot their medians and 95% widths side by side using short suffixes (nopool, partial, uran), and round numeric columns to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace that table with code that builds county_models: each county's baseline estimate and 95% interval under no pooling, partial pooling, and partial pooling with uranium. Print the medians and interval widths for Cook, Hennepin, Lac Qui Parle, Murray, and St Louis. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -496,13 +496,15 @@ county_models |>
   mutate(across(where(is.numeric), ~ round(.x, 2)))
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-In single-home Murray (`n = 1`, `log_uranium = 0.40`), the 95% interval width drops from 2.97 under no pooling to 1.20 under exchangeable partial pooling and 0.68 once high soil uranium anchors its baseline at 1.79 rather than the statewide 1.46. Meanwhile Hennepin (`n = 105`) and St. Louis (`n = 116`) barely budge across all three models, holding widths of 0.26 to 0.29.
+Murray County has a single home, and its interval narrows from 2.97 wide under no pooling to 0.68 with uranium. Hennepin and St. Louis, with over 100 homes each, barely change.
 
 ### Exercise 8
 
-Delete the five-county printout at the bottom of that chunk so it only creates `county_models`. Start a new chunk that applies Section 15.2's forecasting rule to a basement home in an *unsampled* Minnesota county, simulating first a new county intercept $\tilde{\alpha}_{\text{new}}$ from its population distribution and then a home reading $\tilde{y}_{\text{new}} \sim \mathcal{N}(\tilde{\alpha}_{\text{new}}, \sigma_y^2)$. Set the seed to 1, compare `"Unknown uranium (exchangeable)"`, `"Low uranium (u = -0.5)"`, and `"High uranium (u = +0.5)"` on the pCi/L scale (`med_pci`, `lo95_pci`, `hi95_pci`), and compute `prob_over_4`, the predictive probability of exceeding the 4 pCi/L EPA action guideline, rounded to 2 decimal places. Render.
+Remove the table at the bottom of that chunk. Start a new chunk that predicts radon, in pCi/L, for a basement in a new county: with unknown uranium, with `log_uranium` of -0.5, and with 0.5. Set the seed to 1. Include the chance of exceeding 4 pCi/L. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -510,7 +512,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: varying-intercepts-and-group-level-predictors-for-radon-8
 #| echo: false
 learnr2::question(
-  "Delete the five-county printout at the bottom of that chunk so it only creates county_models. Start a new chunk that applies Section 15.2's forecasting rule to a basement home in an unsampled Minnesota county, simulating first a new county intercept from its population distribution and then a home reading. Set the seed to 1, compare \"Unknown uranium (exchangeable)\", \"Low uranium (u = -0.5)\", and \"High uranium (u = +0.5)\" on the pCi/L scale (med_pci, lo95_pci, hi95_pci), and compute prob_over_4, the predictive probability of exceeding 4 pCi/L, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the table at the bottom of that chunk. Start a new chunk that predicts radon, in pCi/L, for a basement in a new county: with unknown uranium, with log_uranium of -0.5, and with 0.5. Set the seed to 1. Include the chance of exceeding 4 pCi/L. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -547,11 +549,11 @@ tibble(
 
 ###
 
-Knowing soil uranium in an unsampled county shifts a basement's predictive median from 2.97 pCi/L at `u = -0.5` to 6.12 pCi/L at `u = +0.5`, more than doubling the chance of exceeding 4 pCi/L from 0.35 to 0.71. Individual 95% predictive intervals stay wide (1.34 to 26.9 pCi/L even at `u = +0.5`) because within-county house-to-house noise `sigma_y` = 0.760 dwarfs the remaining county uncertainty.
+Knowing the county's uranium moves the chance of exceeding the EPA's 4 pCi/L guideline from 0.35 to 0.71. Predictions for a single home stay wide, because radon varies so much from house to house.
 
 ### Exercise 9
 
-Replace that predictive table with a faceted plot of `county_models`: plot `median` against `log_uranium` with vertical 95% intervals (`geom_linerange(aes(ymin = lower_95, ymax = upper_95), alpha = 0.4)`), points (`geom_point(size = 1.2)`), a dashed horizontal line at the complete-pooling basement intercept (`coef(fit_pool)[["(Intercept)"]]`), and `facet_wrap(~ model)`. Render.
+Replace that table with a plot of `county_models`: each county's median baseline and 95% interval against `log_uranium`, one panel per model, with a dashed line at the complete-pooling intercept. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -559,7 +561,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: varying-intercepts-and-group-level-predictors-for-radon-9
 #| echo: false
 learnr2::question(
-  "Replace that predictive table with a faceted plot of county_models: plot median against log_uranium with vertical 95% intervals (geom_linerange(aes(ymin = lower_95, ymax = upper_95), alpha = 0.4)), points (geom_point(size = 1.2)), a dashed horizontal line at the complete-pooling basement intercept (coef(fit_pool)[[\"(Intercept)\"]]), and facet_wrap(~ model). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace that table with a plot of county_models: each county's median baseline and 95% interval against log_uranium, one panel per model, with a dashed line at the complete-pooling intercept. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -583,11 +585,11 @@ county_models |>
 
 ###
 
-Across the three panels you can watch shrinkage evolve step by step. No pooling leaves sparse counties towering above 2.9 or dipping near 0.4 with huge vertical bars, exchangeable partial pooling pulls them toward 1.46, and adding `log_uranium` pulls them instead toward the local geological trend line while shrinking every bar.
+No pooling leaves sparse counties far from the rest, with tall intervals. Partial pooling pulls them toward 1.46, and adding `log_uranium` pulls them toward the uranium trend instead.
 
 ### Exercise 10
 
-Improve the plot. Add a sample-size category `homes_group = if_else(n <= 3, "1 to 3 Homes", "4 or More Homes")` and map it to `color`, apply `theme_minimal()` with `theme(legend.position = "top")`, and add a Title Case title, a subtitle stating the main finding, human-readable axis and legend labels with units, and a source caption. Render.
+Improve the plot. Color the counties by whether they have 1 to 3 homes or 4 or more, with the legend on top. Add a title, a subtitle that states the main finding, axis labels with units, and a caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -595,7 +597,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: varying-intercepts-and-group-level-predictors-for-radon-10
 #| echo: false
 learnr2::question(
-  "Improve the plot. Add a sample-size category homes_group = if_else(n <= 3, \"1 to 3 Homes\", \"4 or More Homes\") and map it to color, apply theme_minimal() with theme(legend.position = \"top\"), and add a Title Case title, a subtitle stating the main finding, human-readable axis and legend labels with units, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Color the counties by whether they have 1 to 3 homes or 4 or more, with the legend on top. Add a title, a subtitle that states the main finding, axis labels with units, and a caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -630,9 +632,34 @@ county_models |>
 
 ###
 
-Coloring by sample size exposes which counties move most: the 22 sparse counties with 1 to 3 homes account for nearly all the wild extremes under no pooling and gain the sharpest precision boost from `log_uranium`. Well-sampled counties with 4 or more homes already traced that upward uranium slope even before `log_uranium` entered the model.
+The 22 counties with 1 to 3 homes produce nearly all the extreme estimates under no pooling. They also gain the most precision once `log_uranium` enters the model.
 
 ### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: varying-intercepts-and-group-level-predictors-for-radon-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows each county's baseline radon estimate and 95% interval against soil uranium, under three models. No pooling scatters the sparse counties widely, partial pooling pulls them toward the state mean, and adding uranium lines them up along an upward trend with narrow intervals.
+
+###
+
+A partial-pooling estimate is a weighted average of a county's own mean and the population mean. The fewer homes a county has, the more weight goes to the population.
+
+### Exercise 12
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -643,7 +670,7 @@ Fit hierarchical radon models with county uranium
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: varying-intercepts-and-group-level-predictors-for-radon-11
+#| label: varying-intercepts-and-group-level-predictors-for-radon-12
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Fit hierarchical radon models with county uranium In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -662,11 +689,11 @@ learnr2::question(
 
 ###
 
-When counties vary in both intercepts and slopes, Section 15.4 models $(\alpha_j, \beta_j)$ jointly with a $2 \times 2$ covariance matrix $\Sigma_\beta$ and decomposes $\Sigma_\beta = \text{Diag}(\xi)\,\Sigma_\eta\,\text{Diag}(\xi)$ (a scaled inverse-Wishart prior) so the correlation $\rho$ is noninformative without artificially constraining the scale parameters $\xi$.
+When the floor effect also varies by county, each county gets its own intercept and slope, drawn together from a two-dimensional normal distribution. Its covariance matrix lets intercepts and slopes be correlated.
 
 ## Batch shrinkage and Bayesian ANOVA on chemical conversion
 
-Hierarchical priors apply to batches of continuous regression predictors just as they apply to geographic clusters. Section 15.6 recasts analysis of variance (ANOVA) as grouping regression slopes into $M$ exchangeable batches $\beta^{(m)} \sim \mathcal{N}(0, \sigma_m^2 I)$, each with its own superpopulation scale $\sigma_m$ and finite-population standard deviation $s_m$.
+Hierarchical priors also work on batches of regression coefficients. Bayesian analysis of variance puts coefficients into batches, each with its own scale, and lets the data decide how far to shrink each batch.
 
 ### Exercise 1
 
@@ -696,11 +723,11 @@ factorial.csv  radon.csv
 
 ###
 
-`factorial.csv` contains the 16 chemical reactor runs studied by Marquardt and Snee (1975) and reproduced in Table 15.2 of the chapter, converted from `factorial.asc` on the book's [data page](https://sites.stat.columbia.edu/gelman/book/data/). Engineers varied reactor `temperature`, hydrogen-to-*n*-heptane `ratio`, and `contact` time to measure percentage `conversion` of *n*-heptane to acetylene.
+`factorial.csv` holds the 16 chemical reactor runs of Marquardt and Snee (1975), Table 15.2 of the chapter, taken from the book's [data page](https://sites.stat.columbia.edu/gelman/book/data/). Each run records `temperature`, `ratio`, `contact` time, and the percentage `conversion` of *n*-heptane to acetylene.
 
 ### Exercise 2
 
-Start a new chunk that reads `data/factorial.csv` into `factorial_df` (`show_col_types = FALSE`) and prints all 16 rows with `print(factorial_df, n = 16)`. Render.
+Start a new chunk that reads `data/factorial.csv` into `factorial_df` and prints all 16 rows. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -708,7 +735,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-2
 #| echo: false
 learnr2::question(
-  "Start a new chunk that reads data/factorial.csv into factorial_df (show_col_types = FALSE) and prints all 16 rows with print(factorial_df, n = 16). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that reads data/factorial.csv into factorial_df and prints all 16 rows. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -726,11 +753,11 @@ print(factorial_df, n = 16)
 
 ###
 
-Reactor `temperature` takes three settings (`1100`, `1200`, and `1300` degrees C), `ratio` spans 5.3 to 23.0, and `conversion` rises from 15.0% at 1100 degrees C up to 50.5% at 1300 degrees C. Look closely at `contact` time: every 1300-degree run lasted near 0.012 seconds while every 1100-degree run lasted 0.084 to 0.098 seconds.
+`temperature` takes three settings, from 1100 to 1300 degrees C. Every 1300-degree run had a short `contact` time, and every 1100-degree run a long one.
 
 ### Exercise 3
 
-In that chunk, replace `print(factorial_df, n = 16)` with the correlation matrix `round(cor(factorial_df), 3)`. Render.
+Change the code so that it prints the correlations among the four columns. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -738,7 +765,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-3
 #| echo: false
 learnr2::question(
-  "In that chunk, replace print(factorial_df, n = 16) with the correlation matrix round(cor(factorial_df), 3). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code so that it prints the correlations among the four columns. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -756,11 +783,11 @@ round(cor(factorial_df), 3)
 
 ###
 
-`temperature` and `contact` correlate at `-0.958`, making their squares and cross-products nearly collinear across just 16 runs. Meanwhile `conversion` correlates `0.973` with `temperature` and `-0.946` with `contact`, so unregularized quadratic regression must untangle nine correlated surfaces from tiny residual degrees of freedom.
+`temperature` and `contact` correlate at -0.958, so the data can barely separate their effects. Both also correlate strongly with `conversion`.
 
 ### Exercise 4
 
-Replace the correlation matrix so that the chunk creates `chem_z` with standardized main effects `z1`, `z2`, and `z3` (subtracting each column's mean and dividing by its SD), their squares `z1_sq`, `z2_sq`, `z3_sq`, and their pairwise products `z1_z2`, `z1_z3`, `z2_z3`. Fit `fit_ols <- lm(conversion ~ z1 + z2 + z3 + z1_sq + z2_sq + z3_sq + z1_z2 + z1_z3 + z2_z3, data = chem_z)`, save `ols_cf <- summary(fit_ols)$coefficients[-1, ]`, and print a tibble with `term`, `estimate`, `se`, exact flat-prior 95% $t_6$ bounds (`lower_95`, `upper_95`), and `width_95`, rounded to 2 decimal places. Render.
+Change the code so that it creates `chem_z`, with the three predictors standardized, their squares, and their pairwise products. Fit `fit_ols`, a least-squares regression of `conversion` on all nine terms, and print each slope with its 95% interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -768,7 +795,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-4
 #| echo: false
 learnr2::question(
-  "Replace the correlation matrix so that the chunk creates chem_z with standardized main effects z1, z2, and z3, their squares z1_sq, z2_sq, z3_sq, and their pairwise products z1_z2, z1_z3, z2_z3. Fit fit_ols <- lm(conversion ~ z1 + z2 + z3 + z1_sq + z2_sq + z3_sq + z1_z2 + z1_z3 + z2_z3, data = chem_z), save ols_cf <- summary(fit_ols)$coefficients[-1, ], and print a tibble with term, estimate, se, exact flat-prior 95% t_6 bounds (lower_95, upper_95), and width_95, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code so that it creates chem_z, with the three predictors standardized, their squares, and their pairwise products. Fit fit_ols, a least-squares regression of conversion on all nine terms, and print each slope with its 95% interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -811,11 +838,11 @@ tibble(
 
 ###
 
-With 10 parameters on 16 runs (`df = 6`), flat-prior least squares blows up: `z1_z3` (`temperature` times `contact`) has estimate -51.1 with a 95% interval spanning 144 percentage points (-123 to 21.1), `z1_sq` spans 84.7 points, and even linear `temperature` (`z1 = 3.07`, 95% interval -12.4 to 18.6) overlaps zero despite its 0.973 raw correlation with conversion.
+With ten coefficients and only 16 runs, the estimates blow up. The interval for `z1_z3`, temperature times contact time, spans 144 percentage points.
 
 ### Exercise 5
 
-Delete that table at the bottom of the chunk so it only creates `factorial_df`, `chem_z`, `fit_ols`, and `ols_cf`. Start a new chunk implementing Section 15.3's identity: a normal prior $\beta_j \sim \mathcal{N}(0, \sigma_m^2)$ is algebraically identical to appending 9 "extra data" rows $0 \sim \mathcal{N}(\beta_j, \sigma_m^2)$ with intercept column 0 and predictor matrix $I_9$. Construct `X_pred`, `y_conv`, `n_f`, `X_aug`, and `y_aug`, solve weighted least squares at trial scales $\sigma_y = 2$, $\sigma_{\text{main}} = 10$, and $\sigma_{\text{quad}} = 2$, and print `ols_est` alongside `extra_data_est`, rounded to 2 decimal places. Render.
+Remove the table at the bottom of that chunk. Start a new chunk that treats a normal prior on the nine slopes as nine extra data rows of zeros. With a residual SD of 2 and prior SDs of 10 for main effects and 2 for the rest, compare the estimates with least squares. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -823,7 +850,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-5
 #| echo: false
 learnr2::question(
-  "Delete that table at the bottom of the chunk so it only creates factorial_df, chem_z, fit_ols, and ols_cf. Start a new chunk implementing Section 15.3's extra-data regression identity by appending 9 zero pseudo-observations to X_pred and y_conv into X_aug and y_aug. Solve weighted least squares at trial scales sigma_y = 2, sigma_main = 10, and sigma_quad = 2, and print ols_est alongside extra_data_est, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the table at the bottom of that chunk. Start a new chunk that treats a normal prior on the nine slopes as nine extra data rows of zeros. With a residual SD of 2 and prior SDs of 10 for main effects and 2 for the rest, compare the estimates with least squares. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -853,19 +880,44 @@ tibble(
 
 ###
 
-Nine zero pseudo-observations break the collinearity immediately: `z1_z3` collapses from -51.1 to -0.10 and `z1_sq` from -28.5 to -0.43, freeing linear `temperature` (`z1`) to jump from 3.07 to 10.5. Rather than fixing $(\sigma_{\text{main}}, \sigma_{\text{quad}})$ by hand, a full hierarchical model estimates those batch scales directly from the 16 runs.
+A normal prior centered at zero works like an extra observation saying that the coefficient is zero. Nine such rows shrink `z1_z3` from -51.1 to -0.10.
 
 ### Exercise 6
 
-Delete the trial-weight calculation and printout at the bottom of that chunk so it only creates `X_pred`, `y_conv`, `n_f`, `X_aug`, and `y_aug`. Start a new chunk that first fits a *single* shared batch across all 9 standardized slopes, $\beta_j \sim \mathcal{N}(0, \sigma_{\text{all}}^2)$, using Section 15.6's parameter-expanded Gibbs sampler (`set.seed(1)`, 3,000 iterations, keeping the last 2,500 draws in `one_beta` and `one_sd`). Record `sigma_y`, the superpopulation SD `sigma_all`, and Section 15.6's finite-population SD $s_{\text{all}} = \sqrt{\frac{1}{9}\sum_{j=1}^9 \beta_j^2}$, and print their medians and 50% and 95% intervals, rounded to 2 decimal places. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, how does a normal prior on a coefficient act like extra data?
 
 ```{r}
 #| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-6
 #| echo: false
 learnr2::question(
-  "Delete the trial-weight calculation and printout at the bottom of that chunk so it only creates X_pred, y_conv, n_f, X_aug, and y_aug. Start a new chunk that fits a single shared batch across all 9 standardized slopes, beta_j ~ N(0, sigma_all^2), using Section 15.6's parameter-expanded Gibbs sampler (set.seed(1), 3,000 iterations, keeping 2,500 draws in one_beta and one_sd). Record sigma_y, sigma_all, and s_all, and print their medians and 50% and 95% intervals, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, how does a normal prior on a coefficient act like extra data?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A normal prior centered at zero acts like one extra data row saying that the coefficient is zero. Adding such rows pulls wild least-squares estimates, like the one for `z1_z3`, toward zero.
+
+###
+
+Setting the prior scales by hand is arbitrary. A hierarchical model instead estimates each batch's scale from the 16 runs.
+
+### Exercise 7
+
+Remove the comparison at the bottom of that chunk. Start a new chunk that fits one shared batch for all nine slopes with a parameter-expanded Gibbs sampler: seed 1, 3,000 iterations, the first 500 dropped. Save `one_beta` and `one_sd`, and summarize the standard deviations. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-7
+#| echo: false
+learnr2::question(
+  "Remove the comparison at the bottom of that chunk. Start a new chunk that fits one shared batch for all nine slopes with a parameter-expanded Gibbs sampler: seed 1, 3,000 iterations, the first 500 dropped. Save one_beta and one_sd, and summarize the standard deviations. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -874,7 +926,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-6-answer
+#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-7-answer
 #| echo: true
 set.seed(1)
 beta0 <- coef(fit_ols)[[1]]
@@ -921,19 +973,19 @@ as_tibble(one_sd) |>
 
 ###
 
-Pooling all nine predictors into one ridge-style batch estimates a compromise superpopulation SD `sigma_all` of 5.87 (95% interval 2.97 to 13.2) and a tighter finite-population SD `s_all` of 5.24 (95% interval 3.37 to 8.85). Treating strong first-order physics and second-order curvature as exchangeable forces one shared scale to under-shrink noisy interactions so it can accommodate `temperature`.
+The shared batch has a standard deviation of 5.87. One scale must fit both the large `temperature` effect and the small interactions, so it shrinks the noisy interactions too little.
 
-### Exercise 7
+### Exercise 8
 
-Delete that summary at the bottom of the single-batch chunk so it only creates `one_beta` and `one_sd`. Start a new chunk fitting Section 15.6's two-batch Bayesian ANOVA model, placing the $J_1 = 3$ linear main effects in Batch 1 ($\sigma_{\text{main}}$) and the $J_2 = 6$ quadratic and interaction terms in Batch 2 ($\sigma_{\text{quad}}$). Set the seed to 1, run 3,000 parameter-expanded Gibbs iterations (keeping 2,500 draws in `two_beta` and `two_sd`), and summarize `sigma_y`, superpopulation SDs `sigma_main` and `sigma_quad`, and finite-population SDs `s_main` and `s_quad`, rounded to 2 decimal places. Render.
+Remove the summary at the bottom of that chunk. Start a new chunk that fits two batches, the three main effects and the six squares and interactions, each with its own scale. Use seed 1, 3,000 iterations, and the first 500 dropped. Save `two_beta` and `two_sd`, and summarize `two_sd`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-7
+#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-8
 #| echo: false
 learnr2::question(
-  "Delete that summary at the bottom of the single-batch chunk so it only creates one_beta and one_sd. Start a new chunk fitting Section 15.6's two-batch Bayesian ANOVA model, placing the 3 linear main effects in Batch 1 (sigma_main) and the 6 quadratic and interaction terms in Batch 2 (sigma_quad). Set the seed to 1, run 3,000 parameter-expanded Gibbs iterations (keeping 2,500 draws in two_beta and two_sd), and summarize sigma_y, sigma_main, sigma_quad, s_main, and s_quad, rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the summary at the bottom of that chunk. Start a new chunk that fits two batches, the three main effects and the six squares and interactions, each with its own scale. Use seed 1, 3,000 iterations, and the first 500 dropped. Save two_beta and two_sd, and summarize two_sd. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -942,7 +994,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-7-answer
+#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-8-answer
 #| echo: true
 set.seed(1)
 beta0 <- coef(fit_ols)[[1]]
@@ -996,19 +1048,19 @@ as_tibble(two_sd) |>
 
 ###
 
-Separating the two batches reveals a fourfold gap in finite-population variation: `s_main` has posterior median 6.12 (95% interval 4.83 to 10.5) against `s_quad` at 1.51 (95% interval 0.24 to 8.33). Notice Section 15.6's distinction between `sigma_main` and `s_main`: with only 2 degrees of freedom (`J_1 - 1 = 2`), the superpopulation `sigma_main` has a heavy upper tail reaching 54.4, whereas the finite-population spread `s_main` of the three reactor variables actually present in the experiment is pinned between 4.83 and 10.5.
+The main effects have a finite-population SD of 6.12, four times the 1.51 of the second-order terms. This SD describes only the slopes in this experiment, so it is far more certain than the superpopulation SD, `sigma_main`.
 
-### Exercise 8
+### Exercise 9
 
-Delete that summary at the bottom of the two-batch chunk so it only creates `two_beta` and `two_sd`. Start a new chunk that builds `coef_models`, combining medians, 50% intervals, 95% intervals, and `width_95` for all 9 slopes across `"Flat prior (OLS)"`, `"One shared batch"`, and `"Two ANOVA batches"`. Print a side-by-side table of medians and 95% interval widths (`ols`, `one`, `two`), rounded to 2 decimal places. Render.
+Remove the summary at the bottom of that chunk. Start a new chunk that builds `coef_models`: each slope's median and 50% and 95% intervals under least squares, one batch, and two batches. Print the medians and 95% widths side by side. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-8
+#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-9
 #| echo: false
 learnr2::question(
-  "Delete that summary at the bottom of the two-batch chunk so it only creates two_beta and two_sd. Start a new chunk that builds coef_models, combining medians, 50% intervals, 95% intervals, and width_95 for all 9 slopes across \"Flat prior (OLS)\", \"One shared batch\", and \"Two ANOVA batches\". Print a side-by-side table of medians and 95% interval widths (ols, one, two), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the summary at the bottom of that chunk. Start a new chunk that builds coef_models: each slope's median and 50% and 95% intervals under least squares, one batch, and two batches. Print the medians and 95% widths side by side. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1017,7 +1069,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-8-answer
+#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-9-answer
 #| echo: true
 coef_models <- bind_rows(
   tibble(
@@ -1067,21 +1119,23 @@ coef_models |>
   mutate(across(where(is.numeric), ~ round(.x, 2)))
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-Two-batch shrinkage cuts `z1_z3`'s 95% interval width nearly ninefold from 144 to 16.4 percentage points and `z1_sq`'s eightfold from 84.7 to 10.4, outperforming single-batch pooling (`22.3` and `14.3`) on the noisy quadratic terms while letting `z1` (`temperature`) rise to a clear positive median of 10.0. Unlike stepwise selection, every interaction stays in the model with honest posterior uncertainty rather than being forced identically to zero.
+Two batches narrow the interval for `z1_z3` from 144 points to 16.4, and `temperature` rises to a clear 10.0. Unlike stepwise selection, every interaction stays in the model, with honest uncertainty.
 
-### Exercise 9
+### Exercise 10
 
-Delete that comparison table at the bottom of the chunk so it only creates `coef_models`. Start a new chunk checking posterior predictions (`set.seed(1)`) for a new reactor run at an intermediate setting (`temperature = 1250` degrees C, `ratio = 11`, `contact = 0.055` seconds) that steps modestly off the collinear diagonal. Draw 2,500 exact flat-prior posterior samples alongside `two_beta` and `two_sd`, simulate predictive conversion `%`, and print `median`, 50% and 95% intervals, and `width_95`, rounded to 1 decimal place. Render.
+Remove the table at the bottom of that chunk. Start a new chunk that predicts `conversion` for a new run at a `temperature` of 1250, a `ratio` of 11, and a `contact` of 0.055, under least squares and under two batches. Set the seed to 1. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-9
+#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-10
 #| echo: false
 learnr2::question(
-  "Delete that comparison table at the bottom of the chunk so it only creates coef_models. Start a new chunk checking posterior predictions (set.seed(1)) for a new reactor run at temperature = 1250, ratio = 11, and contact = 0.055. Draw 2,500 exact flat-prior posterior samples alongside two_beta and two_sd, simulate predictive conversion %, and print median, 50% and 95% intervals, and width_95, rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the table at the bottom of that chunk. Start a new chunk that predicts conversion for a new run at a temperature of 1250, a ratio of 11, and a contact of 0.055, under least squares and under two batches. Set the seed to 1. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1090,7 +1144,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-9-answer
+#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-10-answer
 #| echo: true
 z_new <- c(
   (1250 - mean(factorial_df$temperature)) / sd(factorial_df$temperature),
@@ -1124,46 +1178,11 @@ tibble(
 
 ###
 
-Observed conversions run from 28.0% to 38.5% at 1200 degrees C and 44.5% to 50.5% at 1300 degrees C, yet flat-prior quadratic regression predicts 13.1% at 1250 degrees C with a 95% interval from -32.6% to 60.8% (width 93.4 points, extending deep into negative conversion) because its -51.1 `z1_z3` saddle explodes off the diagonal. Two-batch ANOVA shrinkage predicts 39.7% with a 95% interval of 28.1% to 50.8% (width 22.7 points), cutting predictive uncertainty more than fourfold.
-
-### Exercise 10
-
-Replace that predictive check with a horizontal interval plot of `coef_models`: map `median` to `x`, `term` to `y`, and `model` to `color`, draw dodged 95% intervals and medians with `geom_pointrange(aes(xmin = lower_95, xmax = upper_95), position = position_dodge(width = 0.6), size = 0.3)`, and add a dashed vertical line at 0. Render.
-
-Take a screenshot of the plot in your rendered page and paste it below.
-
-```{r}
-#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-10
-#| echo: false
-learnr2::question(
-  "Replace that predictive check with a horizontal interval plot of coef_models: map median to x, term to y, and model to color, draw dodged 95% intervals and medians with geom_pointrange(aes(xmin = lower_95, xmax = upper_95), position = position_dodge(width = 0.6), size = 0.3), and add a dashed vertical line at 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
-  type = "reflection",
-  allow_image = TRUE,
-  allow_text = FALSE,
-  show_text = FALSE
-)
-```
-
-###
-
-```{r}
-#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-10-answer
-#| echo: true
-#| fig-alt: "Horizontal point-and-interval plot of posterior medians and 95% intervals for 9 standardized chemical-conversion regression slopes from about -123 to 21 percentage points across Flat prior (OLS), One shared batch, and Two ANOVA batches. Flat prior (OLS) has enormous intervals reaching -123 on z1_z3 and -71 on z1_sq, whereas both hierarchical batch models cluster tightly between -14 and 17."
-coef_models |>
-  ggplot(aes(x = median, y = term, color = model)) +
-  geom_vline(xintercept = 0, linetype = "dashed") +
-  geom_pointrange(aes(xmin = lower_95, xmax = upper_95),
-                  position = position_dodge(width = 0.6), size = 0.3)
-```
-
-###
-
-On the full scale, the flat-prior OLS intervals on `z1_z3` (`-123` to `21.1`) and `z1_sq` (`-70.9` to `13.8`) visually dwarf every hierarchical estimate in the plot. Zooming in while grouping rows into ANOVA batches will let us compare single-batch pooling directly against two-batch shrinkage.
+Least squares predicts 13.1%, with a 95% interval reaching an impossible -32.6%. The two-batch model predicts 39.7%, with an interval about a quarter as wide.
 
 ### Exercise 11
 
-Improve the plot. Give the 9 predictors readable labels ordered from top (`"Temperature (z1)"`) to bottom (`"Ratio x Contact"`), facet vertically by `batch` (`facet_grid(batch ~ ., scales = "free_y", space = "free_y")`), zoom the horizontal axis with `coord_cartesian(xlim = c(-45, 25))` while noting the two truncated flat-prior tails in the caption, apply `theme_minimal()` with `theme(legend.position = "top")`, and add a Title Case title, takeaway subtitle, axis and legend titles, and source caption. Render.
+Replace that table with a plot of `coef_models`: each slope's median and 95% interval, one row per term, colored by model, with a dashed line at zero. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1171,7 +1190,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-11
 #| echo: false
 learnr2::question(
-  "Improve the plot. Give the 9 predictors readable labels ordered from top (\"Temperature (z1)\") to bottom (\"Ratio x Contact\"), facet vertically by batch (facet_grid(batch ~ ., scales = \"free_y\", space = \"free_y\")), zoom the horizontal axis with coord_cartesian(xlim = c(-45, 25)) while noting the two truncated flat-prior tails in the caption, apply theme_minimal() with theme(legend.position = \"top\"), and add a Title Case title, takeaway subtitle, axis and legend titles, and source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace that table with a plot of coef_models: each slope's median and 95% interval, one row per term, colored by model, with a dashed line at zero. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1183,6 +1202,41 @@ learnr2::question(
 
 ```{r}
 #| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-11-answer
+#| echo: true
+#| fig-alt: "Horizontal point-and-interval plot of posterior medians and 95% intervals for 9 standardized chemical-conversion regression slopes from about -123 to 21 percentage points across Flat prior (OLS), One shared batch, and Two ANOVA batches. Flat prior (OLS) has enormous intervals reaching -123 on z1_z3 and -71 on z1_sq, whereas both hierarchical batch models cluster tightly between -14 and 17."
+coef_models |>
+  ggplot(aes(x = median, y = term, color = model)) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  geom_pointrange(aes(xmin = lower_95, xmax = upper_95),
+                  position = position_dodge(width = 0.6), size = 0.3)
+```
+
+###
+
+The least-squares intervals for `z1_z3` and `z1_sq` reach down to -123 and -70.9. They squeeze every other estimate into a narrow strip.
+
+### Exercise 12
+
+Improve the plot. Give the terms readable labels, put main effects and second-order terms in separate panels, and zoom to -45 to 25. Add a title, a subtitle stating the main finding, and a caption noting the cut-off tails. Give it a minimal theme. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-12
+#| echo: false
+learnr2::question(
+  "Improve the plot. Give the terms readable labels, put main effects and second-order terms in separate panels, and zoom to -45 to 25. Add a title, a subtitle stating the main finding, and a caption noting the cut-off tails. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-12-answer
 #| echo: true
 #| fig-alt: "Two-panel horizontal interval chart grouped into Main Effects and Quadratic and Interactions, showing posterior medians and 95% intervals in percentage points per SD zoomed to -45 to 25 across Flat prior (OLS), One shared batch, and Two ANOVA batches. Two ANOVA batches pulls all six quadratic and interaction terms close to zero while keeping Temperature (z1) clearly positive at 10.0, whereas Flat prior (OLS) intervals span across zero and extend past -45 on Temperature^2 and Temp x Contact."
 term_labels <- c(
@@ -1219,13 +1273,38 @@ coef_models |>
 
 ###
 
-In the bottom panel, two-batch ANOVA pulls `Temp x Ratio` and `Ratio x Contact` much closer to zero (`-2.02` and `-0.74`) than one shared batch (`-7.14` and `-6.11`), while in the top panel `Temperature (z1)` stands cleanly positive at 10.0 alongside `Mole ratio (z2)` at 1.68. When an experiment has many variance components with few degrees of freedom each, Section 15.7 goes one level higher and gives the batch scales $\sigma_1, \dots, \sigma_M$ a shared half-Cauchy hyperprior.
+Two batches pull `Temp x Ratio` to -2.02, against -7.14 under one batch, while `Temperature (z1)` stays clearly positive. With many batches, Section 15.7 gives the batch scales a shared half-Cauchy prior of their own.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: batch-shrinkage-and-bayesian-anova-on-chemical-conversion-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows each slope's median and 95% interval under three priors, with main effects and second-order terms in separate panels. Least-squares intervals are huge, while two batches pull the second-order terms toward zero and keep temperature's effect clearly positive at 10.0.
+
+###
+
+A flat prior is a normal prior with an infinite scale, so least squares is the special case with no shrinkage at all. The batch model lets the data choose a finite scale for each group of slopes.
 
 ## Summary
 
-This tutorial covered Chapter 15: Hierarchical Linear Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how varying intercepts compromise between complete pooling and separate group regressions, how group-level predictors explain variation across groups and sharpen intervals in sparse clusters, and how grouping regression coefficients into exchangeable ANOVA batches tames collinear predictors without arbitrary variable selection.
+This tutorial covered Chapter 15: Hierarchical Linear Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You learned how varying intercepts compromise between complete pooling and separate regressions, and how batches of coefficients tame collinear predictors.
 
-For an applied book-length treatment of varying-intercept and varying-slope regressions on the radon survey and social-science data, see Andrew Gelman and Jennifer Hill's [*Data Analysis Using Regression and Multilevel/Hierarchical Models*](https://sites.stat.columbia.edu/gelman/arm/). For the theory and finite-population displays behind Section 15.6's batching of regression coefficients, read Andrew Gelman's "[Analysis of Variance---Why It Is More Important than Ever](https://doi.org/10.1214/009053604000001048)," in *The Annals of Statistics*.
+For more, see Andrew Gelman and Jennifer Hill's [*Data Analysis Using Regression and Multilevel/Hierarchical Models*](https://sites.stat.columbia.edu/gelman/arm/) and Andrew Gelman's "[Analysis of Variance---Why It Is More Important than Ever](https://doi.org/10.1214/009053604000001048)," in *The Annals of Statistics*.
 
 ### Exercise 1
 
@@ -1251,7 +1330,7 @@ https://github.com/your-github-username/hierarchical-linear-models/blob/main/ana
 
 ###
 
-Classical statistics calls coefficients with flat priors "fixed effects" and coefficients with shared variance "random effects," terms the chapter avoids because every unknown parameter is random in a Bayesian posterior. What actually differs across batches is whether you care about the finite-population spread $s_m$ of the groups in hand or the superpopulation spread $\sigma_m$ for predicting a brand-new group.
+Classical statistics calls flat-prior coefficients fixed effects and batched ones random effects, terms the chapter avoids. In a Bayesian model every parameter is random, and what differs is whether we care about the groups in hand or a new group.
 
 ### Exercise 2
 
@@ -1281,7 +1360,7 @@ https://your-github-username.github.io/hierarchical-linear-models/
 
 ###
 
-Chapters 14 and 15 relied on normal likelihoods, where normal priors act like extra data rows and make Gibbs updates linear regressions. Chapter 16 extends the same linear predictors and hierarchical batches to binary, count, and categorical outcomes through generalized linear models.
+With a normal likelihood, a normal prior acts like extra data rows, so each Gibbs step is a linear regression. Generalized linear models carry the same hierarchical batches over to binary and count outcomes.
 
 ## Your Answers
 

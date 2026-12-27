@@ -33,7 +33,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 21: Gaussian Process Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how a Gaussian process places a prior directly over unknown curves without pre-chosen knots, how summing periodic covariance kernels separates smooth seasonal waves from holiday delivery dips in daily U.S. birth records, and how Laplace's normal approximation fits a latent Gaussian process to binomial golf-putting data.
+This tutorial covers Chapter 21: Gaussian Process Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn to put a prior directly on an unknown curve, to separate a smooth seasonal pattern from sharp holiday effects in U.S. births, and to fit a Gaussian process to binomial data. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -71,7 +71,7 @@ analysis_files
 
 ###
 
-Chapter 20 built flexible curves from basis functions anchored at knots, where too few knots miss sharp turns and too many swell the parameter space. A *Gaussian process* skips knot selection altogether by placing a prior over random functions whose values at any finite set of inputs follow a multivariate normal distribution.
+Chapter 20 built flexible curves from basis functions, which require choosing knots. A Gaussian process skips that choice by putting a prior on the curve itself, so that its values at any set of inputs are multivariate normal.
 
 ### Exercise 2
 
@@ -98,7 +98,7 @@ library(tidyverse)
 
 ###
 
-Every Gaussian process posterior in this tutorial comes down to Cholesky factorization and linear system solves in base R, reshaped with **[dplyr](https://dplyr.tidyverse.org/)** and **[tidyr](https://tidyr.tidyverse.org/)** and graphed with **[ggplot2](https://ggplot2.tidyverse.org/)**. Packages such as **[GauPro](https://cran.r-project.org/package=GauPro)**, **[laGP](https://bobby.gramacy.com/r_packages/laGP/)**, and [Stan](https://mc-stan.org/) automate larger multivariate surfaces, while plain matrix algebra makes every posterior mean and variance formula explicit.
+Every posterior here comes from matrix algebra in base R, reshaped with **[dplyr](https://dplyr.tidyverse.org/)** and **[tidyr](https://tidyr.tidyverse.org/)** and graphed with **[ggplot2](https://ggplot2.tidyverse.org/)**. Packages such as **[GauPro](https://cran.r-project.org/package=GauPro)**, **[laGP](https://bobby.gramacy.com/r_packages/laGP/)**, and [Stan](https://mc-stan.org/) fit larger Gaussian process models automatically.
 
 ### Exercise 3
 
@@ -128,11 +128,11 @@ births_daily.csv
 
 ###
 
-`births_daily.csv` totals all 70,485,508 live births recorded in the United States from 1969 through 1988 by the National Vital Statistics System across the 366 calendar dates of the year. Section 21.2 models the full 20-year daily series with additive Gaussian processes, and averaging by calendar date isolates the annual seasonal wave alongside holiday delivery scheduling.
+`births_daily.csv` totals all 70,485,508 U.S. live births from 1969 through 1988, by calendar date. Averaging by date shows the seasonal wave and the effect of holidays on scheduled deliveries.
 
 ## Gaussian process decomposition of U.S. birthdates
 
-We write a Gaussian process prior for an unknown function as $\mu \sim \text{GP}(m, k)$, where $m(t)$ is the prior mean curve and $k(t, t')$ gives the prior covariance between function values at dates $t$ and $t'$. Because the sum of independent Gaussian processes is still a Gaussian process with summed covariance matrices, adding a wide periodic kernel to a narrow periodic kernel separates biological seasonality from sharp holiday dips in one exact linear solve.
+A Gaussian process prior describes an unknown curve by its mean and by a covariance function, which says how strongly the values at two dates move together. Adding two such processes, one smooth and one sharp, separates seasonal change from holiday dips.
 
 ### Exercise 1
 
@@ -162,11 +162,11 @@ births_daily
 
 ###
 
-Each row is one calendar date from `day_of_year` 1 (January 1) through 366 (December 31), with `mean_births` equal to `total_births / years`. On January 1, an average of 8,018 babies were born per year, rising to 9,002 by January 3 once New Year's holiday schedules end.
+Each row is one calendar date, and `mean_births` is the total divided by the number of years. On average 8,018 babies were born on January 1, and 9,002 on January 3.
 
 ### Exercise 2
 
-In that chunk, build a tibble `births` from `births_daily` that adds `date` (using leap year 1988 with **[lubridate](https://lubridate.tidyverse.org/)** so all 366 calendar dates exist) and `relative = 100 * mean_births / mean(mean_births)`, scaling the annual average to 100 as in Figures 21.4 and 21.5. Print a one-row summary of `births` with the number of rows `days`, the count of dates observed in fewer than 20 years `leap_only`, the overall average daily births `mean_daily` rounded to the nearest whole number, and the minimum and maximum of `relative - 100` (`min_pct` and `max_pct`) rounded to 1 decimal place. Render.
+Save `births`, adding a `date` in the leap year 1988 and `relative`, each date's births as a percentage of the yearly average. Show the number of dates, how many appear in fewer than 20 years, the average daily births, and the range of `relative`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -174,7 +174,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: gaussian-process-decomposition-of-us-birthdates-2
 #| echo: false
 learnr2::question(
-  "In that chunk, build a tibble births from births_daily that adds date (using leap year 1988 with lubridate so all 366 calendar dates exist) and relative = 100 * mean_births / mean(mean_births), scaling the annual average to 100 as in Figures 21.4 and 21.5. Print a one-row summary of births with the number of rows days, the count of dates observed in fewer than 20 years leap_only, the overall average daily births mean_daily rounded to the nearest whole number, and the minimum and maximum of relative - 100 (min_pct and max_pct) rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Save births, adding a date in the leap year 1988 and relative, each date's births as a percentage of the yearly average. Show the number of dates, how many appear in fewer than 20 years, the average daily births, and the range of relative. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -201,11 +201,11 @@ births |>
 
 ###
 
-Across all 366 dates, daily births average 9,648 per day, and only February 29 (`leap_only = 1`) appears 5 times instead of 20 across 1969--1988. Relative birth rates swing from 20.3% below the annual mean (`relative = 79.7`) to 10.3% above it (`relative = 110.3`).
+Daily births average 9,648, and only February 29 appears in fewer than all 20 years. Relative rates run from 20.3% below the average to 10.3% above it.
 
 ### Exercise 3
 
-Which specific dates drive that 30-point range? Replace the one-row summary with a 10-row table stacking the 5 lowest and 5 highest dates of `relative`, showing `date`, `years`, `mean_births` rounded to a whole number, and `pct_diff = round(relative - 100, 1)`. Render.
+Replace the summary with the 5 dates with the lowest `relative` and the 5 with the highest. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -213,7 +213,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: gaussian-process-decomposition-of-us-birthdates-3
 #| echo: false
 learnr2::question(
-  "Which specific dates drive that 30-point range? Replace the one-row summary with a 10-row table stacking the 5 lowest and 5 highest dates of relative, showing date, years, mean_births rounded to a whole number, and pct_diff = round(relative - 100, 1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the summary with the 5 dates with the lowest relative and the 5 with the highest. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -239,15 +239,11 @@ bind_rows(slice_min(births, relative, n = 5),
 
 ###
 
-Every one of the five lowest dates is a major holiday or adjacent day: Christmas (`-20.3%`, 7,689 births), New Year's Day (`-16.9%`), Christmas Eve (`-14.5%`), January 2 (`-12.0%`), and Independence Day (`-10.1%`). All five peak dates cluster between September 16 and September 24 (`+9.5%` to `+10.3%`, over 10,560 births), roughly 38 weeks after late December.
+All five lowest dates are holidays or next to one, with Christmas lowest at 20.3% below average. All five highest fall between September 16 and 24, about 38 weeks after late December.
 
 ### Exercise 4
 
-Delete the 10-row table so the first chunk only reads `births_daily` and builds `births`. Start a new chunk to see how a periodic covariance function controls curve smoothness before touching the data. Define `periodic_cov(t1, t2, tau, l)` for the circular kernel
-
-$$k(t, t') = \tau^2 \exp\!\left(-\frac{2\sin^2(\pi(t - t') / 366)}{l^2}\right)$$
-
-Set the seed to 1. For `day_of_year` 1 to 366 and amplitude `tau = 4` centered at 100, draw 3 random prior curves under `"Long scale (l = 0.8)"` and 3 under `"Short scale (l = 0.05)"` (adding `1e-6` to the diagonal of the $366 \times 366$ covariance matrix before Cholesky factorization), and plot them as lines in two stacked panels. Render.
+Delete the table, so the first chunk only builds `births`. In a new chunk, write `periodic_cov()`, the covariance of a Gaussian process with a 366-day period. Set the seed to 1 and plot 3 prior curves around 100 with `tau` of 4, using a length scale `l` of 0.8 in one panel and 0.05 in another. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -255,7 +251,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: gaussian-process-decomposition-of-us-birthdates-4
 #| echo: false
 learnr2::question(
-  "Delete the 10-row table so the first chunk only reads births_daily and builds births. Start a new chunk to see how a periodic covariance function controls curve smoothness before touching the data. Define periodic_cov(t1, t2, tau, l) for the circular kernel k(t, t') = tau^2 exp(-2 sin^2(pi (t - t') / 366) / l^2). Set the seed to 1. For day_of_year 1 to 366 and amplitude tau = 4 centered at 100, draw 3 random prior curves under \"Long scale (l = 0.8)\" and 3 under \"Short scale (l = 0.05)\" (adding 1e-6 to the diagonal of the 366 x 366 covariance matrix before Cholesky factorization), and plot them as lines in two stacked panels. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Delete the table, so the first chunk only builds births. In a new chunk, write periodic_cov(), the covariance of a Gaussian process with a 366-day period. Set the seed to 1 and plot 3 prior curves around 100 with tau of 4, using a length scale l of 0.8 in one panel and 0.05 in another. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -294,23 +290,44 @@ crossing(
 
 ###
 
-Because $\sin(\pi \cdot 366 / 366) = 0$, every draw meets itself smoothly across December 31 and January 1. The amplitude $\tau$ sets the vertical spread around 100, while the length scale $l$ governs how many days apart two values must sit before their correlation fades, producing gentle seasonal swells at $l = 0.8$ and multi-day spikes at $l = 0.05$.
+The kernel measures distance around a 366-day circle, so every curve joins itself smoothly from December 31 to January 1. The length scale `l` sets how far apart two days can be before their values stop moving together.
 
 ### Exercise 5
 
-Under a normal observation model $y_t \sim \mathcal{N}(100 + f(t), \sigma^2)$, integrating $f$ out analytically gives the exact log marginal likelihood of Section 21.1, Equation (21.1):
-
-$$\log p(y \mid \tau, l, \sigma^2) = -\frac{n}{2}\log(2\pi) - \frac{1}{2}\log |K_y| - \frac{1}{2}(y - 100)^\top K_y^{-1}(y - 100)$$
-
-where $K_y = K(t, t) + \sigma^2 I$. Keep `periodic_cov()` in that chunk and replace the prior plot with a function `gp_log_marg(K_y, y_centered)` that uses `L <- chol(K_y)` to compute both $\frac{1}{2}\log |K_y| = \sum_i \log L_{ii}$ and $K_y^{-1} y_{\text{centered}}$. Evaluate a single periodic GP with `tau = 3.5` and `sigma = 2.3` on `births$relative - 100` across `l1 = c(0.2, 0.3, 0.5, 0.8, 1.2)`, printing `l1` and `log_marg` rounded to 1 decimal place. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what does the length scale of a Gaussian process control?
 
 ```{r}
 #| label: gaussian-process-decomposition-of-us-birthdates-5
 #| echo: false
 learnr2::question(
-  "Under a normal observation model y_t ~ N(100 + f(t), sigma^2), integrating f out analytically gives the exact log marginal likelihood of Section 21.1, Equation (21.1): log p(y | tau, l, sigma^2) = -(n/2) log(2 pi) - (1/2) log |K_y| - (1/2) (y - 100)^T K_y^-1 (y - 100), where K_y = K(t, t) + sigma^2 I. Keep periodic_cov() in that chunk and replace the prior plot with a function gp_log_marg(K_y, y_centered) that uses L <- chol(K_y) to compute both (1/2) log |K_y| = sum(log(diag(L))) and K_y^-1 y_centered. Evaluate a single periodic GP with tau = 3.5 and sigma = 2.3 on births$relative - 100 across l1 = c(0.2, 0.3, 0.5, 0.8, 1.2), printing l1 and log_marg rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what does the length scale of a Gaussian process control?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The length scale sets how far apart two inputs can be before their values stop moving together. A long length scale gives smooth, slow curves, and a short one gives curves that change quickly.
+
+###
+
+The amplitude `tau` plays a separate role. It sets how far the curves wander from 100, whatever their length scale.
+
+### Exercise 6
+
+Keep `periodic_cov()` and replace the plot. Write `gp_log_marg()`, which returns the log marginal likelihood of a Gaussian process with normal noise. Evaluate it for `relative - 100` under one periodic kernel with `tau` of 3.5 and noise `sigma` of 2.3, at `l1` of 0.2, 0.3, 0.5, 0.8, and 1.2. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: gaussian-process-decomposition-of-us-birthdates-6
+#| echo: false
+learnr2::question(
+  "Keep periodic_cov() and replace the plot. Write gp_log_marg(), which returns the log marginal likelihood of a Gaussian process with normal noise. Evaluate it for relative - 100 under one periodic kernel with tau of 3.5 and noise sigma of 2.3, at l1 of 0.2, 0.3, 0.5, 0.8, and 1.2. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -319,7 +336,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: gaussian-process-decomposition-of-us-birthdates-5-answer
+#| label: gaussian-process-decomposition-of-us-birthdates-6-answer
 #| echo: true
 periodic_cov <- function(t1, t2, tau, l) {
   tau^2 * exp(-2 * sin(pi * outer(t1, t2, `-`) / 366)^2 / l^2)
@@ -345,19 +362,19 @@ tibble(l1 = c(0.2, 0.3, 0.5, 0.8, 1.2)) |>
 
 ###
 
-Cholesky factorization costs $O(n^3)$ operations, which runs instantaneously for $n = 366$ dates while becoming the main computational bottleneck once $n$ exceeds several thousand. With only one kernel, the marginal likelihood prefers `l1 = 0.3` (`-857.0`) over the smoother seasonal scale `l1 = 0.8` (`-874.0`) because one length scale cannot stay smooth and chase sharp holiday drops at the same time.
+With one kernel, the marginal likelihood prefers a length scale of 0.3, at -857.0, over the smoother 0.8. A single length scale cannot follow a smooth season and sharp holiday drops at the same time.
 
-### Exercise 6
+### Exercise 7
 
-See what a single smooth seasonal GP (`tau = 3.5`, `l1 = 0.8`, `sigma = 2.3`) misses. Keep `periodic_cov()`, `gp_log_marg()`, `t_days`, and `y_centered`, and replace the grid table with the exact conditional posterior mean $E(\mu \mid y) = 100 + K_1 (K_1 + \sigma^2 I)^{-1}(y - 100)$. Print the 6 calendar dates with the most negative residuals `relative - seasonal_single`, showing `date`, `pct_obs = round(relative - 100, 1)`, `pct_seasonal = round(seasonal_single - 100, 1)`, and `residual = round(relative - seasonal_single, 1)`. Render.
+Keep the functions, and replace the table with the posterior mean of a single smooth seasonal curve, with `tau` of 3.5, `l1` of 0.8, and `sigma` of 2.3. Show the 6 dates that fall furthest below it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: gaussian-process-decomposition-of-us-birthdates-6
+#| label: gaussian-process-decomposition-of-us-birthdates-7
 #| echo: false
 learnr2::question(
-  "See what a single smooth seasonal GP (tau = 3.5, l1 = 0.8, sigma = 2.3) misses. Keep periodic_cov(), gp_log_marg(), t_days, and y_centered, and replace the grid table with the exact conditional posterior mean E(mu | y) = 100 + K_1 (K_1 + sigma^2 I)^-1 (y - 100). Print the 6 calendar dates with the most negative residuals relative - seasonal_single, showing date, pct_obs = round(relative - 100, 1), pct_seasonal = round(seasonal_single - 100, 1), and residual = round(relative - seasonal_single, 1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Keep the functions, and replace the table with the posterior mean of a single smooth seasonal curve, with tau of 3.5, l1 of 0.8, and sigma of 2.3. Show the 6 dates that fall furthest below it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -366,7 +383,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: gaussian-process-decomposition-of-us-birthdates-6-answer
+#| label: gaussian-process-decomposition-of-us-birthdates-7-answer
 #| echo: true
 periodic_cov <- function(t1, t2, tau, l) {
   tau^2 * exp(-2 * sin(pi * outer(t1, t2, `-`) / 366)^2 / l^2)
@@ -399,19 +416,19 @@ births |>
 
 ###
 
-Even relative to late December's seasonal baseline of `-2.7%` (`97.3`), Christmas Day falls another `-17.6` percentage points short, New Year's Day falls `-14.0` points short, and July 4 drops `-12.4` points below early July's `+2.4%` summer high. Treating those structured holiday deficits as independent Gaussian noise forced `sigma` up to 2.3 percentage points.
+Christmas falls 17.6 points below the smooth curve, and New Year's Day and July 4 fall far below it too. Treating such holiday drops as random noise forces `sigma` up to 2.3.
 
-### Exercise 7
+### Exercise 8
 
-How large is genuine random sampling noise across 20 years of U.S. birth counts? Under Poisson count variation for `total_births`, the standard error of `mean_births = total_births / years` on a calendar date is $\sqrt{\text{total\_births}} / \text{years}$, which scales to `sigma_samp = 100 * sqrt(total_births) / years / mean(mean_births)` on the relative scale. Replace the residual table with a one-row summary of `sigma_samp` across `births`: its minimum, median, and maximum (Leap Day), all rounded to 3 decimal places. Render.
+Replace the residual table with the smallest, median, and largest Poisson standard error of `relative` across the 366 dates. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: gaussian-process-decomposition-of-us-birthdates-7
+#| label: gaussian-process-decomposition-of-us-birthdates-8
 #| echo: false
 learnr2::question(
-  "How large is genuine random sampling noise across 20 years of U.S. birth counts? Under Poisson count variation for total_births, the standard error of mean_births = total_births / years on a calendar date is sqrt(total_births) / years, which scales to sigma_samp = 100 * sqrt(total_births) / years / mean(mean_births) on the relative scale. Replace the residual table with a one-row summary of sigma_samp across births: its minimum, median, and maximum (Leap Day), all rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the residual table with the smallest, median, and largest Poisson standard error of relative across the 366 dates. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -420,7 +437,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: gaussian-process-decomposition-of-us-birthdates-7-answer
+#| label: gaussian-process-decomposition-of-us-birthdates-8-answer
 #| echo: true
 periodic_cov <- function(t1, t2, tau, l) {
   tau^2 * exp(-2 * sin(pi * outer(t1, t2, `-`) / 366)^2 / l^2)
@@ -446,23 +463,19 @@ births |>
 
 ###
 
-Averaging nearly 193,000 births per calendar date pins down each 20-year rate to a median Poisson standard error of `0.227` percentage points (`0.446` on February 29, which has one-fourth as many years). Almost all of the 2.3-point residual scatter in the single-kernel fit is repeatable calendar structure rather than sampling error.
+Nearly 193,000 births per date give a median standard error of only 0.227 points. So almost all of the 2.3-point scatter around the single smooth curve is repeatable calendar structure, not sampling noise.
 
-### Exercise 8
+### Exercise 9
 
-Following Section 21.2, model the repeatable curve as an additive Gaussian process $f(t) = f_1(t) + f_2(t)$, combining a smooth seasonal kernel $K_1(\tau_1 = 3.5, l_1)$ with a sharp calendar kernel $K_2(\tau_2 = 2.3, l_2)$ and residual scale $\sigma = 0.3$:
-
-$$K_y = K_1(t, t) + K_2(t, t) + \sigma^2 I$$
-
-Replace the standard-error summary with a grid evaluation of `gp_log_marg(K_y, y_centered)` over all 25 combinations of `l1 = c(0.4, 0.5, 0.6, 0.7, 0.9)` and `l2 = c(0.008, 0.012, 0.015, 0.020, 0.030)`, using **[purrr](https://purrr.tidyverse.org/)** or a grouped calculation, and print the top 5 rows with `log_marg` rounded to 1 decimal place. Render.
+Add a seasonal kernel with `tau` of 3.5 to a calendar kernel with `tau` of 2.3, with noise `sigma` of 0.3. Replace the summary with the log marginal likelihood for every pair of `l1` in 0.4, 0.5, 0.6, 0.7, 0.9 and `l2` in 0.008, 0.012, 0.015, 0.020, 0.030, and show the top 5. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: gaussian-process-decomposition-of-us-birthdates-8
+#| label: gaussian-process-decomposition-of-us-birthdates-9
 #| echo: false
 learnr2::question(
-  "Following Section 21.2, model the repeatable curve as an additive Gaussian process f(t) = f_1(t) + f_2(t), combining a smooth seasonal kernel K_1(tau_1 = 3.5, l_1) with a sharp calendar kernel K_2(tau_2 = 2.3, l_2) and residual scale sigma = 0.3: K_y = K_1(t, t) + K_2(t, t) + sigma^2 I. Replace the standard-error summary with a grid evaluation of gp_log_marg(K_y, y_centered) over all 25 combinations of l1 = c(0.4, 0.5, 0.6, 0.7, 0.9) and l2 = c(0.008, 0.012, 0.015, 0.020, 0.030), and print the top 5 rows with log_marg rounded to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Add a seasonal kernel with tau of 3.5 to a calendar kernel with tau of 2.3, with noise sigma of 0.3. Replace the summary with the log marginal likelihood for every pair of l1 in 0.4, 0.5, 0.6, 0.7, 0.9 and l2 in 0.008, 0.012, 0.015, 0.020, 0.030, and show the top 5. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -471,7 +484,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: gaussian-process-decomposition-of-us-birthdates-8-answer
+#| label: gaussian-process-decomposition-of-us-birthdates-9-answer
 #| echo: true
 periodic_cov <- function(t1, t2, tau, l) {
   tau^2 * exp(-2 * sin(pi * outer(t1, t2, `-`) / 366)^2 / l^2)
@@ -504,23 +517,19 @@ crossing(
 
 ###
 
-Adding the short-scale periodic kernel lifts the log marginal likelihood by 100 units, from `-857.0` to `-756.7` (`-757` at three significant digits) at `l1 = 0.5` and `l2 = 0.015`. On the 366-day circle, $l_1 = 0.5$ correlates dates across roughly a month ($366 \cdot 0.5 / (2\pi) \approx 29$ days), whereas $l_2 = 0.015$ spans about $0.9$ days to capture holiday spikes and two-day holiday windows.
+Adding the short-scale kernel raises the log marginal likelihood by 100, with the best fit at `l1` = 0.5 and `l2` = 0.015. On the 366-day circle, those length scales correlate dates about a month apart and about a day apart.
 
-### Exercise 9
+### Exercise 10
 
-Equation (21.2) extracts each additive component's posterior mean by multiplying its own covariance matrix into the shared precision-weighted vector $\alpha = (K_1 + K_2 + \sigma^2 I)^{-1}(y - 100)$:
-
-$$E(f_1 \mid y) = K_1 \alpha, \qquad E(f_2 \mid y) = K_2 \alpha$$
-
-Using `l1 = 0.5`, `l2 = 0.015`, and `sigma = 0.3`, save a tibble `decomp` that adds `seasonal = 100 + as.vector(K1 %*% alpha)` and `calendar = as.vector(K2 %*% alpha)` to `births`. Print the peak and trough rows of `seasonal`, showing a label `extremum`, `date`, and `seasonal_pct = round(seasonal - 100, 1)`. Render.
+Using `l1` of 0.5 and `l2` of 0.015, save `decomp`, which adds to `births` the posterior means of the two components: `seasonal`, centered at 100, and `calendar`. Show the dates of the seasonal peak and trough. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: gaussian-process-decomposition-of-us-birthdates-9
+#| label: gaussian-process-decomposition-of-us-birthdates-10
 #| echo: false
 learnr2::question(
-  "Equation (21.2) extracts each additive component's posterior mean by multiplying its own covariance matrix into the shared precision-weighted vector alpha = (K_1 + K_2 + sigma^2 I)^-1 (y - 100): E(f_1 | y) = K_1 alpha and E(f_2 | y) = K_2 alpha. Using l1 = 0.5, l2 = 0.015, and sigma = 0.3, save a tibble decomp that adds seasonal = 100 + as.vector(K1 %*% alpha) and calendar = as.vector(K2 %*% alpha) to births. Print the peak and trough rows of seasonal, showing a label extremum, date, and seasonal_pct = round(seasonal - 100, 1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Using l1 of 0.5 and l2 of 0.015, save decomp, which adds to births the posterior means of the two components: seasonal, centered at 100, and calendar. Show the dates of the seasonal peak and trough. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -529,7 +538,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: gaussian-process-decomposition-of-us-birthdates-9-answer
+#| label: gaussian-process-decomposition-of-us-birthdates-10-answer
 #| echo: true
 periodic_cov <- function(t1, t2, tau, l) {
   tau^2 * exp(-2 * sin(pi * outer(t1, t2, `-`) / 366)^2 / l^2)
@@ -554,19 +563,19 @@ bind_rows(
 
 ###
 
-Once `K2` absorbs holiday scheduling effects, the smooth seasonal wave peaks at `+7.2%` (`107.2`) on September 17 and bottoms out at `-4.1%` (`95.9`) on April 24. The book notes that this biological wave runs inversely to day length and temperature roughly nine months earlier.
+Once the calendar component takes the holidays, the seasonal wave peaks 7.2% above average on September 17 and bottoms out 4.1% below on April 24. The book notes that this wave runs opposite to day length and temperature about nine months earlier.
 
-### Exercise 10
+### Exercise 11
 
-Inspect what the short-scale component `calendar` finds on notable dates without any hand-coded holiday indicators. Keep the code that builds `decomp` and replace the two-row table with `decomp` filtered to nine dates in 1988 (`01-01`, `02-14`, `02-29`, `07-04`, `09-04`, `10-31`, `11-27`, `12-25`, and `12-30`), showing `date`, `obs_pct = round(relative - 100, 1)`, `seasonal_pct = round(seasonal - 100, 1)`, and `calendar = round(calendar, 1)`. Render.
+Keep the code that builds `decomp`. Replace the table with the observed, seasonal, and calendar values on nine dates in 1988: January 1, February 14, February 29, July 4, September 4, October 31, November 27, December 25, and December 30. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: gaussian-process-decomposition-of-us-birthdates-10
+#| label: gaussian-process-decomposition-of-us-birthdates-11
 #| echo: false
 learnr2::question(
-  "Inspect what the short-scale component calendar finds on notable dates without any hand-coded holiday indicators. Keep the code that builds decomp and replace the two-row table with decomp filtered to nine dates in 1988 (01-01, 02-14, 02-29, 07-04, 09-04, 10-31, 11-27, 12-25, and 12-30), showing date, obs_pct = round(relative - 100, 1), seasonal_pct = round(seasonal - 100, 1), and calendar = round(calendar, 1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Keep the code that builds decomp. Replace the table with the observed, seasonal, and calendar values on nine dates in 1988: January 1, February 14, February 29, July 4, September 4, October 31, November 27, December 25, and December 30. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -575,7 +584,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: gaussian-process-decomposition-of-us-birthdates-10-answer
+#| label: gaussian-process-decomposition-of-us-birthdates-11-answer
 #| echo: true
 periodic_cov <- function(t1, t2, tau, l) {
   tau^2 * exp(-2 * sin(pi * outer(t1, t2, `-`) / 366)^2 / l^2)
@@ -605,19 +614,19 @@ decomp |>
 
 ###
 
-Without a single indicator variable, `calendar` isolates scheduled cesarean and induction avoidance on Christmas (`-17.1`), New Year's Day (`-13.3`), July 4 (`-12.1`), late-November Thanksgiving dates (`-5.0`), Leap Day (`-2.7`), early-September Labor Day dates (`-2.4`), and Halloween (`-2.1`). It simultaneously picks up `+2.1` extra births on Valentine's Day and a `+10.4` year-end surge on December 30, where postponed holiday deliveries and year-end tax timing bunch together.
+With no holiday indicators at all, `calendar` finds drops of 17.1 on Christmas, 13.3 on New Year's Day, and 12.1 on July 4. It also finds a year-end surge on December 30, where postponed holiday deliveries and year-end tax timing bunch together.
 
-### Exercise 11
+### Exercise 12
 
-Delete the filtered table so that chunk stores `decomp`. Start a new chunk with a two-panel plot on the common baseline of 100: reshape `Seasonal wave = seasonal` and `Calendar and holiday effect = 100 + calendar` into stacked panels across `date`, add a dashed horizontal line at 100, and plot the observed `relative` points faintly behind the curve in the `Seasonal wave` panel. Render.
+Delete the table, so that chunk stores `decomp`. In a new chunk, plot the seasonal wave and 100 plus the calendar effect across `date` in two stacked panels, with a dashed line at 100 and the observed `relative` as faint points in the seasonal panel. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: gaussian-process-decomposition-of-us-birthdates-11
+#| label: gaussian-process-decomposition-of-us-birthdates-12
 #| echo: false
 learnr2::question(
-  "Delete the filtered table so that chunk stores decomp. Start a new chunk with a two-panel plot on the common baseline of 100: reshape Seasonal wave = seasonal and Calendar and holiday effect = 100 + calendar into stacked panels across date, add a dashed horizontal line at 100, and plot the observed relative points faintly behind the curve in the Seasonal wave panel. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Delete the table, so that chunk stores decomp. In a new chunk, plot the seasonal wave and 100 plus the calendar effect across date in two stacked panels, with a dashed line at 100 and the observed relative as faint points in the seasonal panel. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -628,7 +637,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: gaussian-process-decomposition-of-us-birthdates-11-answer
+#| label: gaussian-process-decomposition-of-us-birthdates-12-answer
 #| echo: true
 #| fig-alt: "Two-panel line chart across months of 1988 with a dashed horizontal baseline at 100. One panel traces the sharp calendar and holiday deviations dipping near 83 on Christmas and rising above 110 in late December, while the other panel shows the smooth seasonal wave rising from 96 in April to 107 in September through the cloud of 366 daily points."
 decomp |>
@@ -647,19 +656,19 @@ decomp |>
 
 ###
 
-Alphabetical ordering puts `Calendar and holiday effect` above `Seasonal wave`, and without text labels the sharpest holiday troughs and rebounds require counting ticks along the date axis. Notice the upward "ringing" shoulders around Christmas and July 4 in the calendar panel, reflecting deliveries shifted to adjacent weekdays.
+Notice the small upward shoulders beside Christmas and July 4 in the calendar panel. These are deliveries moved to nearby weekdays.
 
-### Exercise 12
+### Exercise 13
 
-Improve the plot. Place `"Seasonal wave"` in the top panel and `"Calendar and holiday effect"` in the bottom panel, label key dates in the bottom panel (`"New Year's"`, `"Valentine's"`, `"Leap Day"`, `"July 4"`, `"Halloween"`, `"Thanksgiving"`, `"Christmas"`, `"Dec 30"`), and format the x-axis with month abbreviations using **[scales](https://scales.r-lib.org/)**. Add a Title Case title, a subtitle stating the main finding, human-readable axis labels, and a source caption, and give it a minimal theme. Render.
+Improve the plot. Put the seasonal wave in the top panel, label the key holidays in the calendar panel, and show month names on the x-axis. Add a title, a subtitle stating the main finding, axis labels, a caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: gaussian-process-decomposition-of-us-birthdates-12
+#| label: gaussian-process-decomposition-of-us-birthdates-13
 #| echo: false
 learnr2::question(
-  "Improve the plot. Place \"Seasonal wave\" in the top panel and \"Calendar and holiday effect\" in the bottom panel, label key dates in the bottom panel (\"New Year's\", \"Valentine's\", \"Leap Day\", \"July 4\", \"Halloween\", \"Thanksgiving\", \"Christmas\", \"Dec 30\"), and format the x-axis with month abbreviations using scales. Add a Title Case title, a subtitle stating the main finding, human-readable axis labels, and a source caption, and give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Put the seasonal wave in the top panel, label the key holidays in the calendar panel, and show month names on the x-axis. Add a title, a subtitle stating the main finding, axis labels, a caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -670,7 +679,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: gaussian-process-decomposition-of-us-birthdates-12-answer
+#| label: gaussian-process-decomposition-of-us-birthdates-13-answer
 #| echo: true
 #| fig-alt: "Two-panel line chart of relative daily U.S. births from Jan to Dec on a baseline of 100. The top Seasonal wave panel rises smoothly from 95.9 in late April to 107.2 in mid-September across the 366 daily observations, while the bottom Calendar and holiday effect panel labels sharp drops on New Year's, Leap Day, July 4, Halloween, Thanksgiving, and Christmas alongside peaks on Valentine's and Dec 30."
 panel_levels <- c("Seasonal wave", "Calendar and holiday effect")
@@ -719,9 +728,34 @@ decomp |>
 
 ###
 
-Floating holidays such as Thanksgiving and Labor Day create wider, shallower troughs than fixed-date holidays like Christmas (`-17.1`) and July 4 (`-12.1`), because averaging across 1969--1988 spreads a floating Monday or Thursday across seven calendar dates. Section 21.2's full 7,305-day model adds a seven-day quasi-periodic kernel and floating-holiday indicators to separate weekend cesarean drops as well.
+Floating holidays like Thanksgiving make wider, shallower dips than fixed ones like Christmas, because averaging over 20 years spreads them across seven dates. The book's full model of all 7,305 days adds a weekly pattern and floating-holiday effects.
 
-### Exercise 13
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: gaussian-process-decomposition-of-us-birthdates-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic splits relative daily U.S. births into a smooth seasonal wave and a sharp calendar effect. Births peak about 7.2% above average in mid-September. Scheduled deliveries drop 12% to 17% on July 4, New Year's Day, and Christmas.
+
+###
+
+A sum of Gaussian processes is another Gaussian process, so the model is fit once. Each component's posterior mean then comes from the same solve, multiplied by that component's own covariance.
+
+### Exercise 15
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -732,7 +766,7 @@ Decompose daily U.S. birthdates with additive Gaussian processes
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: gaussian-process-decomposition-of-us-birthdates-13
+#| label: gaussian-process-decomposition-of-us-birthdates-15
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Decompose daily U.S. birthdates with additive Gaussian processes In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -751,11 +785,11 @@ learnr2::question(
 
 ###
 
-In Section 21.2, replacing a hand-picked list of 13 special dates with a smooth seasonal kernel plus a fast day-of-year Gaussian process raised leave-one-out log predictive density from 2,074 to 2,477. Next, Section 21.3 asks how to fit a Gaussian process when observations are binomial counts rather than normal measurements.
+In the book, replacing a hand-picked list of 13 special dates with a smooth kernel plus a fast day-of-year Gaussian process raised the leave-one-out log predictive density from 2,074 to 2,477.
 
 ## Latent Gaussian process logistic regression via Laplace
 
-When outcomes follow a binomial likelihood $y_j \sim \text{Binomial}(n_j, \text{logit}^{-1}(f(x_j)))$, placing a Gaussian process prior $f \sim \text{GP}(0, k)$ on the log-odds curve destroys exact conjugacy. Section 21.3 restores fast inference with Laplace's method: find the conditional posterior mode $\hat{f}$ by Newton-Raphson updates, approximate $p(f \mid y, \tau, l) \approx \mathcal{N}(\hat{f}, (K^{-1} + W)^{-1})$, and integrate over $(\tau, l)$ using the Laplace approximate marginal likelihood.
+With binomial outcomes, a Gaussian process prior on the log-odds is no longer conjugate. The book uses Laplace's method, approximating the posterior of the curve with a normal distribution centered at its mode.
 
 ### Exercise 1
 
@@ -785,11 +819,11 @@ births_daily.csv  golf.csv
 
 ###
 
-`golf.csv` records professional golfers' putting attempts `n` and successes `y` across 19 distances from 2 to 20 feet, compiled by statistician Donald Berry and introduced in Table 19.1 of the book. Chapter 19 fit a custom ball-and-cup geometry formula to these 19 rows, whereas a latent Gaussian process learns the curve shape directly from smoothness on the log-odds scale.
+`golf.csv` records putts tried, `n`, and made, `y`, by professional golfers at 19 distances from 2 to 20 feet, from Table 19.1. Chapter 19 fit a formula based on the geometry of ball and cup, while a Gaussian process learns the shape from the data.
 
 ### Exercise 2
 
-Start a new chunk that reads `data/golf.csv` into a tibble named `golf`, keeping the column-type message hidden, and prints the first 5 and last 5 rows stacked together with a column `prop = round(y / n, 3)`. Render.
+Start a new chunk that reads `data/golf.csv` into `golf`, with no message about column types, and shows the first 5 and last 5 rows with the proportion of putts made. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -797,7 +831,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: latent-gaussian-process-logistic-regression-via-laplace-2
 #| echo: false
 learnr2::question(
-  "Start a new chunk that reads data/golf.csv into a tibble named golf, keeping the column-type message hidden, and prints the first 5 and last 5 rows stacked together with a column prop = round(y / n, 3). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that reads data/golf.csv into golf, with no message about column types, and shows the first 5 and last 5 rows with the proportion of putts made. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -816,11 +850,11 @@ bind_rows(slice_head(golf, n = 5), slice_tail(golf, n = 5)) |>
 
 ###
 
-Putting success drops steeply at short range, from `0.933` (`1,346 / 1,443`) at 2 feet to `0.548` at 6 feet, then levels off into a gradual tail between `0.134` and `0.173` from 16 to 20 feet. Sample sizes also shrink tenfold from 1,443 putts at 2 feet to 152 putts at 20 feet, making binomial noise much larger at long distances.
+The success rate falls steeply, from 0.933 at 2 feet to 0.548 at 6 feet, then levels off. The number of putts also falls, from 1,443 at 2 feet to 152 at 20 feet, so long putts are noisier.
 
 ### Exercise 3
 
-Fit a standard binomial logistic regression `logit_fit` of successes `y` out of `n` on `distance` as a parametric baseline. Replace the 10-row preview with a comparison at distances `2, 3, 5, 10, 15, 20` feet showing `distance`, `obs = round(y / n, 3)`, `p_logit = round(fitted(logit_fit), 3)`, and standardized binomial residuals `z_logit = round((y - n * p_logit) / sqrt(n * p_logit * (1 - p_logit)), 2)`. Render.
+Fit a logistic regression `logit_fit` of putts made on `distance`. Replace the preview with its fitted probabilities and standardized residuals at 2, 3, 5, 10, 15, and 20 feet, next to the observed rates. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -828,7 +862,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: latent-gaussian-process-logistic-regression-via-laplace-3
 #| echo: false
 learnr2::question(
-  "Fit a standard binomial logistic regression logit_fit of successes y out of n on distance as a parametric baseline. Replace the 10-row preview with a comparison at distances 2, 3, 5, 10, 15, 20 feet showing distance, obs = round(y / n, 3), p_logit = round(fitted(logit_fit), 3), and standardized binomial residuals z_logit = round((y - n * p_logit) / sqrt(n * p_logit * (1 - p_logit)), 2). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Fit a logistic regression logit_fit of putts made on distance. Replace the preview with its fitted probabilities and standardized residuals at 2, 3, 5, 10, 15, and 20 feet, next to the observed rates. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -855,18 +889,11 @@ golf |>
 
 ###
 
-Forcing log-odds onto a straight line fails at both ends of the green: it predicts `0.848` at 2 feet (`z_logit = 8.96`), `0.722` at 5 feet (`z_logit = -5.55`), and `0.053` at 20 feet where pros still sink `0.158` (`z_logit = 5.77`). Across all 19 distances, its binomial log-likelihood is `-180.96` and its sum of squared standardized residuals reaches `259.0`.
+A straight line in log-odds misses at both ends, predicting 0.848 at 2 feet and 0.053 at 20 feet, where pros still make 0.158. Across all 19 distances, the squared standardized residuals sum to 259.0.
 
 ### Exercise 4
 
-Delete the residual table so that chunk reads `golf` and saves `logit_fit`. Start a new chunk that writes `laplace_gp_golf(tau, l, data)` for Section 21.3's latent Gaussian process model with squared exponential covariance $K_{jk} = \tau^2 \exp(-(x_j - x_k)^2 / (2 l^2)) + 10^{-6} I_{jk}$:
-
-1. Starting from empirical log-odds, run Newton-Raphson updates $\Delta f = (K^{-1} + W)^{-1}((y - np) - K^{-1} f)$ where $p = \text{logit}^{-1}(f)$ and $W = \text{diag}(n p (1 - p))$ until $\max |\Delta f| < 10^{-8}$.
-2. Evaluate Equation (21.3)'s Laplace approximate log marginal likelihood,
-
-$$\log q(y \mid \tau, l) = \log p(y \mid \hat{f}) - \frac{1}{2}\hat{f}^\top K^{-1}\hat{f} - \frac{1}{2}\log |I + W^{1/2} K W^{1/2}|$$
-
-Test `laplace_gp_golf(tau = 2, l = 4, data = golf)` and print a one-row tibble with `iterations`, `log_marg` rounded to 2 decimal places, and fitted probabilities `p_2ft` and `p_20ft` rounded to 3 decimal places. Render.
+Delete the table, so that chunk reads `golf` and saves `logit_fit`. In a new chunk, write `laplace_gp_golf(tau, l, data)`, which finds the posterior mode of a latent Gaussian process with a squared exponential kernel by Newton-Raphson, and returns the Laplace approximation to the log marginal likelihood. Test it at `tau` of 2 and `l` of 4. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -874,7 +901,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: latent-gaussian-process-logistic-regression-via-laplace-4
 #| echo: false
 learnr2::question(
-  "Delete the residual table so that chunk reads golf and saves logit_fit. Start a new chunk that writes laplace_gp_golf(tau, l, data) for Section 21.3's latent Gaussian process model with squared exponential covariance K_jk = tau^2 exp(-(x_j - x_k)^2 / (2 l^2)) + 1e-6 I_jk: (1) starting from empirical log-odds, run Newton-Raphson updates Delta f = (K^-1 + W)^-1 ((y - n p) - K^-1 f) where p = logit^-1(f) and W = diag(n p (1 - p)) until max |Delta f| < 1e-8, and (2) evaluate Equation (21.3)'s Laplace approximate log marginal likelihood log q(y | tau, l) = log p(y | f_hat) - (1/2) f_hat^T K^-1 f_hat - (1/2) log |I + W^(1/2) K W^(1/2)|. Test laplace_gp_golf(tau = 2, l = 4, data = golf) and print a one-row tibble with iterations, log_marg rounded to 2 decimal places, and fitted probabilities p_2ft and p_20ft rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the table, so that chunk reads golf and saves logit_fit. In a new chunk, write laplace_gp_golf(tau, l, data), which finds the posterior mode of a latent Gaussian process with a squared exponential kernel by Newton-Raphson, and returns the Laplace approximation to the log marginal likelihood. Test it at tau of 2 and l of 4. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -917,13 +944,15 @@ tibble(iterations = test_fit$iterations,
        p_20ft = round(plogis(test_fit$f_hat[19]), 3))
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-Because the binomial log-likelihood is strictly concave in $f$ and the Gaussian prior adds $-K^{-1}$, the conditional posterior has a unique mode that Newton-Raphson reaches to $10^{-8}$ accuracy in `4` iterations. Writing $|B| = |I + W^{1/2} K W^{1/2}|$ keeps the matrix inside `chol()` symmetric and well-conditioned even when $K$ is nearly singular at long length scales.
+The binomial log-likelihood is concave in the log-odds and the normal prior adds more curvature, so the posterior has a single mode. Newton-Raphson reaches it in 4 iterations.
 
 ### Exercise 5
 
-Keep `laplace_gp_golf()` in that chunk and replace `test_fit` with a grid `golf_grid` over `tau = seq(0.5, 4.0, by = 0.25)` and `l = seq(1.0, 10.0, by = 0.5)`. Compute `log_marg`, `rel_lik = exp(log_marg - max(log_marg))`, and flat-prior grid weights `posterior = rel_lik / sum(rel_lik)`, then print the top 5 rows with `log_marg` rounded to 2 decimal places and `posterior` rounded to 3 decimal places. Render.
+Keep `laplace_gp_golf()` and replace the test with `golf_grid`: the log marginal likelihood, relative likelihood, and flat-prior posterior over `tau` from 0.5 to 4 by 0.25 and `l` from 1 to 10 by 0.5. Show the 5 most probable pairs. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -931,7 +960,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: latent-gaussian-process-logistic-regression-via-laplace-5
 #| echo: false
 learnr2::question(
-  "Keep laplace_gp_golf() in that chunk and replace test_fit with a grid golf_grid over tau = seq(0.5, 4.0, by = 0.25) and l = seq(1.0, 10.0, by = 0.5). Compute log_marg, rel_lik = exp(log_marg - max(log_marg)), and flat-prior grid weights posterior = rel_lik / sum(rel_lik), then print the top 5 rows with log_marg rounded to 2 decimal places and posterior rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Keep laplace_gp_golf() and replace the test with golf_grid: the log marginal likelihood, relative likelihood, and flat-prior posterior over tau from 0.5 to 4 by 0.25 and l from 1 to 10 by 0.5. Show the 5 most probable pairs. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -981,11 +1010,11 @@ golf_grid |>
 
 ###
 
-All 285 Newton-Raphson fits finish in a quarter of a second and peak at `tau = 1.75` and `l = 3.5` feet (`log_marg = -84.93`, shown as `-84.9` next to `-85.2`), nearly 96 log-likelihood units above straight logistic regression (`-180.96`). Notice that the single top grid cell carries only `2.5%` (`0.025`) of the posterior mass, so `tau` and `l` remain uncertain across neighboring combinations.
+The posterior peaks at `tau` = 1.75 and `l` = 3.5 feet, about 96 log-likelihood units above logistic regression. Yet the top cell holds only 2.5% of the posterior, so `tau` and `l` remain uncertain.
 
 ### Exercise 6
 
-Delete the 5-row printout so that chunk saves `laplace_gp_golf()` and `golf_grid`. Start a new chunk with a contour plot of `rel_lik`, putting `tau` on the x-axis and `l` on the y-axis with contour breaks at `0.1, 0.3, 0.5, 0.7, 0.9`. Render.
+Delete the printout, so that chunk saves `laplace_gp_golf()` and `golf_grid`. In a new chunk, draw contours of the relative likelihood, with `tau` on the x-axis and `l` on the y-axis, at levels 0.1, 0.3, 0.5, 0.7, and 0.9. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -993,7 +1022,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: latent-gaussian-process-logistic-regression-via-laplace-6
 #| echo: false
 learnr2::question(
-  "Delete the 5-row printout so that chunk saves laplace_gp_golf() and golf_grid. Start a new chunk with a contour plot of rel_lik, putting tau on the x-axis and l on the y-axis with contour breaks at 0.1, 0.3, 0.5, 0.7, 0.9. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Delete the printout, so that chunk saves laplace_gp_golf() and golf_grid. In a new chunk, draw contours of the relative likelihood, with tau on the x-axis and l on the y-axis, at levels 0.1, 0.3, 0.5, 0.7, and 0.9. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1014,11 +1043,11 @@ golf_grid |>
 
 ###
 
-The contours tilt upward to the right from $(\tau, l) = (1.25, 2.5)$ toward $(4.0, 6.5)$: increasing both the prior amplitude $\tau$ and the correlation range $l$ keeps the local slope of random curves across 2 to 20 feet nearly unchanged. Integrating over `golf_grid` propagates that ridge instead of pretending $(\tau, l)$ is fixed.
+The contours tilt up to the right, because a larger amplitude with a longer length scale gives curves with about the same slopes over 2 to 20 feet. Averaging over the grid carries that uncertainty forward instead of fixing `tau` and `l`.
 
 ### Exercise 7
 
-Before integrating over the grid, check the mode fit `gp_fit <- laplace_gp_golf(tau = 1.75, l = 3.5, data = golf)` against `logit_fit` at distances `2, 3, 5, 10, 15, 20` feet. Replace the contour plot with a table of `distance`, `obs`, `p_logit`, `p_gp = plogis(gp_fit$f_hat)` (probabilities rounded to 3 decimal places), and standardized residuals `z_logit` and `z_gp` (rounded to 2 decimal places). Render.
+Save `gp_fit`, the fit at `tau` of 1.75 and `l` of 3.5. Replace the contour plot with a table comparing its fitted probabilities and standardized residuals with those of `logit_fit` at 2, 3, 5, 10, 15, and 20 feet. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1026,7 +1055,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: latent-gaussian-process-logistic-regression-via-laplace-7
 #| echo: false
 learnr2::question(
-  "Before integrating over the grid, check the mode fit gp_fit <- laplace_gp_golf(tau = 1.75, l = 3.5, data = golf) against logit_fit at distances 2, 3, 5, 10, 15, 20 feet. Replace the contour plot with a table of distance, obs, p_logit, p_gp = plogis(gp_fit$f_hat) (probabilities rounded to 3 decimal places), and standardized residuals z_logit and z_gp (rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Save gp_fit, the fit at tau of 1.75 and l of 3.5. Replace the contour plot with a table comparing its fitted probabilities and standardized residuals with those of logit_fit at 2, 3, 5, 10, 15, and 20 feet. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1056,15 +1085,11 @@ golf |>
 
 ###
 
-Every standardized residual that blew up under linear logistic regression shrinks inside $[-1.05, 0.66]$: the Gaussian process matches `0.928` vs `0.933` at 2 feet (`z_gp = 0.66`), `0.616` vs `0.589` at 5 feet (`z_gp = -1.05`), and `0.163` vs `0.158` at 20 feet (`z_gp = -0.18`). Across all 19 distances, the sum of squared standardized residuals drops from `259.0` to `19.1`.
+Every large residual from logistic regression shrinks, to between -1.05 and 0.66. Across all 19 distances, the sum of squared standardized residuals drops from 259.0 to 19.1.
 
 ### Exercise 8
 
-Given $(\tau, l)$ and the Laplace normal approximation $p(f \mid y, \tau, l) \approx \mathcal{N}(\hat{f}, (K^{-1} + W)^{-1})$, the conditional posterior of the latent log-odds $\tilde{f}$ at any new vector of distances $\tilde{x}$ is multivariate normal with
-
-$$E(\tilde{f} \mid y, \tau, l) = K(\tilde{x}, x)(y - n\hat{p}), \qquad \text{cov}(\tilde{f} \mid y, \tau, l) = K(\tilde{x}, \tilde{x}) - K(\tilde{x}, x)(K(x, x) + W^{-1})^{-1} K(x, \tilde{x})$$
-
-Replace the residual table with a function `predict_gp_golf(tau, l, x_new, data)` that returns `mean` and `cov` on `x_grid = seq(1, 25, by = 0.25)`, including extrapolation 5 feet past the 20-foot data boundary. Print the plug-in posterior median and 95% credible bounds (`median`, `lower95`, `upper95`, and `width95`, all rounded to 3 decimal places) at `1, 2, 5, 10, 15, 20, 22, 25` feet for `tau = 1.75, l = 3.5`. Render.
+Replace the table with `predict_gp_golf(tau, l, x_new, data)`, which returns the posterior mean and covariance of the log-odds at new distances, and a grid `x_grid` from 1 to 25 feet. Using `tau` of 1.75 and `l` of 3.5, show the median and 95% interval of the success probability at 1, 2, 5, 10, 15, 20, 22, and 25 feet. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1072,7 +1097,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: latent-gaussian-process-logistic-regression-via-laplace-8
 #| echo: false
 learnr2::question(
-  "Given (tau, l) and the Laplace normal approximation p(f | y, tau, l) approx N(f_hat, (K^-1 + W)^-1), the conditional posterior of the latent log-odds f_tilde at any new vector of distances x_tilde is multivariate normal with E(f_tilde | y, tau, l) = K(x_tilde, x)(y - n p_hat) and cov(f_tilde | y, tau, l) = K(x_tilde, x_tilde) - K(x_tilde, x)(K(x, x) + W^-1)^-1 K(x, x_tilde). Replace the residual table with a function predict_gp_golf(tau, l, x_new, data) that returns mean and cov on x_grid = seq(1, 25, by = 0.25), including extrapolation 5 feet past the 20-foot data boundary. Print the plug-in posterior median and 95% credible bounds (median, lower95, upper95, and width95, all rounded to 3 decimal places) at 1, 2, 5, 10, 15, 20, 22, 25 feet for tau = 1.75, l = 3.5. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the table with predict_gp_golf(tau, l, x_new, data), which returns the posterior mean and covariance of the log-odds at new distances, and a grid x_grid from 1 to 25 feet. Using tau of 1.75 and l of 3.5, show the median and 95% interval of the success probability at 1, 2, 5, 10, 15, 20, 22, and 25 feet. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1110,11 +1135,11 @@ tibble(distance = x_grid, f_mean = mode_pred$mean, f_sd = mode_sd) |>
 
 ###
 
-Inside the observed range (2 to 20 feet), `width95` stays tight between `0.025` at 2 feet and `0.103` at 20 feet, weighted automatically by `W` where sample sizes are largest. Once `x_grid` steps beyond 20 feet, $K(\tilde{x}, x)$ decays toward zero over the 3.5-foot length scale, ballooning `width95` to `0.414` at 22 feet and `0.871` (`[0.024, 0.895]`) at 25 feet while pulling the median back toward the 50% zero-mean prior (`0.314`).
+Inside the data the 95% interval stays narrow, at most 0.103 wide. Past 20 feet the correlation with the observed distances fades, so the interval widens to 0.871 at 25 feet and the median drifts back toward 50%.
 
 ### Exercise 9
 
-Now propagate hyperparameter uncertainty across `golf_grid` instead of fixing $(\tau, l) = (1.75, 3.5)$. Keep `predict_gp_golf()` and `x_grid`, set the seed to 1, sample 400 rows of `golf_grid` with replacement weighted by `posterior`, and for each sampled $(\tau^{(s)}, l^{(s)})$ draw one entire curve $\tilde{f}^{(s)} \sim \mathcal{N}(\text{mean}, \text{cov})$ converted to `prob = plogis(...)` in a tibble `gp_draws`. Print the grid-averaged `median`, `lower95`, `upper95`, and `width95` (rounded to 3 decimal places) at `1, 2, 5, 10, 15, 20, 22, 25` feet. Render.
+Keep `predict_gp_golf()` and `x_grid`. Set the seed to 1, sample 400 rows of `golf_grid` weighted by `posterior`, and draw one whole curve for each, saved as `gp_draws`. Show the median and 95% interval of the probability at the same eight distances. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1122,7 +1147,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: latent-gaussian-process-logistic-regression-via-laplace-9
 #| echo: false
 learnr2::question(
-  "Now propagate hyperparameter uncertainty across golf_grid instead of fixing (tau, l) = (1.75, 3.5). Keep predict_gp_golf() and x_grid, set the seed to 1, sample 400 rows of golf_grid with replacement weighted by posterior, and for each sampled (tau^(s), l^(s)) draw one entire curve f_tilde^(s) ~ N(mean, cov) converted to prob = plogis(...) in a tibble gp_draws. Print the grid-averaged median, lower95, upper95, and width95 (rounded to 3 decimal places) at 1, 2, 5, 10, 15, 20, 22, 25 feet. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Keep predict_gp_golf() and x_grid. Set the seed to 1, sample 400 rows of golf_grid weighted by posterior, and draw one whole curve for each, saved as gp_draws. Show the median and 95% interval of the probability at the same eight distances. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1167,13 +1192,15 @@ gp_draws |>
           .by = distance)
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-Averaging over the tilted ridge of $(\tau, l)$ gives nearly the same curve inside the data (`width95 = 0.026` at 2 feet and `0.097` at 20 feet) and widens the 25-foot interval slightly further to `0.880` (`[0.017, 0.897]`). Drawing joint curves via `chol(pr$cov)` preserves smoothness within every draw `s`, rather than scrambling independent pointwise noise across adjacent distances.
+Averaging over `tau` and `l` barely changes the curve inside the data, and widens the 25-foot interval a little more, to 0.880. Drawing whole curves keeps each one smooth, rather than adding independent noise at each distance.
 
 ### Exercise 10
 
-Check calibration on the 19 observed distances with a posterior predictive check. Keep the code that creates `gp_draws` and replace the quantile summary with a simulation (setting the seed to 1 right before `rbinom()`) that joins `gp_draws` to `golf`, simulates `prop_rep = rbinom(n(), size = n, prob = prob) / n` at each observed distance, and prints both the count of the 19 distances where `y / n` lies inside the central 95% predictive interval and any row that falls outside (rounded to 3 decimal places). Render.
+Keep the code that creates `gp_draws`. Set the seed to 1 again and simulate replicated success rates at the 19 observed distances. Show how many observed rates fall inside their 95% predictive intervals, and which do not. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1181,7 +1208,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: latent-gaussian-process-logistic-regression-via-laplace-10
 #| echo: false
 learnr2::question(
-  "Check calibration on the 19 observed distances with a posterior predictive check. Keep the code that creates gp_draws and replace the quantile summary with a simulation (setting the seed to 1 right before rbinom()) that joins gp_draws to golf, simulates prop_rep = rbinom(n(), size = n, prob = prob) / n at each observed distance, and prints both the count of the 19 distances where y / n lies inside the central 95% predictive interval and any row that falls outside (rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Keep the code that creates gp_draws. Set the seed to 1 again and simulate replicated success rates at the 19 observed distances. Show how many observed rates fall inside their 95% predictive intervals, and which do not. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1235,11 +1262,11 @@ ppc_gp |>
 
 ###
 
-Eighteen of the 19 distances (`94.7%`) fall inside their 95% posterior predictive intervals, compared with only 8 of 19 for standard logistic regression. The lone miss is 14 feet, where golfers sank `54 / 174 = 0.310` against a predictive interval of `[0.155, 0.299]`, exactly the rate of single-bin surprises expected across 19 independent 95% checks.
+The observed rate falls inside its 95% interval at 18 of the 19 distances, against 8 for logistic regression. The one miss, at 14 feet, is about what 19 separate 95% checks should produce.
 
 ### Exercise 11
 
-Delete the `ppc_gp` lines so that chunk stores `gp_draws`. Start a new chunk that plots the first 100 posterior curves in `gp_draws` from 1 to 25 feet as thin, partly transparent lines, adds the straight logistic regression prediction curve as a dashed red line, and overlays the 19 observed putting proportions `y / n` as points. Render.
+Delete the check, so that chunk stores `gp_draws`. In a new chunk, plot the first 100 curves in `gp_draws` as thin, faint lines, the logistic regression curve as a dashed red line, and the 19 observed rates as points. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1247,7 +1274,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: latent-gaussian-process-logistic-regression-via-laplace-11
 #| echo: false
 learnr2::question(
-  "Delete the ppc_gp lines so that chunk stores gp_draws. Start a new chunk that plots the first 100 posterior curves in gp_draws from 1 to 25 feet as thin, partly transparent lines, adds the straight logistic regression prediction curve as a dashed red line, and overlays the 19 observed putting proportions y / n as points. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Delete the check, so that chunk stores gp_draws. In a new chunk, plot the first 100 curves in gp_draws as thin, faint lines, the logistic regression curve as a dashed red line, and the 19 observed rates as points. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1276,11 +1303,11 @@ gp_draws |>
 
 ###
 
-Between 2 and 20 feet, the 100 draws form a tight ribbon that bends steeply down to 10 feet and flattens through 20 feet, whereas the dashed red logit curve slices below 2 feet, above 5 to 10 feet, and toward zero past 18 feet. Past 20 feet, the individual Gaussian process curves spray across almost the whole `[0, 1]` range because no observations anchor them there.
+From 2 to 20 feet the curves form a tight band through the points, while the logistic curve misses at both ends. Past 20 feet the curves spread over almost the whole range, because no data anchor them there.
 
 ### Exercise 12
 
-Improve the plot. Summarize `gp_draws` into its pointwise median and 95% credible ribbon across `distance`, compare `"Gaussian process"` and `"Linear logit"` with labeled color and line-type scales, mark `distance = 20` with a dotted vertical line labeled `"Observations stop (20 ft)"`, and format the y-axis as percentages. Add a Title Case title, a subtitle stating the main finding, axis labels with units, and a source caption, and give it a minimal theme. Render.
+Improve the plot. Replace the curves with their median and a 95% band, give the two models a labeled legend, mark where the observations stop at 20 feet, and show percentages on the y-axis. Add a title, a subtitle stating the main finding, axis labels, a caption, and a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1288,7 +1315,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: latent-gaussian-process-logistic-regression-via-laplace-12
 #| echo: false
 learnr2::question(
-  "Improve the plot. Summarize gp_draws into its pointwise median and 95% credible ribbon across distance, compare \"Gaussian process\" and \"Linear logit\" with labeled color and line-type scales, mark distance = 20 with a dotted vertical line labeled \"Observations stop (20 ft)\", and format the y-axis as percentages. Add a Title Case title, a subtitle stating the main finding, axis labels with units, and a source caption, and give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Replace the curves with their median and a 95% band, give the two models a labeled legend, mark where the observations stop at 20 feet, and show percentages on the y-axis. Add a title, a subtitle stating the main finding, axis labels, a caption, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1343,13 +1370,38 @@ gp_summary |>
 
 ###
 
-That ballooning ribbon past 20 feet captures both the strength and the honesty of nonparametric Gaussian processes: without Chapter 19's cup-geometry law or a linear mean function $m(x) = \alpha + \beta x$ (Section 21.1), a stationary covariance kernel interpolates accurately wherever data exist and advertises its ignorance as soon as data run out.
+A Gaussian process fits closely wherever there are data, and its band widens honestly where there are none. It needed neither the cup geometry of Chapter 19 nor a straight-line mean.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: latent-gaussian-process-logistic-regression-via-laplace-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the probability of making a putt against distance, with the Gaussian process median and 95% band and the logistic regression curve. The Gaussian process tracks the points from 2 to 20 feet, while the logistic curve misses at both ends. Past 20 feet, the band widens ninefold.
+
+###
+
+The squared exponential kernel used here assumes a very smooth curve. Its correlation falls off with the squared distance between two inputs, so it fades quickly beyond a few length scales.
 
 ## Summary
 
-This tutorial covered Chapter 21: Gaussian Process Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how a Gaussian process places a prior directly over unknown curves without pre-chosen knots, how summing periodic covariance kernels separates smooth seasonal waves from holiday delivery dips in daily U.S. birth records, and how Laplace's normal approximation fits a latent Gaussian process to binomial golf-putting data.
+This tutorial covered Chapter 21: Gaussian Process Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You used Gaussian processes to split U.S. births into seasonal and holiday effects, and to fit golf putting data with Laplace's method.
 
-For a book-length treatment of covariance kernels, Cholesky inference, and Laplace and expectation-propagation approximations, read Carl Edward Rasmussen and Christopher K. I. Williams's [*Gaussian Processes for Machine Learning*](https://gaussianprocess.org/gpml/), published by MIT Press and freely available online. For the full multi-decade Stan implementation of the U.S. births decomposition, read Aki Vehtari and Andrew Gelman's [Birthday case study](https://avehtari.github.io/casestudies/Birthdays/birthdays.html).
+For more, read Carl Edward Rasmussen and Christopher K. I. Williams's [*Gaussian Processes for Machine Learning*](https://gaussianprocess.org/gpml/), free online, and Aki Vehtari and Andrew Gelman's [Birthday case study](https://avehtari.github.io/casestudies/Birthdays/birthdays.html).
 
 ### Exercise 1
 
@@ -1375,7 +1427,7 @@ https://github.com/your-github-username/gaussian-processes/blob/main/analysis.qm
 
 ###
 
-Sections 21.4 and 21.5 extend the same covariance machinery in two more directions: *functional data analysis*, which shares information across many subjects' curves $f_i(t)$ by adding subject covariates alongside time inside $k$, and the *logistic Gaussian process*, which exponentiates and normalizes a random curve $e^{f(y)} / \int e^{f(y')} dy'$ to estimate an unknown probability density.
+The book also uses Gaussian processes for functional data, sharing information across many subjects' curves, and for density estimation, where a random curve is exponentiated and normalized.
 
 ### Exercise 2
 
@@ -1405,7 +1457,7 @@ https://your-github-username.github.io/gaussian-processes/
 
 ###
 
-Section 21.3's acute myeloid leukemia survival example combines everything you practiced here across four predictors, centering a squared-exponential Gaussian process on a linear base model and using Laplace's method to uncover an unmodeled interaction between white blood cell count and neighborhood deprivation.
+The book's leukemia survival example uses the same tools with four predictors, centering a Gaussian process on a linear model. Laplace's method then reveals an interaction between white blood cell count and neighborhood deprivation.
 
 ## Your Answers
 

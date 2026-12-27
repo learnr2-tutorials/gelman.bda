@@ -28,7 +28,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 3: Introduction to Multiparameter Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how to simulate a posterior distribution with two unknown parameters by drawing one from its marginal distribution and the other from its conditional distribution, how to summarize the parameter you care about while averaging over the one you don't, and how to compute a posterior on a grid when no formula for it exists.
+This tutorial covers Chapter 3: Introduction to Multiparameter Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn to simulate a posterior with two unknown parameters, to summarize the one you care about while averaging over the other, and to compute a posterior on a grid when no formula for it exists. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -66,7 +66,7 @@ analysis_files
 
 ###
 
-Real problems almost always have more than one unknown, even when we care about only one of them. The others, which the model needs but we do not want to report, are called *nuisance parameters*, and the posterior for the parameter of interest comes from averaging the joint posterior over them.
+Real problems almost always have more than one unknown, even when we care about only one. The others are *nuisance parameters*, and the posterior for the one we care about comes from averaging the joint posterior over them.
 
 ### Exercise 2
 
@@ -123,7 +123,7 @@ light.csv
 
 ###
 
-`light.csv` holds Simon Newcomb's 66 measurements of the speed of light from 1882, converted from `light.asc` on the book's [data page](https://sites.stat.columbia.edu/gelman/book/data/). The book takes them from Stephen Stigler's 1977 paper on whether robust estimators work with real data, which used Newcomb's series as a test case with a known right answer.
+`light.csv` holds Simon Newcomb's 66 measurements of the speed of light from 1882, taken from the book's [data page](https://sites.stat.columbia.edu/gelman/book/data/). Stephen Stigler used them in 1977 to test robust estimators, because the right answer is known.
 
 ## Speed of light
 
@@ -192,7 +192,7 @@ light |>
 
 ###
 
-Under a normal model, the data reach the posterior only through the sample mean, $\bar{y} = 26.2$, and the sample variance, $s^2$, its *sufficient statistics*. The standard deviation is 10.75, which the book rounds to 10.8, but the minimum, -44, is the number to look at.
+Under a normal model, the data reach the posterior only through the sample mean, 26.2, and the sample variance, which are its *sufficient statistics*. But the number to look at here is the minimum, -44.
 
 ### Exercise 3
 
@@ -227,7 +227,7 @@ light |>
 
 ###
 
-Most measurements form a roughly symmetric mound between 16 and 40, and two sit far below it on their own. The book fits a normal model to all 66 anyway, calling the choice inappropriate, and leaves checking its fit to Chapter 6.
+Most measurements form a roughly symmetric mound between 16 and 40, and two sit far below it. The book fits a normal model to all 66 anyway, and calls that choice inappropriate.
 
 ### Exercise 4
 
@@ -258,11 +258,11 @@ light |>
 
 ###
 
-The two low values are -44 and -2, and then the data jump to 16. A normal distribution with mean 26.2 and standard deviation 10.75 puts -44 more than six standard deviations below its center, which such a distribution almost never does.
+The two low values are -44 and -2, and then the data jump to 16. A normal distribution with this mean and SD puts -44 more than six SDs below its center, which almost never happens.
 
 ### Exercise 5
 
-Delete the line that shows the smallest values, so that the chunk only reads the data. Start a new chunk. Set the seed to 1. Summarize `light` into its number of measurements, `n`, its mean, `y_bar`, and its variance, `s2`. From those, draw 10,000 values of $\sigma^2$, in a column `sigma2`: each is $(n - 1)s^2$ divided by a random draw from a chi-square distribution with $n - 1$ degrees of freedom. Save the result as `draws` and print it. Render.
+Cut that chunk back to reading the data. In a new chunk, using seed 1, draw 10,000 values of `sigma2` from its marginal posterior under the book's default prior. Save the result as `draws` and print it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -270,7 +270,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: speed-of-light-5
 #| echo: false
 learnr2::question(
-  "Delete the line that shows the smallest values, so that the chunk only reads the data. Start a new chunk. Set the seed to 1. Summarize light into its number of measurements, n, its mean, y_bar, and its variance, s2. From those, draw 10,000 values of sigma squared, in a column sigma2: each is (n - 1) s squared divided by a random draw from a chi-square distribution with n - 1 degrees of freedom. Save the result as draws and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Cut that chunk back to reading the data. In a new chunk, using seed 1, draw 10,000 values of sigma2 from its marginal posterior under the book's default prior. Save the result as draws and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -291,11 +291,11 @@ draws
 
 ###
 
-The book's default prior, $p(\mu, \sigma^2) \propto (\sigma^2)^{-1}$, is flat in $\mu$ and in $\log \sigma$, and integrating $\mu$ out of the joint posterior leaves $\sigma^2 \mid y \sim \text{Inv-}\chi^2(n - 1, s^2)$, a *scaled inverse-chi-square* distribution. Dividing $65 \times 115.5$ by a $\chi^2_{65}$ draw is how to sample from it, and the draws you printed scatter around $s^2 = 115.5$.
+Under the book's default prior, which is flat in $\mu$ and in $\log \sigma$, the marginal posterior of $\sigma^2$ is a *scaled inverse-chi-square* distribution. Dividing $65 s^2$ by a chi-square draw with 65 degrees of freedom samples from it.
 
 ### Exercise 6
 
-In the same step that draws `sigma2`, add a second column, `mu`: for each draw of $\sigma^2$, one draw of $\mu$ from a normal distribution with mean `y_bar` and variance `sigma2 / n`. Render.
+In the same step, add a column `mu`: for each `sigma2`, one draw of `mu` from its conditional posterior given that `sigma2`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -303,7 +303,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: speed-of-light-6
 #| echo: false
 learnr2::question(
-  "In the same step that draws sigma2, add a second column, mu: for each draw of sigma squared, one draw of mu from a normal distribution with mean y_bar and variance sigma2 / n. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In the same step, add a column mu: for each sigma2, one draw of mu from its conditional posterior given that sigma2. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -323,13 +323,15 @@ draws <- light |>
 draws
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-Given $\sigma^2$, the posterior of $\mu$ is the known-variance result from Chapter 2, $\mu \mid \sigma^2, y \sim \text{N}(\bar{y}, \sigma^2/n)$. Because $p(\mu, \sigma^2 \mid y) = p(\mu \mid \sigma^2, y)\,p(\sigma^2 \mid y)$, each row of `draws` is one draw from the joint posterior, made in two steps.
+Given $\sigma^2$, the posterior of $\mu$ is normal, centered at $\bar{y}$ with variance $\sigma^2/n$. Each row of `draws` is one draw from the joint posterior, made in two steps: $\sigma^2$ first, then $\mu$ given $\sigma^2$.
 
 ### Exercise 7
 
-Delete the line that prints `draws`, so that the chunk only makes it. Start a new chunk that shows the median of `mu` and its central 50% and 95% intervals, one row for each interval. Render.
+Remove the line that prints `draws`. In a new chunk, show the median of `mu` and its 50% and 95% intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -337,7 +339,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: speed-of-light-7
 #| echo: false
 learnr2::question(
-  "Delete the line that prints draws, so that the chunk only makes it. Start a new chunk that shows the median of mu and its central 50% and 95% intervals, one row for each interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the line that prints draws. In a new chunk, show the median of mu and its 50% and 95% intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -357,11 +359,11 @@ draws |>
 
 ###
 
-Ignoring the `sigma2` column is all it takes to average over the nuisance parameter: the draws of `mu` alone are draws from $p(\mu \mid y)$. That distribution is exactly $t_{65}$, centered at $\bar{y}$ with scale $s/\sqrt{66}$, and its 95% interval, $26.2 \pm 1.997 \times 10.75/\sqrt{66} = [23.6, 28.9]$, matches your simulated [23.7, 28.9] to within simulation error.
+Ignoring the `sigma2` column is all it takes to average over the nuisance parameter. The draws of `mu` alone come from $p(\mu \mid y)$, a $t$ distribution whose exact 95% interval, [23.6, 28.9], matches the simulation.
 
 ### Exercise 8
 
-Replace the code in that chunk so that it adds a column, `sigma`, the square root of `sigma2`, and shows the same median and intervals for both `mu` and `sigma`. Reshape the data first so that the two parameters share one column of values, with another column naming the parameter, and give one row for each parameter and level. Render.
+Replace that code with the same median and intervals for both `mu` and `sigma`, the square root of `sigma2`, with one row for each parameter and level. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -369,7 +371,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: speed-of-light-8
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk so that it adds a column, sigma, the square root of sigma2, and shows the same median and intervals for both mu and sigma. Reshape the data first so that the two parameters share one column of values, with another column naming the parameter, and give one row for each parameter and level. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace that code with the same median and intervals for both mu and sigma, the square root of sigma2, with one row for each parameter and level. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -392,11 +394,11 @@ draws |>
 
 ###
 
-The spread of the measurements, $\sigma$, is between 9.2 and 13.0 nanoseconds with 95% probability. With a conjugate prior, $\sigma^2 \sim \text{Inv-}\chi^2(\nu_0, \sigma_0^2)$ and $\mu \mid \sigma^2 \sim \text{N}(\mu_0, \sigma^2/\kappa_0)$, the same two-step draw still works, and the prior counts as $\kappa_0$ extra measurements of $\mu$ on the data's own scale.
+The spread of the measurements, $\sigma$, is between 9.2 and 13.0 nanoseconds with 95% probability. With a conjugate prior instead, the same two-step draw still works, and the prior counts as extra measurements of $\mu$.
 
 ### Exercise 9
 
-Replace the code in that chunk with a scatterplot of the draws: `mu` on the x-axis and the square root of `sigma2` on the y-axis, with the points partly transparent. Render.
+Replace that code with a scatterplot of the draws, with `mu` on the x-axis and `sigma` on the y-axis, and the points partly transparent. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -404,7 +406,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: speed-of-light-9
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with a scatterplot of the draws: mu on the x-axis and the square root of sigma2 on the y-axis, with the points partly transparent. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace that code with a scatterplot of the draws, with mu on the x-axis and sigma on the y-axis, and the points partly transparent. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -425,11 +427,11 @@ draws |>
 
 ###
 
-This cloud is the joint posterior, and the posterior for $\mu$ alone is its shadow on the x-axis. The cloud has no tilt, but it is a little wider at the top, because each $\mu$ was drawn with standard deviation $\sigma/\sqrt{66}$: the $t$ distribution of $\mu$ is a mixture of normals, a wide one for each large $\sigma$ and a narrow one for each small $\sigma$.
+This cloud is the joint posterior, and the posterior for $\mu$ alone is its shadow on the x-axis. The cloud is a little wider at the top, because draws with a large $\sigma$ give $\mu$ more room.
 
 ### Exercise 10
 
-A draw from the *posterior predictive distribution* is a new measurement, $\tilde{y}$, simulated from the model with one draw of the parameters. Replace the code in that chunk. Set the seed to 1 and add a column, `y_tilde`, with one normal draw for each row of `draws`, using that row's `mu` as the mean and `sigma2` as the variance. Show the central 50% and 95% intervals of `y_tilde`, next to the same intervals for Newcomb's 66 measurements. Render.
+Replace that code. Using seed 1, simulate one new measurement from each draw, a draw from the *posterior predictive distribution*. Show its 50% and 95% intervals beside the same intervals for Newcomb's 66 measurements. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -437,7 +439,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: speed-of-light-10
 #| echo: false
 learnr2::question(
-  "A draw from the posterior predictive distribution is a new measurement, y tilde, simulated from the model with one draw of the parameters. Replace the code in that chunk. Set the seed to 1 and add a column, y_tilde, with one normal draw for each row of draws, using that row's mu as the mean and sigma2 as the variance. Show the central 50% and 95% intervals of y_tilde, next to the same intervals for Newcomb's 66 measurements. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace that code. Using seed 1, simulate one new measurement from each draw, a draw from the posterior predictive distribution. Show its 50% and 95% intervals beside the same intervals for Newcomb's 66 measurements. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -460,11 +462,11 @@ draws |>
 
 ###
 
-The model's 50% interval for a new measurement, from 18.9 to 33.6, is more than twice as wide as the middle half of Newcomb's data, from 24 to 30.8. The two low values inflate $s$, so the model expects far more scatter than the main mound shows, yet not one of its 10,000 draws is as low as -44.
+The model's 50% interval for a new measurement is more than twice as wide as the middle half of Newcomb's data. The two low values inflate $s$, yet not one of the 10,000 predictions is as low as -44.
 
 ### Exercise 11
 
-How much do the two low measurements matter? Replace the code in that chunk. Stack two copies of `light` into one tibble, with a column, `measurements`, that says `"All 66"` for one copy and `"Without the two lowest"` for the other, from which the two negative values are removed. Set the seed to 1, and then, separately for each value of `measurements`, draw 10,000 values of `sigma2` and `mu` as before. Show the median and central 50% and 95% intervals of `mu` for each. Render.
+Replace that code to see how much the two low measurements matter. Using seed 1, draw 10,000 values of `sigma2` and `mu` both for all 66 measurements and for the 64 without the two lowest. Show the median and intervals of `mu` for each. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -472,7 +474,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: speed-of-light-11
 #| echo: false
 learnr2::question(
-  "How much do the two low measurements matter? Replace the code in that chunk. Stack two copies of light into one tibble, with a column, measurements, that says \"All 66\" for one copy and \"Without the two lowest\" for the other, from which the two negative values are removed. Set the seed to 1, and then, separately for each value of measurements, draw 10,000 values of sigma2 and mu as before. Show the median and central 50% and 95% intervals of mu for each. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace that code to see how much the two low measurements matter. Using seed 1, draw 10,000 values of sigma2 and mu both for all 66 measurements and for the 64 without the two lowest. Show the median and intervals of mu for each. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -501,11 +503,11 @@ bind_rows(`All 66` = light,
 
 ###
 
-Without the two low values, the median of $\mu$ rises from 26.2 to 27.7 and the 95% interval shrinks by half, to [26.5, 29.0]. The modern value of the speed of light corresponds to 33.0 on Newcomb's scale, which the book notes lies outside the interval from all 66, and it lies outside this one too, four nanoseconds above its upper end.
+Without the two low values, the 95% interval for $\mu$ shrinks by half, to [26.5, 29.0]. The modern value of the speed of light, 33.0 on Newcomb's scale, lies outside both intervals.
 
 ### Exercise 12
 
-Replace the last step, the intervals, with a histogram of `mu` for each value of `measurements`, overlaid in two partly transparent colors with 100 bins, and a vertical line at 33.0, the true value. Render.
+Replace the intervals with overlaid, partly transparent histograms of `mu` for the two sets of measurements, with 100 bins and a vertical line at 33.0, the true value. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -513,7 +515,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: speed-of-light-12
 #| echo: false
 learnr2::question(
-  "Replace the last step, the intervals, with a histogram of mu for each value of measurements, overlaid in two partly transparent colors with 100 bins, and a vertical line at 33.0, the true value. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the intervals with overlaid, partly transparent histograms of mu for the two sets of measurements, with 100 bins and a vertical line at 33.0, the true value. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -547,7 +549,7 @@ Neither histogram comes near 33.0, so the outliers are not why the estimate miss
 
 ### Exercise 13
 
-Improve the plot. Add a title, an x-axis label with units, a y-axis label, a legend title, a subtitle that states the main finding, and a caption that gives the source. Label the vertical line as the true value. Give it a minimal theme. Render.
+Improve the plot. Label the vertical line as the true value. Add a title, axis labels, a legend title, a subtitle that states the main finding, and a caption, with a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -555,7 +557,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: speed-of-light-13
 #| echo: false
 learnr2::question(
-  "Improve the plot. Add a title, an x-axis label with units, a y-axis label, a legend title, a subtitle that states the main finding, and a caption that gives the source. Label the vertical line as the true value. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Label the vertical line as the true value. Add a title, axis labels, a legend title, a subtitle that states the main finding, and a caption, with a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -597,6 +599,31 @@ Posterior intervals describe uncertainty given the model and the data, so they c
 
 ### Exercise 14
 
+Describe what this graphic shows.
+
+```{r}
+#| label: speed-of-light-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the posterior distribution of the mean of Newcomb's measurements, once with all 66 and once without the two lowest. Dropping them moves the posterior to the right and makes it narrower, but both end well short of the true value, 33.
+
+###
+
+Both posteriors are narrow, so the model is confident, yet both miss the truth. A narrow interval shows precision under the model, not accuracy.
+
+### Exercise 15
+
 Commit `analysis.qmd` with the message below, and push.
 
 ```default
@@ -606,7 +633,7 @@ Analyze Newcomb's speed of light measurements
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: speed-of-light-14
+#| label: speed-of-light-15
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Analyze Newcomb's speed of light measurements In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -625,11 +652,11 @@ a92d6e1 Initial commit
 
 ###
 
-The book returns to these data in Chapter 6, where it asks whether data simulated from the fitted model ever look like Newcomb's. The same draws of $(\mu, \sigma^2)$ you made here are the raw material for that check.
+Every summary in this section came from one table of 10,000 draws of $(\mu, \sigma^2)$. To summarize a new quantity, such as $\sigma$, compute it for each draw and summarize the results.
 
 ## Bioassay experiment
 
-In a bioassay, batches of animals get different doses of a compound, and each animal's outcome is yes or no, here whether it died. No conjugate prior fits the logistic model for such data, so the book evaluates the posterior on a grid of values of its two parameters and draws from the grid.
+In a bioassay, batches of animals get different doses of a compound, and each animal either dies or survives. No conjugate prior fits the logistic model for such data, so the book computes the posterior on a grid of its two parameters.
 
 ### Exercise 1
 
@@ -689,11 +716,11 @@ bioassay
 
 ###
 
-The book writes the dose as $x_i$, on the log scale in log g/ml, the number of animals as $n_i$, and the number that died as $y_i$. Treating the five animals in a group as independent, each dying with the same probability $\theta_i$, makes $y_i \sim \text{Bin}(n_i, \theta_i)$, an assumption that would fail if, say, the animals could infect one another.
+Each row is a dose group: `dose` on the log scale, in log g/ml, `animals`, and `deaths`. Treating the five animals in a group as independent, each dying with the same probability, makes the deaths binomial.
 
 ### Exercise 3
 
-The *logistic regression* model ties the probability of death to the dose: $\text{logit}(\theta_i) = \alpha + \beta x_i$, where $\text{logit}(\theta) = \log(\theta / (1 - \theta))$. In that chunk, replace the printing with a maximum likelihood fit of this model, with deaths out of animals as the outcome and dose as the predictor. Show the table of estimates and standard errors. Render.
+In that chunk, replace the printing with a maximum likelihood fit of a *logistic regression* of deaths out of animals on dose. Show the estimates and standard errors. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -701,7 +728,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: bioassay-experiment-3
 #| echo: false
 learnr2::question(
-  "The logistic regression model ties the probability of death to the dose: logit(theta_i) = alpha + beta x_i, where logit(theta) = log(theta / (1 - theta)). In that chunk, replace the printing with a maximum likelihood fit of this model, with deaths out of animals as the outcome and dose as the predictor. Show the table of estimates and standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In that chunk, replace the printing with a maximum likelihood fit of a logistic regression of deaths out of animals on dose. Show the estimates and standard errors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -722,11 +749,11 @@ glm(cbind(deaths, animals - deaths) ~ dose,
 
 ###
 
-The estimates, $\hat{\alpha} = 0.85$ and $\hat{\beta} = 7.75$, with standard errors of 1.02 and 4.87, are not the answer but a map: they say where the posterior lives before we spend effort computing it. A straight line, $\theta_i = \alpha + \beta x_i$, would be simpler, but it runs below 0 and above 1 at extreme doses, which the logit prevents.
+The estimates, 0.85 for $\alpha$ and 7.75 for $\beta$, are not the answer but a map of where the posterior lives. The logit keeps the probability of death between 0 and 1 at every dose, which a straight line would not.
 
 ### Exercise 4
 
-Delete the model lines, so that the chunk only reads the data. Start a new chunk that makes a tibble, `grid`, with one row for every combination of `alpha` from -5 to 10 in steps of 0.1 and `beta` from -10 to 40 in steps of 0.25, and prints `grid`. Render.
+Cut that chunk back to reading the data. In a new chunk, make `grid`, with one row for every combination of `alpha` from -5 to 10 by 0.1 and `beta` from -10 to 40 by 0.25, and print it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -734,7 +761,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: bioassay-experiment-4
 #| echo: false
 learnr2::question(
-  "Delete the model lines, so that the chunk only reads the data. Start a new chunk that makes a tibble, grid, with one row for every combination of alpha from -5 to 10 in steps of 0.1 and beta from -10 to 40 in steps of 0.25, and prints grid. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Cut that chunk back to reading the data. In a new chunk, make grid, with one row for every combination of alpha from -5 to 10 by 0.1 and beta from -10 to 40 by 0.25, and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -753,11 +780,11 @@ grid
 
 ###
 
-The 151 values of $\alpha$ and 201 values of $\beta$ make 30,351 points, the rectangle $[-5, 10] \times [-10, 40]$ that the book settled on after some trial and error. A grid drawn too tight cuts off part of the posterior, and one with points too far apart can step right over its features.
+The 151 values of $\alpha$ and 201 of $\beta$ make 30,351 points. A grid drawn too tight cuts off part of the posterior, and one with points too far apart can step over its features.
 
 ### Exercise 5
 
-With a flat prior, $p(\alpha, \beta) \propto 1$, the log posterior density is the log likelihood plus a constant. In that chunk, add a column, `log_post`, holding at each point of the grid the sum, over the four dose groups, of the log of the binomial probability of that group's deaths, when each animal dies with probability $\text{logit}^{-1}(\alpha + \beta x_i)$. Render.
+In that chunk, add `log_post`, the log posterior density under a flat prior at each point of the grid. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -765,7 +792,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: bioassay-experiment-5
 #| echo: false
 learnr2::question(
-  "With a flat prior, p(alpha, beta) proportional to 1, the log posterior density is the log likelihood plus a constant. In that chunk, add a column, log_post, holding at each point of the grid the sum, over the four dose groups, of the log of the binomial probability of that group's deaths, when each animal dies with probability inverse logit of alpha + beta x_i. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In that chunk, add log_post, the log posterior density under a flat prior at each point of the grid. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -789,11 +816,11 @@ grid
 
 ###
 
-At the corner $(\alpha, \beta) = (-5, -10)$, the log posterior is -91.9, so the density there is about $e^{-92}$, or $10^{-40}$. Multiplying many small probabilities can underflow to zero, which is why the book works with sums of logs.
+With a flat prior, the log posterior is the log likelihood plus a constant. At the corner (-5, -10) it is -91.9, a density so small that multiplying probabilities would underflow, which is why we add logs.
 
 ### Exercise 6
 
-Add two columns: `density`, the exponential of `log_post` minus its maximum, and `posterior`, which is `density` divided by its sum, so that the grid's probabilities add to 1. Replace the line that prints `grid` with the row of `grid` with the highest posterior. Render.
+Turn `log_post` into `density`, scaled so that its peak is 1, and `posterior`, scaled so that the grid sums to 1. Replace the line that prints `grid` with its highest row. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -801,7 +828,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: bioassay-experiment-6
 #| echo: false
 learnr2::question(
-  "Add two columns: density, the exponential of log_post minus its maximum, and posterior, which is density divided by its sum, so that the grid's probabilities add to 1. Replace the line that prints grid with the row of grid with the highest posterior. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Turn log_post into density, scaled so that its peak is 1, and posterior, scaled so that the grid sums to 1. Replace the line that prints grid with its highest row. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -828,11 +855,11 @@ grid |>
 
 ###
 
-Subtracting the maximum before exponentiating makes the largest `density` exactly 1, so nothing overflows or underflows. The peak, at $(0.8, 7.5)$, sits next to the maximum likelihood estimate, as it must with a flat prior, and it holds only 0.105% of the posterior probability.
+Subtracting the maximum before exponentiating makes the largest density exactly 1, so nothing overflows or underflows. The peak, at (0.8, 7.5), holds only 0.105% of the posterior probability.
 
 ### Exercise 7
 
-Delete the line that shows the highest row, so that the chunk only makes `grid`. Start a new chunk with a contour plot of `density`, with `alpha` on the x-axis and `beta` on the y-axis, and contour lines at 0.05, 0.15, and so on up to 0.95. Render.
+Remove the line that shows the highest row. In a new chunk, make a contour plot of `density`, with `alpha` on the x-axis, `beta` on the y-axis, and contours at 0.05, 0.15, and so on up to 0.95. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -840,7 +867,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: bioassay-experiment-7
 #| echo: false
 learnr2::question(
-  "Delete the line that shows the highest row, so that the chunk only makes grid. Start a new chunk with a contour plot of density, with alpha on the x-axis and beta on the y-axis, and contour lines at 0.05, 0.15, and so on up to 0.95. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Remove the line that shows the highest row. In a new chunk, make a contour plot of density, with alpha on the x-axis, beta on the y-axis, and contours at 0.05, 0.15, and so on up to 0.95. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -861,11 +888,11 @@ grid |>
 
 ###
 
-The contours tilt up and to the right, so the data cannot tell a larger $\alpha$ from a larger $\beta$ very well: the two rise and fall together. They also stretch much further toward large $\beta$ than toward small, because 0 deaths at the lowest dose and 5 at the highest are consistent with a very steep curve.
+The contours tilt up and to the right, so the data cannot tell a larger $\alpha$ from a larger $\beta$ very well. They stretch far toward large $\beta$, because no deaths at the lowest dose and all deaths at the highest fit a very steep curve.
 
 ### Exercise 8
 
-Replace the contour plot with code that draws from the grid. Set the seed to 1. Draw 1,000 rows of `grid`, with replacement, each with probability `posterior`. Then add a uniform random jitter to each draw, between -0.05 and 0.05 to `alpha` and between -0.125 and 0.125 to `beta`, half the spacing of the grid, and keep only those two columns. Save the result as `draws` and print it. Render.
+Replace the contour plot. Using seed 1, draw 1,000 points from the grid with their posterior probabilities, and jitter each by up to half the grid spacing in each direction. Save `alpha` and `beta` as `draws` and print it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -873,7 +900,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: bioassay-experiment-8
 #| echo: false
 learnr2::question(
-  "Replace the contour plot with code that draws from the grid. Set the seed to 1. Draw 1,000 rows of grid, with replacement, each with probability posterior. Then add a uniform random jitter to each draw, between -0.05 and 0.05 to alpha and between -0.125 and 0.125 to beta, half the spacing of the grid, and keep only those two columns. Save the result as draws and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the contour plot. Using seed 1, draw 1,000 points from the grid with their posterior probabilities, and jitter each by up to half the grid spacing in each direction. Save alpha and beta as draws and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -894,13 +921,15 @@ draws <- grid |>
 draws
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-The book draws $\alpha$ from its marginal distribution, the grid summed over $\beta$, and then $\beta$ from its conditional distribution given that $\alpha$, the same two steps you used for Newcomb's data. Drawing whole grid points with their probabilities gives draws from the same joint distribution in one step, and the jitter spreads them out so they no longer sit exactly on grid lines.
+The book draws $\alpha$ from its marginal and then $\beta$ given $\alpha$, the same two steps as for Newcomb's data. Drawing whole grid points gives the same joint distribution in one step, and the jitter takes the draws off the grid lines.
 
 ### Exercise 9
 
-Delete the line that prints `draws`, so that the chunk only makes it. Start a new chunk with a scatterplot of the draws, `alpha` on the x-axis and `beta` on the y-axis, with the points partly transparent. Render.
+Remove the line that prints `draws`. In a new chunk, make a scatterplot of the draws, with `alpha` on the x-axis and `beta` on the y-axis, and the points partly transparent. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -908,7 +937,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: bioassay-experiment-9
 #| echo: false
 learnr2::question(
-  "Delete the line that prints draws, so that the chunk only makes it. Start a new chunk with a scatterplot of the draws, alpha on the x-axis and beta on the y-axis, with the points partly transparent. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Remove the line that prints draws. In a new chunk, make a scatterplot of the draws, with alpha on the x-axis and beta on the y-axis, and the points partly transparent. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -933,7 +962,7 @@ The draws fill in the shape the contours outlined, tilt and long upper tail incl
 
 ### Exercise 10
 
-The *LD50* is the dose that gives an animal a 50% chance of dying, where $\alpha + \beta x = 0$, so $x = -\alpha/\beta$. It means something only if a higher dose makes death more likely, that is, if $\beta > 0$. Replace the scatterplot with the proportion of draws in which `beta` is positive. Render.
+Replace the scatterplot with the share of draws in which `beta` is positive. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -941,7 +970,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: bioassay-experiment-10
 #| echo: false
 learnr2::question(
-  "The LD50 is the dose that gives an animal a 50% chance of dying, where alpha + beta x = 0, so x = -alpha / beta. It means something only if a higher dose makes death more likely, that is, if beta > 0. Replace the scatterplot with the proportion of draws in which beta is positive. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the scatterplot with the share of draws in which beta is positive. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -958,11 +987,11 @@ draws |>
 
 ###
 
-All 1,000 draws have $\beta > 0$, so the posterior probability that the compound is harmful is, roughly, above 0.999. The book reports the LD50 in two parts for this reason: the probability that $\beta > 0$, and the distribution of the LD50 given that it is.
+All 1,000 draws have $\beta > 0$, so the compound is almost surely harmful. That matters for the *LD50*, the dose with a 50% chance of death, $-\alpha/\beta$, which means something only when $\beta > 0$.
 
 ### Exercise 11
 
-Replace the code in that chunk so that it adds a column, `ld50`, equal to `-alpha / beta`. Then show the median and central 50% and 95% intervals of `alpha`, `beta`, and `ld50`, one row for each parameter and level, reshaping as you did for Newcomb's data. Render.
+Replace that code with the median and 50% and 95% intervals of `alpha`, `beta`, and the LD50, one row for each parameter and level. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -970,7 +999,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: bioassay-experiment-11
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk so that it adds a column, ld50, equal to -alpha / beta. Then show the median and central 50% and 95% intervals of alpha, beta, and ld50, one row for each parameter and level, reshaping as you did for Newcomb's data. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace that code with the median and 50% and 95% intervals of alpha, beta, and the LD50, one row for each parameter and level. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -993,19 +1022,44 @@ draws |>
 
 ###
 
-The 95% interval for $\beta$ runs from 3.3 to 26.3, a factor of eight, but the LD50 is pinned between -0.26 and 0.10 log g/ml, a span less than a quarter of the range of doses tested. The parameters are uncertain mostly along the tilt you saw in the contour plot, and moving along it changes $\alpha$ and $\beta$ together while leaving their ratio nearly fixed.
+The 95% interval for $\beta$ spans a factor of eight, but the LD50 is pinned between -0.26 and 0.10 log g/ml. The uncertainty lies along the tilt in the contour plot, where $\alpha$ and $\beta$ change together and their ratio barely moves.
 
 ### Exercise 12
 
-Replace the code in that chunk with a plot of the dose-response curve for the first 100 draws: for doses from -1 to 1 in steps of 0.01, the probability of death, $\text{logit}^{-1}(\alpha + \beta x)$, as one thin, partly transparent line per draw. Add the observed proportion of deaths in each of the four groups as large points. Render.
-
-Take a screenshot of the plot in your rendered page and paste it below.
+In your own words, how can the LD50 be pinned down so well when $\beta$ is so uncertain?
 
 ```{r}
 #| label: bioassay-experiment-12
 #| echo: false
 learnr2::question(
-  "Replace the code in that chunk with a plot of the dose-response curve for the first 100 draws: for doses from -1 to 1 in steps of 0.01, the probability of death, inverse logit of alpha + beta x, as one thin, partly transparent line per draw. Add the observed proportion of deaths in each of the four groups as large points. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "In your own words, how can the LD50 be pinned down so well when beta is so uncertain?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Most of the uncertainty runs along the tilt of the posterior, where alpha and beta rise and fall together. Moving along that tilt barely changes their ratio, so the LD50 stays nearly fixed.
+
+###
+
+A parameter that is hard to pin down alone can combine with another into a quantity the data determine well. Simulation finds that quantity's posterior with one line of arithmetic per draw.
+
+### Exercise 13
+
+Replace that code with the dose-response curves of the first 100 draws, for doses from -1 to 1, as thin, partly transparent lines. Add the observed share of deaths in each group as large points. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: bioassay-experiment-13
+#| echo: false
+learnr2::question(
+  "Replace that code with the dose-response curves of the first 100 draws, for doses from -1 to 1, as thin, partly transparent lines. Add the observed share of deaths in each group as large points. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1016,7 +1070,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: bioassay-experiment-12-answer
+#| label: bioassay-experiment-13-answer
 #| echo: true
 #| fig-alt: "Line chart of 100 S-shaped curves of the probability of death, from 0 to 1 on the y-axis, against dose, from -1 to 1 on the x-axis, with four large points at the observed proportions of 0, 0.2, 0.6, and 1. The curves rise from near 0 to near 1 between doses of about -0.5 and 0.5, some gently and some steeply, and they bunch most tightly where they cross 0.5, near a dose of -0.1."
 draws |>
@@ -1031,19 +1085,19 @@ draws |>
 
 ###
 
-The curves disagree about how fast deaths rise, some climbing gently from -0.5 and others jumping almost straight up near -0.1. Yet they bunch most tightly where they cross a probability of 0.5, which is the LD50's narrow interval drawn as a picture.
+The curves disagree about how fast deaths rise, some gently and some almost straight up. Yet they bunch most tightly where they cross a probability of 0.5, which is the LD50's narrow interval drawn as a picture.
 
-### Exercise 13
+### Exercise 14
 
-Improve the plot. Add a dashed horizontal line at 50%, and a lightly shaded vertical band from -0.26 to 0.10, the 95% interval for the LD50. Show the probabilities as percentages. Add a title, axis labels with units, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render.
+Improve the plot. Add a dashed line at 50% and a lightly shaded band from -0.26 to 0.10, the 95% interval for the LD50. Show probabilities as percentages. Add a title, axis labels, a subtitle that states the main finding, and a caption, with a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: bioassay-experiment-13
+#| label: bioassay-experiment-14
 #| echo: false
 learnr2::question(
-  "Improve the plot. Add a dashed horizontal line at 50%, and a lightly shaded vertical band from -0.26 to 0.10, the 95% interval for the LD50. Show the probabilities as percentages. Add a title, axis labels with units, a subtitle that states the main finding, and a caption that gives the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Add a dashed line at 50% and a lightly shaded band from -0.26 to 0.10, the 95% interval for the LD50. Show probabilities as percentages. Add a title, axis labels, a subtitle that states the main finding, and a caption, with a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1054,7 +1108,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: bioassay-experiment-13-answer
+#| label: bioassay-experiment-14-answer
 #| echo: true
 #| fig-alt: "Line chart of 100 posterior dose-response curves, the probability of death from 0% to 100% against log dose from -1 to 1 log g/ml, with the four observed death rates as points, a dashed line at 50%, and a shaded band from -0.26 to 0.10. The curves differ in steepness, but they cross 50% inside the narrow shaded band, the 95% interval for the LD50."
 draws |>
@@ -1079,13 +1133,38 @@ draws |>
 
 ###
 
-A parameter that is hard to pin down on its own can still combine with another into a quantity the data determine well, and simulation finds that quantity's posterior with one line of arithmetic per draw. Summarizing the LD50 by its posterior mean would be a mistake if any draws had $\beta \le 0$, since their LD50 values would mean nothing, which is why the book conditions on $\beta > 0$ first.
+If some draws had $\beta \le 0$, their LD50 values would mean nothing, and a posterior mean would mix them in. That is why the book first reports the probability that $\beta > 0$, and then the LD50 given that it is.
+
+### Exercise 15
+
+Describe what this graphic shows.
+
+```{r}
+#| label: bioassay-experiment-15
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows 100 posterior dose-response curves, the probability of death against log dose, with the four observed death rates as points. The curves differ in steepness, but they all cross 50% inside the narrow shaded band from -0.26 to 0.10.
+
+###
+
+Twenty animals are too few to say how steeply the curve rises, but enough to say where it crosses 50%. Each curve is one draw of $(\alpha, \beta)$, so the spread of the curves shows the posterior uncertainty.
 
 ## Summary
 
-This tutorial covered Chapter 3: Introduction to Multiparameter Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how to simulate a posterior distribution with two unknown parameters by drawing one from its marginal distribution and the other from its conditional distribution, how to summarize the parameter you care about while averaging over the one you don't, and how to compute a posterior on a grid when no formula for it exists.
+This tutorial covered Chapter 3: Introduction to Multiparameter Models from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You learned to simulate a posterior with two unknown parameters, to summarize the one you care about while averaging over the other, and to compute a posterior on a grid when no formula for it exists.
 
-For the history of Newcomb's measurements and a contest among estimators on them, read Stephen Stigler's "[Do Robust Estimators Work with Real Data?](https://doi.org/10.1214/aos/1176343997)," in *The Annals of Statistics*. For the bioassay and other Bayesian analyses from drug development, read Racine, Grieve, Flühler, and Smith's "[Bayesian Methods in Practice: Experiences in the Pharmaceutical Industry](https://doi.org/10.2307/2347264)," in *Applied Statistics*.
+To read further, see Stephen Stigler's "[Do Robust Estimators Work with Real Data?](https://doi.org/10.1214/aos/1176343997)" and Racine, Grieve, Flühler, and Smith's "[Bayesian Methods in Practice: Experiences in the Pharmaceutical Industry](https://doi.org/10.2307/2347264)."
 
 ### Exercise 1
 
@@ -1141,7 +1220,7 @@ https://your-github-username.github.io/multiparameter-models/
 
 ###
 
-The chapter's other example works the same way with three parameters: in a 1988 CBS News poll of 1,447 adults, a uniform prior gives the shares for Bush, Dukakis, and neither a Dirichlet(728, 584, 138) posterior. In every one of the book's 1,000 draws from it, Bush's share was larger than Dukakis's.
+The chapter's other example has three parameters: in a 1988 CBS News poll of 1,447 adults, the shares for Bush, Dukakis, and neither get a Dirichlet posterior. In every one of the book's 1,000 draws from it, Bush's share was larger than Dukakis's.
 
 ## Your Answers
 

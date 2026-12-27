@@ -30,7 +30,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers Chapter 18: Models for Missing Data from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how to distinguish missingness mechanisms that can be ignored from ones that cannot, how data augmentation alternates between imputing missing counts and drawing cell probabilities on a pre-election poll, and how multiple imputation with Rubin's rules restores the uncertainty that single imputation hides.
+This tutorial covers Chapter 18: Models for Missing Data from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn when a missing-data mechanism can be ignored, how data augmentation imputes missing answers in a pre-election poll, and how multiple imputation restores the uncertainty that single imputation hides. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -68,7 +68,7 @@ analysis_files
 
 ###
 
-In Bayesian inference, unobserved data $y_{\text{mis}}$ and model parameters $\omega$ sit on the same footing. Both are unknowns with a joint posterior distribution given the observed values $y_{\text{obs}}$ and the response indicators $I$.
+In Bayesian inference, missing data and model parameters sit on the same footing. Both are unknowns, with a joint posterior given the observed data and the record of which values are missing.
 
 ### Exercise 2
 
@@ -95,7 +95,7 @@ library(tidyverse)
 
 ###
 
-Every model in this tutorial runs in base R and the **tidyverse**, reshaping tables with **[tidyr](https://tidyr.tidyverse.org/)**, summarizing draws with **[dplyr](https://dplyr.tidyverse.org/)**, iterating with **[purrr](https://purrr.tidyverse.org/)**, and plotting with **[ggplot2](https://ggplot2.tidyverse.org/)**. Dedicated R packages such as **[mice](https://amices.org/mice/)** and **[Amelia](https://gking.harvard.edu/amelia)** automate multivariate imputation in production work, while writing the samplers directly here exposes every variance term.
+Dedicated packages such as **[mice](https://amices.org/mice/)** and **[Amelia](https://gking.harvard.edu/amelia)** automate imputation in production work. Here we write the samplers directly, which shows every source of variance.
 
 ### Exercise 3
 
@@ -125,15 +125,15 @@ slovenia.csv
 
 ###
 
-`slovenia.csv` holds the 27 cells of Table 18.1, recording 2,074 responses to a late-1990 Slovenian public opinion poll studied by Donald Rubin, Hal Stern, and Vasja Vehovar. Voters were about to decide whether Slovenia should become independent from Yugoslavia.
+`slovenia.csv` holds the 27 cells of Table 18.1, the 2,074 responses to a late-1990 Slovenian opinion poll analyzed by Donald Rubin, Hal Stern, and Vasja Vehovar. Voters were about to decide whether Slovenia should become independent of Yugoslavia.
 
 ## Data augmentation for the Slovenian plebiscite poll
 
-Under the rules of the December 1990 Slovenian plebiscite, staying home counted the same as voting against independence: independence required a majority of the entire electorate, not merely of turnout. The quantity of interest is therefore $\alpha$, the population share who would both attend the plebiscite and vote Yes on independence, while `"Don't know"` survey answers act as missing values on binary outcomes that election day would force to Yes or No.
+In the December 1990 plebiscite, independence needed a majority of the whole electorate, so staying home counted as a No. The quantity of interest, $\alpha$, is the share who would both attend and vote Yes, and each `"Don't know"` answer is a missing Yes or No.
 
 ### Exercise 1
 
-Start a new chunk that reads `data/slovenia.csv` into a tibble named `slovenia`, keeping the message about column types out of the rendered page, and prints `slovenia`. Render.
+Start a new chunk that reads `data/slovenia.csv` into `slovenia`, without the message about column types, and prints it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -141,7 +141,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: data-augmentation-for-the-slovenian-plebiscite-poll-1
 #| echo: false
 learnr2::question(
-  "Start a new chunk that reads data/slovenia.csv into a tibble named slovenia, keeping the message about column types out of the rendered page, and prints slovenia. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that reads data/slovenia.csv into slovenia, without the message about column types, and prints it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -159,11 +159,11 @@ slovenia
 
 ###
 
-Pollsters asked three questions: whether the respondent favored secession, planned to attend the plebiscite, and favored independence, each recorded as `"Yes"`, `"No"`, or `"Don't know"`. Only `attendance` and `independence` define the estimand $\alpha$, yet `secession` was included because views on secession help predict how undecided respondents will vote.
+Each respondent answered three questions, on `secession`, `attendance`, and `independence`, with Yes, No, or `"Don't know"`. Only `attendance` and `independence` define $\alpha$, but `secession` helps predict how undecided respondents will vote.
 
 ### Exercise 2
 
-In that chunk, replace the printing with a summary grouped by `dk_questions`, the number of `"Don't know"` answers in each row (from 0 to 3): the count of table cells, the total `respondents` in those cells, and `share`, the proportion of all 2,074 respondents rounded to 3 decimal places. Render.
+Replace the printing with a summary by the number of `"Don't know"` answers in each row, from 0 to 3: the number of cells, the respondents in them, and their share of all 2,074 respondents. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -171,7 +171,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: data-augmentation-for-the-slovenian-plebiscite-poll-2
 #| echo: false
 learnr2::question(
-  "In that chunk, replace the printing with a summary grouped by dk_questions, the number of \"Don't know\" answers in each row (from 0 to 3): the count of table cells, the total respondents in those cells, and share, the proportion of all 2,074 respondents rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the printing with a summary by the number of \"Don't know\" answers in each row, from 0 to 3: the number of cells, the respondents in them, and their share of all 2,074 respondents. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -196,11 +196,11 @@ slovenia |>
 
 ###
 
-Only 1,454 respondents (0.701 of the poll) answered all three questions, while 620 respondents (0.299, nearly a third) said `"Don't know"` at least once, including 96 who answered `"Don't know"` to all three. In the chapter's terminology, the 96 represent unit-like nonresponse across all three items, while the 323 and 201 represent item nonresponse that narrows each respondent to two or four of the eight complete Yes/No cells.
+Only 1,454 respondents, 70.1% of the poll, answered all three questions. Another 96 said `"Don't know"` to all three, while the rest left only some questions unanswered.
 
 ### Exercise 3
 
-Replace that summary with a four-row tibble comparing four crude point estimates of $\alpha$, rounded to 3 decimal places: `complete_cases` (dropping any row with `"Don't know"` on any of the three questions), `available_cases` (dropping rows with `"Don't know"` on `attendance` or `independence`), `all_dk_no` (treating every `"Don't know"` on `attendance` or `independence` as `"No"`), and `all_dk_yes` (treating every `"Don't know"` on `attendance` or `independence` as `"Yes"`). Render.
+Replace that summary with four crude estimates of `alpha`: from complete cases, from available cases on `attendance` and `independence`, and with every `"Don't know"` on those two questions counted first as No and then as Yes. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -208,7 +208,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: data-augmentation-for-the-slovenian-plebiscite-poll-3
 #| echo: false
 learnr2::question(
-  "Replace that summary with a four-row tibble comparing four crude point estimates of alpha, rounded to 3 decimal places: complete_cases (dropping any row with \"Don't know\" on any of the three questions), available_cases (dropping rows with \"Don't know\" on attendance or independence), all_dk_no (treating every \"Don't know\" on attendance or independence as \"No\"), and all_dk_yes (treating every \"Don't know\" on attendance or independence as \"Yes\"). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace that summary with four crude estimates of alpha: from complete cases, from available cases on attendance and independence, and with every \"Don't know\" on those two questions counted first as No and then as Yes. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -238,11 +238,11 @@ slovenia |>
 
 ###
 
-Look closely at those four numbers: both `complete_cases` (0.928) and `available_cases` (0.929) sit *above* `all_dk_yes` (0.905), the deterministic ceiling if every single `"Don't know"` answer became a Yes vote! That happens because 86 of the 196 respondents who explicitly said `"No"` to `attendance` or `independence` also said `"Don't know"` to another question, so deleting incomplete rows selectively throws away opponents.
+Complete cases give 0.928 and available cases 0.929, both above 0.905, the ceiling if every `"Don't know"` became a Yes. Deleting incomplete rows threw away opponents, because many who said No to one question said `"Don't know"` to another.
 
 ### Exercise 4
 
-To see why `secession` helps impute missing plebiscite answers, replace the crude-estimates code with a summary of the rows where `secession` is `"Yes"` or `"No"`. For each value of `secession`, compute `complete_n` (respondents who answered both `attendance` and `independence`), `yes_yes_rate` (the share of those `complete_n` who answered `"Yes"` to both, rounded to 3 decimal places), and `partial_n` (respondents with `"Don't know"` on `attendance` or `independence`). Render.
+Replace the code with a summary of the rows that answered `secession` Yes or No. For each answer, show the respondents who answered both plebiscite questions, the share of them who said Yes to both, and the respondents with a `"Don't know"` on either. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -250,7 +250,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: data-augmentation-for-the-slovenian-plebiscite-poll-4
 #| echo: false
 learnr2::question(
-  "To see why secession helps impute missing plebiscite answers, replace the crude-estimates code with a summary of the rows where secession is \"Yes\" or \"No\". For each value of secession, compute complete_n (respondents who answered both attendance and independence), yes_yes_rate (the share of those complete_n who answered \"Yes\" to both, rounded to 3 decimal places), and partial_n (respondents with \"Don't know\" on attendance or independence). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code with a summary of the rows that answered secession Yes or No. For each answer, show the respondents who answered both plebiscite questions, the share of them who said Yes to both, and the respondents with a \"Don't know\" on either. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -275,19 +275,44 @@ slovenia |>
 
 ###
 
-Among decided respondents who favor secession, 98.7% (1,191 of 1,207) plan to attend and vote Yes, compared with 64.0% (158 of 247) among opponents of secession, and 268 respondents with missing plebiscite items gave a clear Yes or No on `secession`. Under the chapter's *missing at random* (MAR) assumption, $p(I \mid y_{\text{obs}}, y_{\text{mis}}, \phi) = p(I \mid y_{\text{obs}}, \phi)$, conditioning on auxiliary predictors like `secession` makes ignorability far more realistic than treating missingness as completely random.
+Among decided supporters of secession, 98.7% plan to attend and vote Yes, against 64.0% of its opponents. Under *missing at random* (MAR), whether an answer is missing depends only on answers we observed, such as `secession`, and not on the missing answer itself.
 
 ### Exercise 5
 
-Before using `secession`, fit a two-question MAR multinomial model that collapses `slovenia` to the 9 combinations of `attendance` and `independence` and estimates the 4 complete `(attendance, independence)` cell probabilities $\omega$ under a $\text{Dirichlet}(0.2, 0.2, 0.2, 0.2)$ prior. Starting from equal probabilities of $1/4$, run 100 iterations of the EM algorithm: the E-step splits each row's count across compatible Yes/No cells proportional to $\omega$, and the M-step updates $\omega_j = (\hat{n}_j + 0.2) / (2074 + 0.8)$. Print the 4 cells with `expected_n` (rounded to 1 decimal place) and `omega` (rounded to 3 decimal places). Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, what does missing at random mean?
 
 ```{r}
 #| label: data-augmentation-for-the-slovenian-plebiscite-poll-5
 #| echo: false
 learnr2::question(
-  "Before using secession, fit a two-question MAR multinomial model that collapses slovenia to the 9 combinations of attendance and independence and estimates the 4 complete (attendance, independence) cell probabilities omega under a Dirichlet(0.2, 0.2, 0.2, 0.2) prior. Starting from equal probabilities of 1/4, run 100 iterations of the EM algorithm: the E-step splits each row's count across compatible Yes/No cells proportional to omega, and the M-step updates omega_j = (n_hat_j + 0.2) / (2074 + 0.8). Print the 4 cells with expected_n (rounded to 1 decimal place) and omega (rounded to 3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, what does missing at random mean?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Missing at random means that whether an answer is missing depends only on things we observed, not on the missing answer itself. Here, conditioning on `secession` makes that assumption more believable.
+
+###
+
+When data are missing at random, and the parameters of the missingness are separate from those of the data model, the missingness can be ignored. The chapter calls this *ignorability*.
+
+### Exercise 6
+
+Before using `secession`, collapse `slovenia` to `attendance` and `independence`. Estimate the four Yes/No cell probabilities with 100 iterations of the EM algorithm, starting from equal probabilities, with a Dirichlet prior of 0.2 per cell. Print each cell's expected count and probability. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: data-augmentation-for-the-slovenian-plebiscite-poll-6
+#| echo: false
+learnr2::question(
+  "Before using secession, collapse slovenia to attendance and independence. Estimate the four Yes/No cell probabilities with 100 iterations of the EM algorithm, starting from equal probabilities, with a Dirichlet prior of 0.2 per cell. Print each cell's expected count and probability. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -296,7 +321,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: data-augmentation-for-the-slovenian-plebiscite-poll-5-answer
+#| label: data-augmentation-for-the-slovenian-plebiscite-poll-6-answer
 #| echo: true
 slovenia <- read_csv("data/slovenia.csv", show_col_types = FALSE)
 
@@ -323,19 +348,19 @@ cells_2q |>
 
 ###
 
-Respecting partial classifications pulls the posterior mode of $\alpha$ down from the 0.929 available-case figure to 0.892 (1,850.0 expected Yes-Yes voters), because rows with `"No"` on one question and `"Don't know"` on the other are confined to non-Yes-Yes cells. Still, this two-question model pools the 109 undecided voters who did not answer `secession` with the 107 undecided attenders who explicitly favored secession.
+Respecting the partial answers pulls the estimate of $\alpha$ down from 0.929 to 0.892. A row with No on one question and `"Don't know"` on the other can only be imputed into cells that are not Yes-Yes.
 
-### Exercise 6
+### Exercise 7
 
-Replace the two-question EM code with Section 18.6's three-question MAR EM algorithm across all 8 complete `(secession, attendance, independence)` cells under a $\text{Dirichlet}(0.1)$ prior on all 8 cells (which gives a proper posterior despite the observed zero count in `(Yes, No, No)`). Run 100 iterations from $1/8$, updating $\omega_j = (\hat{n}_j + 0.1) / (2074 + 0.8)$, and print the 8 cells with `expected_n` (1 decimal place) and `omega` (3 decimal places). Render.
+Change the code to use all three questions: eight Yes/No cells, a Dirichlet prior of 0.1 per cell, and 100 EM iterations from equal probabilities. Print each cell's expected count and probability. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: data-augmentation-for-the-slovenian-plebiscite-poll-6
+#| label: data-augmentation-for-the-slovenian-plebiscite-poll-7
 #| echo: false
 learnr2::question(
-  "Replace the two-question EM code with Section 18.6's three-question MAR EM algorithm across all 8 complete (secession, attendance, independence) cells under a Dirichlet(0.1) prior on all 8 cells (which gives a proper posterior despite the observed zero count in (Yes, No, No)). Run 100 iterations from 1/8, updating omega_j = (n_hat_j + 0.1) / (2074 + 0.8), and print the 8 cells with expected_n (1 decimal place) and omega (3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Change the code to use all three questions: eight Yes/No cells, a Dirichlet prior of 0.1 per cell, and 100 EM iterations from equal probabilities. Print each cell's expected count and probability. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -344,7 +369,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: data-augmentation-for-the-slovenian-plebiscite-poll-6-answer
+#| label: data-augmentation-for-the-slovenian-plebiscite-poll-7-answer
 #| echo: true
 slovenia <- read_csv("data/slovenia.csv", show_col_types = FALSE)
 
@@ -372,19 +397,19 @@ cells_3q |>
 
 ###
 
-Summing the two cells with `attendance == "Yes"` and `independence == "Yes"` gives $\hat{\alpha} = 0.761 + 0.121 = 0.882$, a full percentage point below the two-question mode of 0.892 because anti-secession `"Don't know"` respondents are now allocated at the much higher anti-secession No rate. On plebiscite day in December 1990, 88.5% of eligible Slovenian voters attended and voted Yes.
+Summing the two cells that attend and vote Yes gives $\hat{\alpha} = 0.882$. On plebiscite day, 88.5% of eligible voters attended and voted Yes.
 
-### Exercise 7
+### Exercise 8
 
-Delete the EM code so that the chunk only reads `data/slovenia.csv` into `slovenia`. Start a new chunk and set the seed to 1. Implement Section 18.6's three-question MAR data-augmentation Gibbs sampler for 1,200 iterations, discarding the first 200 as burn-in to keep 1,000 draws: in each iteration, allocate each partially classified row's count across compatible cells from a multinomial distribution proportional to $\omega$, add the fully observed cell counts, draw 8 independent gamma variates with shape $n_j + 0.1$ and rate 1, and divide by their sum to get the new Dirichlet draw of $\omega$. Summarize the 1,000 draws of $\alpha$ with the median and central 50% and 95% intervals, rounded to 3 decimal places. Render.
+Delete the EM code, so that the chunk only reads the data. Start a new chunk with a data-augmentation Gibbs sampler for the three-question model: set the seed to 1, run 1,200 iterations, and keep the last 1,000. Summarize the draws of `alpha` with the median and central 50% and 95% intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: data-augmentation-for-the-slovenian-plebiscite-poll-7
+#| label: data-augmentation-for-the-slovenian-plebiscite-poll-8
 #| echo: false
 learnr2::question(
-  "Delete the EM code so that the chunk only reads data/slovenia.csv into slovenia. Start a new chunk and set the seed to 1. Implement Section 18.6's three-question MAR data-augmentation Gibbs sampler for 1,200 iterations, discarding the first 200 as burn-in to keep 1,000 draws: in each iteration, allocate each partially classified row's count across compatible cells from a multinomial distribution proportional to omega, add the fully observed cell counts, draw 8 independent gamma variates with shape n_j + 0.1 and rate 1, and divide by their sum to get the new Dirichlet draw of omega. Summarize the 1,000 draws of alpha with the median and central 50% and 95% intervals, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the EM code, so that the chunk only reads the data. Start a new chunk with a data-augmentation Gibbs sampler for the three-question model: set the seed to 1, run 1,200 iterations, and keep the last 1,000. Summarize the draws of alpha with the median and central 50% and 95% intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -393,7 +418,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: data-augmentation-for-the-slovenian-plebiscite-poll-7-answer
+#| label: data-augmentation-for-the-slovenian-plebiscite-poll-8-answer
 #| echo: true
 set.seed(1)
 cells_3q <- expand_grid(secession = c("Yes", "No"),
@@ -432,19 +457,19 @@ tibble(alpha = alpha_3q) |>
 
 ###
 
-Data augmentation replaces EM's deterministic E-step and M-step with random draws, turning an awkward incomplete-data likelihood into conjugate multinomial and Dirichlet steps. Treating the 2,074 respondents as a simple random sample gives median 0.882 and a central 95% interval of [0.866, 0.898], which the book widens slightly to [0.859, 0.904] to approximate the poll's clustered design.
+Data augmentation replaces EM's two steps with random draws: impute the missing answers, then draw the cell probabilities from a Dirichlet. The median of $\alpha$ is 0.882, with a 95% interval from 0.866 to 0.898.
 
-### Exercise 8
+### Exercise 9
 
-In the same chunk, add the two-question MAR data-augmentation sampler (collapsing over `secession` with prior concentration 0.2 per cell, 1,200 iterations, 200 burn-in, resetting the seed to 1 right before the two-question loop) and print a two-row comparison of `Two-question MAR` and `Three-question MAR` showing the posterior `median`, `lower_95`, and `upper_95` rounded to 3 decimal places. Render.
+In the same chunk, add the two-question sampler, with a prior of 0.2 per cell and the seed reset to 1 just before its loop. Compare the two models' medians and 95% intervals. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: data-augmentation-for-the-slovenian-plebiscite-poll-8
+#| label: data-augmentation-for-the-slovenian-plebiscite-poll-9
 #| echo: false
 learnr2::question(
-  "In the same chunk, add the two-question MAR data-augmentation sampler (collapsing over secession with prior concentration 0.2 per cell, 1,200 iterations, 200 burn-in, resetting the seed to 1 right before the two-question loop) and print a two-row comparison of Two-question MAR and Three-question MAR showing the posterior median, lower_95, and upper_95 rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In the same chunk, add the two-question sampler, with a prior of 0.2 per cell and the seed reset to 1 just before its loop. Compare the two models' medians and 95% intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -453,7 +478,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: data-augmentation-for-the-slovenian-plebiscite-poll-8-answer
+#| label: data-augmentation-for-the-slovenian-plebiscite-poll-9-answer
 #| echo: true
 set.seed(1)
 cells_3q <- expand_grid(secession = c("Yes", "No"),
@@ -519,19 +544,19 @@ bind_rows(`Two-question MAR` = tibble(alpha = alpha_2q),
 
 ###
 
-Conditioning on `secession` shifts the posterior median from 0.892 [0.878, 0.906] down to 0.882 [0.866, 0.898], centering the interval almost directly on the 0.885 plebiscite outcome. Both intervals remain far below the 0.928 complete-case estimate, which lies outside even the two-question 95% interval by more than 2 percentage points.
+Conditioning on `secession` moves the median from 0.892 to 0.882, close to the actual result of 0.885. Both intervals sit far below the complete-case estimate.
 
-### Exercise 9
+### Exercise 10
 
-Both models above assume MAR, meaning a `"Don't know"` respondent has the same conditional odds of attending and voting Yes as a decided respondent with the same other answers. Replace the two-question comparison with a nonignorable (MNAR) sensitivity analysis on the three-question sampler (setting the seed to 1 once before running 1,200 iterations and 200 burn-in per value): for each odds multiplier $\phi \in \{1, 0.5, 0.25, 0.1\}$, multiply a cell's allocation weight by $\phi$ for each `"Don't know"` on `attendance` or `independence` that the cell imputes as `"Yes"`. Save the 4,000 draws in `mnar_draws` and print `median`, `lower_95`, and `upper_95` by `phi`, rounded to 3 decimal places. Render.
+Replace the comparison with a sensitivity analysis on the three-question sampler. Give undecided respondents `phi` times the odds of a Yes on each missing answer, for `phi` of 1, 0.5, 0.25, and 0.1. Set the seed to 1 once, save the draws as `mnar_draws`, and summarize them by `phi`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: data-augmentation-for-the-slovenian-plebiscite-poll-9
+#| label: data-augmentation-for-the-slovenian-plebiscite-poll-10
 #| echo: false
 learnr2::question(
-  "Both models above assume MAR, meaning a \"Don't know\" respondent has the same conditional odds of attending and voting Yes as a decided respondent with the same other answers. Replace the two-question comparison with a nonignorable (MNAR) sensitivity analysis on the three-question sampler (setting the seed to 1 once before running 1,200 iterations and 200 burn-in per value): for each odds multiplier phi in {1, 0.5, 0.25, 0.1}, multiply a cell's allocation weight by phi for each \"Don't know\" on attendance or independence that the cell imputes as \"Yes\". Save the 4,000 draws in mnar_draws and print median, lower_95, and upper_95 by phi, rounded to 3 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the comparison with a sensitivity analysis on the three-question sampler. Give undecided respondents phi times the odds of a Yes on each missing answer, for phi of 1, 0.5, 0.25, and 0.1. Set the seed to 1 once, save the draws as mnar_draws, and summarize them by phi. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -540,7 +565,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: data-augmentation-for-the-slovenian-plebiscite-poll-9-answer
+#| label: data-augmentation-for-the-slovenian-plebiscite-poll-10-answer
 #| echo: true
 cells_3q <- expand_grid(secession = c("Yes", "No"),
                         attendance = c("Yes", "No"),
@@ -586,19 +611,19 @@ mnar_draws |>
 
 ###
 
-At any single value of $\phi$, posterior sampling uncertainty spans only 3 to 4 percentage points, such as [0.866, 0.898] at $\phi = 1$ (MAR). Lowering $\phi$ from 1 to 0.1, where undecided respondents have one-tenth the conditional odds of a Yes on missing plebiscite items, pulls the median down 9.5 percentage points from 0.882 to 0.787 [0.767, 0.807], showing why Section 18.2 recommends pairing an ignorable baseline with nonignorable sensitivity checks.
+Lowering `phi` to 0.1 moves the median from 0.882 to 0.787, far more than the width of any one interval. The data cannot test this assumption, so the chapter pairs an ignorable model with sensitivity checks like this one.
 
-### Exercise 10
+### Exercise 11
 
-Replace the summary table at the bottom of the chunk with a plot of overlaid, partly transparent posterior density curves of `alpha` for each value of `phi` (treated as a categorical variable), adding a solid vertical line at `0.885` (the actual plebiscite result) and a dashed vertical line at `0.928` (complete-case deletion). Render.
+Replace the summary at the bottom of the chunk with overlaid density curves of `alpha`, one for each value of `phi`, with a solid line at the actual result, 0.885, and a dashed line at the complete-case 0.928. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: data-augmentation-for-the-slovenian-plebiscite-poll-10
+#| label: data-augmentation-for-the-slovenian-plebiscite-poll-11
 #| echo: false
 learnr2::question(
-  "Replace the summary table at the bottom of the chunk with a plot of overlaid, partly transparent posterior density curves of alpha for each value of phi (treated as a categorical variable), adding a solid vertical line at 0.885 (the actual plebiscite result) and a dashed vertical line at 0.928 (complete-case deletion). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the summary at the bottom of the chunk with overlaid density curves of alpha, one for each value of phi, with a solid line at the actual result, 0.885, and a dashed line at the complete-case 0.928. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -609,7 +634,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: data-augmentation-for-the-slovenian-plebiscite-poll-10-answer
+#| label: data-augmentation-for-the-slovenian-plebiscite-poll-11-answer
 #| echo: true
 #| fig-alt: "Density plot of posterior draws of alpha from about 0.76 to 0.93, with four narrow mounds for phi equal to 0.1, 0.25, 0.5, and 1, a solid vertical line at 0.885, and a dashed vertical line at 0.928. The phi = 1 mound centers right on the 0.885 line, smaller values of phi shift the mounds steadily leftward down to 0.79, and every mound sits well below the dashed line at 0.928."
 cells_3q <- expand_grid(secession = c("Yes", "No"),
@@ -656,19 +681,19 @@ mnar_draws |>
 
 ###
 
-All four posteriors still sit far above the 50% threshold needed for Slovenian independence to pass, yet almost none of their distributions overlap one another. Meanwhile, the complete-case estimate at 0.928 stands off on the far right, separated from every posterior curve because deleting `"Don't know"` rows threw away 86 explicit opponents.
+Every curve sits far above the 50% that independence needed, yet the curves barely overlap. The complete-case estimate stands apart on the right, beyond every curve.
 
-### Exercise 11
+### Exercise 12
 
-Improve the plot. Format the x-axis as percentages, remove the y-axis label, text, and ticks (since density height is not directly interpretable), give readable legend labels for the four MNAR/MAR odds multipliers, annotate the vertical lines for the actual plebiscite outcome (88.5%) and complete-case deletion (92.8%), apply a minimal theme, and add a Title Case title, a subtitle stating the main finding, an x-axis label, and a source caption. Render.
+Improve the plot. Show percentages on the x-axis, hide the density scale, give the legend readable labels, and label the two lines. Add a title, a subtitle that states the main finding, an x-axis label, and a caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: data-augmentation-for-the-slovenian-plebiscite-poll-11
+#| label: data-augmentation-for-the-slovenian-plebiscite-poll-12
 #| echo: false
 learnr2::question(
-  "Improve the plot. Format the x-axis as percentages, remove the y-axis label, text, and ticks (since density height is not directly interpretable), give readable legend labels for the four MNAR/MAR odds multipliers, annotate the vertical lines for the actual plebiscite outcome (88.5%) and complete-case deletion (92.8%), apply a minimal theme, and add a Title Case title, a subtitle stating the main finding, an x-axis label, and a source caption. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Show percentages on the x-axis, hide the density scale, give the legend readable labels, and label the two lines. Add a title, a subtitle that states the main finding, an x-axis label, and a caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -679,7 +704,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: data-augmentation-for-the-slovenian-plebiscite-poll-11-answer
+#| label: data-augmentation-for-the-slovenian-plebiscite-poll-12-answer
 #| echo: true
 #| fig-alt: "Density plot of the expected percentage of electorate attending and voting Yes, from 75% to 94%, across four missing-data models from 0.1x Yes odds up to 1.0x Yes odds (MAR), with labeled vertical lines at the 88.5% actual vote and 92.8% complete-case estimate. Three-question MAR centers at 88.2% beside the 88.5% result, nonignorable tilts shift the posterior down to 78.7%, and complete-case deletion overestimates at 92.8%."
 cells_3q <- expand_grid(secession = c("Yes", "No"),
@@ -749,9 +774,34 @@ mnar_draws |>
 
 ###
 
-Because 29.9% of respondents left at least one answer as `"Don't know"`, assumptions about *why* those answers are missing move the posterior nearly three times as much as random sampling error does. Conditioning on `secession` under MAR got within 0.3 percentage points of the historic 88.5% vote, whereas complete-case deletion missed by 4.3 percentage points and exceeded the 90.5% deterministic ceiling.
+Because 29.9% of respondents said `"Don't know"` at least once, assumptions about why answers are missing move the posterior nearly three times as far as sampling error does. MAR with `secession` came within 0.3 percentage points of the 88.5% vote.
 
-### Exercise 12
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: data-augmentation-for-the-slovenian-plebiscite-poll-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows the posterior of the share of the electorate attending and voting Yes, under four assumptions about the undecided. The MAR curve sits beside the actual 88.5% vote, lower Yes odds shift the curves down to 78.7%, and complete-case deletion overestimates at 92.8%.
+
+###
+
+Our intervals treat the poll as a simple random sample. The book widens the 95% interval slightly, to 0.859 to 0.904, to allow for the poll's clustered design.
+
+### Exercise 14
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -762,7 +812,7 @@ Analyze Slovenian plebiscite missing data
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: data-augmentation-for-the-slovenian-plebiscite-poll-12
+#| label: data-augmentation-for-the-slovenian-plebiscite-poll-14
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Analyze Slovenian plebiscite missing data In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -781,11 +831,11 @@ learnr2::question(
 
 ###
 
-In the Slovenian poll we kept all 1,000 posterior draws from our own joint model, which is the first workflow described in Section 18.2. When a statistical agency or survey team prepares data for outside analysts, it instead releases $M$ completed datasets—*multiple imputations*—and downstream analysts combine their complete-data estimates with Rubin's rules.
+We kept 1,000 draws from our own joint model of the poll. A survey team preparing data for outside analysts instead releases several completed datasets, *multiple imputations*, which the analysts combine with Rubin's rules.
 
 ## Multiple imputation and Rubin's rules on New York municipalities
 
-Filling in each missing value with a single regression prediction and analyzing the completed table as if nothing had been missing seems tempting, because the conditional mean corrects bias when missingness depends on observed predictors. Using all 804 New York State municipalities from the 1960 census, where the true complete-data mean is known, we can test directly what single imputation and $M = 10$ Bayesian multiple imputations do to standard errors and 95% interval coverage.
+Filling each missing value with one regression prediction seems tempting, because it corrects the bias when missingness depends on observed predictors. With all 804 New York municipalities from the 1960 census, the true mean is known, so we can test what single and multiple imputation do to interval coverage.
 
 ### Exercise 1
 
@@ -816,11 +866,11 @@ slovenia.csv
 
 ###
 
-`newyork.csv` comes from `newyork.asc` on the book's data page and lists the 1960 census population of all 804 cities, boroughs, and towns in New York State alongside `code`, which records membership in two random survey samples studied by Donald Rubin in 1983. Having all 804 municipalities lets us compare missing-data intervals against the exact census truth.
+`newyork.csv` comes from `newyork.asc` on the book's data page and lists the 1960 census population of all 804 cities, boroughs, and towns in New York State. Its `code` column records membership in two random samples that Donald Rubin studied in 1983.
 
 ### Exercise 2
 
-Start a new chunk that reads `data/newyork.csv` into a tibble named `newyork`, keeping the message about column types out of the rendered page, and prints `newyork`. Render.
+Start a new chunk that reads `data/newyork.csv` into `newyork`, without the message about column types, and prints it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -828,7 +878,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: multiple-imputation-and-rubins-rules-on-new-york-municipalities-2
 #| echo: false
 learnr2::question(
-  "Start a new chunk that reads data/newyork.csv into a tibble named newyork, keeping the message about column types out of the rendered page, and prints newyork. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Start a new chunk that reads data/newyork.csv into newyork, without the message about column types, and prints it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -846,11 +896,11 @@ newyork
 
 ###
 
-The top rows are New York City's boroughs and upstate cities, starting with Brooklyn at 2,627,319 residents, while the smallest rural town in the file has just 19 residents, and all 804 sum to 13,776,643 people. Because municipality populations span five orders of magnitude, Section 18.3's normal missing-data models operate naturally on `log(population)`.
+Populations run from 2,627,319 in Brooklyn down to 19 in the smallest town. The chapter's normal models therefore work on the log of `population`.
 
 ### Exercise 3
 
-In that chunk, replace the printing with a two-row summary comparing `All 804` municipalities against `Sampled (code > 100)` (the municipalities selected into at least one of the file's two random samples): compute `n`, `mean_pop` (rounded to the nearest integer), `mean_log` (the mean natural log of `population`), `sd_log` (the standard deviation of natural log `population`), and `se_log` ($s / \sqrt{n}$), with the last three rounded to 2 decimal places. Render.
+Replace the printing with a comparison of all 804 municipalities and the sampled ones, with a `code` above 100: the count, the mean population, and the mean, SD, and standard error of log population. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -858,7 +908,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: multiple-imputation-and-rubins-rules-on-new-york-municipalities-3
 #| echo: false
 learnr2::question(
-  "In that chunk, replace the printing with a two-row summary comparing All 804 municipalities against Sampled (code > 100) (the municipalities selected into at least one of the file's two random samples): compute n, mean_pop (rounded to the nearest integer), mean_log (the mean natural log of population), sd_log (the standard deviation of natural log population), and se_log (s divided by the square root of n), with the last three rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the printing with a comparison of all 804 municipalities and the sampled ones, with a code above 100: the count, the mean population, and the mean, SD, and standard error of log population. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -884,11 +934,11 @@ bind_rows(`All 804` = newyork,
 
 ###
 
-Across all 804 municipalities, `log(population)` has true mean 7.69 and standard deviation 1.47, while the 152 randomly sampled municipalities (`code > 100`) give 7.77 with standard error 0.13. Because those 152 towns were drawn without regard to size, the unselected 652 are *missing completely at random* (MCAR), $p(I \mid y, \phi) = p(I \mid \phi)$, which is the rare case where complete-case estimation is unbiased.
+Log population has a true mean of 7.69, and the 152 sampled municipalities give 7.77. They were drawn without regard to size, so the rest are *missing completely at random* (MCAR), the rare case where complete cases are unbiased.
 
 ### Exercise 4
 
-Real municipal surveys rarely enjoy MCAR response: larger cities have full-time clerks who return questionnaires far more often than tiny rural towns do. Replace the summary with code that sets the seed to 1 and creates `ny_mar` from `newyork` with `y_true` as the natural log of `population`, an always-observed baseline log-size proxy `x` equal to `y_true` plus normal noise with mean 0 and standard deviation 0.8, a logical MAR response indicator `observed` drawn as Bernoulli with logistic probability $1 / (1 + \exp(-0.8(x - 8.3)))$, and `y_obs` equal to `y_true` when `observed` is true and missing otherwise. Summarize `ny_mar` by `observed` with `n`, `mean_x`, and `mean_y_true` (rounded to 2 decimal places). Render.
+Simulate nonresponse in which large places respond more often. Set the seed to 1 and create `ny_mar`, with `y_true`, the log of `population`, and `x`, `y_true` plus normal noise with SD 0.8. Each place responds with logistic probability 0.8 times (`x` - 8.3), and `y_obs` is `y_true` for respondents only. Summarize by response. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -896,7 +946,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: multiple-imputation-and-rubins-rules-on-new-york-municipalities-4
 #| echo: false
 learnr2::question(
-  "Real municipal surveys rarely enjoy MCAR response: larger cities have full-time clerks who return questionnaires far more often than tiny rural towns do. Replace the summary with code that sets the seed to 1 and creates ny_mar from newyork with y_true as the natural log of population, an always-observed baseline log-size proxy x equal to y_true plus normal noise with mean 0 and standard deviation 0.8, a logical MAR response indicator observed drawn as Bernoulli with logistic probability 1 / (1 + exp(-0.8 * (x - 8.3))), and y_obs equal to y_true when observed is true and missing otherwise. Summarize ny_mar by observed with n, mean_x, and mean_y_true (rounded to 2 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Simulate nonresponse in which large places respond more often. Set the seed to 1 and create ny_mar, with y_true, the log of population, and x, y_true plus normal noise with SD 0.8. Each place responds with logistic probability 0.8 times (x - 8.3), and y_obs is y_true for respondents only. Summarize by response. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -925,11 +975,11 @@ ny_mar |>
 
 ###
 
-Only 320 of the 804 municipalities respond, and their true mean log-population is 8.50 compared with 7.16 among the 484 nonrespondents. Because `x` is observed for all 804 municipalities and `y_obs` is always missing or present inside a monotone two-block pattern (`x` fully observed, `y_obs` partially observed), Section 18.3's regression factorization draws directly from the observed-data posterior without iterative MCMC.
+Only 320 of the 804 places respond, and their true mean log population is 8.50, against 7.16 for the rest. Because `x` is always observed, a regression on `x` gives the observed-data posterior directly, without MCMC.
 
 ### Exercise 5
 
-Replace that summary at the bottom of the chunk with a two-row comparison of `Complete cases` (using only the 320 observed `y_obs` values) and `Single imputation` (fitting a linear regression of `y_obs` on `x` among respondents, filling missing rows with deterministic fitted values $\hat{\beta}_0 + \hat{\beta}_1 x_i$, and treating all 804 values as observed): compute `n`, `estimate`, `se`, `lower_95`, and `upper_95` (95% $t$ intervals with $n - 1$ degrees of freedom), rounded to 2 decimal places. Render.
+Replace the summary with two estimates of mean log population, each with its standard error and 95% interval. One uses complete cases. The other fills each missing value with its fitted value from a regression of `y_obs` on `x` and treats all 804 as observed. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -937,7 +987,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: multiple-imputation-and-rubins-rules-on-new-york-municipalities-5
 #| echo: false
 learnr2::question(
-  "Replace that summary at the bottom of the chunk with a two-row comparison of Complete cases (using only the 320 observed y_obs values) and Single imputation (fitting a linear regression of y_obs on x among respondents, filling missing rows with deterministic fitted values beta_hat_0 + beta_hat_1 * x_i, and treating all 804 values as observed): compute n, estimate, se, lower_95, and upper_95 (95% t intervals with n - 1 degrees of freedom), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the summary with two estimates of mean log population, each with its standard error and 95% interval. One uses complete cases. The other fills each missing value with its fitted value from a regression of y_obs on x and treats all 804 as observed. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -976,11 +1026,11 @@ tibble(
 
 ###
 
-Complete-case estimation lands at 8.50 [8.32, 8.68], missing the true 804-municipality mean of 7.69 by nine standard errors because smaller towns went missing. Deterministic regression imputation pulls the point estimate down to 7.60, but pretends we observed 804 genuine data points with standard error 0.05, producing a narrow interval [7.50, 7.70] that barely grazes 7.69.
+Complete cases give 8.50, nine standard errors above the true 7.69, because small towns went missing. Single imputation fixes the estimate but claims a standard error of 0.05, as if all 804 values had been observed.
 
 ### Exercise 6
 
-To see what deterministic regression imputation did to the 484 missing towns, replace the comparison table with a three-row tibble comparing the 484 nonrespondent rows across `True missing towns` (`y_true`), `Deterministic imputation` (`y_det`), and `Stochastic Bayesian draw` (reset the seed to 1 after `ny_mar`, draw $\sigma^2 \sim \text{RSS} / \chi^2_{n_{\text{obs}} - 2}$, draw $\beta \mid \sigma^2 \sim N(\hat{\beta}, \sigma^2 (X_{\text{obs}}^\top X_{\text{obs}})^{-1})$, and add $N(0, \sigma^2)$ noise to $X_{\text{mis}}\beta$). For each, report `mean_mis` and `resid_sd` (the residual standard deviation from regressing those 484 values on `x`), rounded to 2 decimal places. Render.
+Replace the table with a comparison, for the 484 missing towns, of their true values, the single imputations, and one random draw from the regression's posterior predictive, with the seed reset to 1 just before it. Show each one's mean and residual SD around `x`. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -988,7 +1038,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: multiple-imputation-and-rubins-rules-on-new-york-municipalities-6
 #| echo: false
 learnr2::question(
-  "To see what deterministic regression imputation did to the 484 missing towns, replace the comparison table with a three-row tibble comparing the 484 nonrespondent rows across True missing towns (y_true), Deterministic imputation (y_det), and Stochastic Bayesian draw (reset the seed to 1 after ny_mar, draw sigma^2 from RSS / chi^2_{n_obs - 2}, draw beta given sigma^2 from N(beta_hat, sigma^2 (X_obs' X_obs)^{-1}), and add N(0, sigma^2) noise to X_mis * beta). For each, report mean_mis and resid_sd (the residual standard deviation from regressing those 484 values on x), rounded to 2 decimal places. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the table with a comparison, for the 484 missing towns, of their true values, the single imputations, and one random draw from the regression's posterior predictive, with the seed reset to 1 just before it. Show each one's mean and residual SD around x. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1041,11 +1091,11 @@ tibble(
 
 ###
 
-The 484 truly missing municipalities scatter around `x` with a residual standard deviation of 0.68, whereas deterministic imputation collapses that conditional scatter to exactly 0.00 by placing every missing town right on the line. A single Bayesian posterior predictive draw restores the residual scatter (0.73), yet analyzing just one stochastic draw as observed data would still miss how uncertain the imputed values and regression line are.
+The true missing values scatter around the line with an SD of 0.68, but single imputation puts every town on the line. A random draw restores the scatter, yet one draw alone still ignores the uncertainty in the regression line.
 
 ### Exercise 7
 
-Replace the single stochastic draw with $M = 10$ proper Bayesian multiple imputations (resetting the seed to 1 before the 10-imputation loop): for each $m = 1, \dots, 10$, draw $\sigma^{2(m)}$, $\beta^{(m)} \mid \sigma^{2(m)}$, and $y_{\text{mis}}^{(m)}$ independently from the monotone normal regression posterior, form the completed 804-municipality vector, and record its complete-data mean `theta_hat` (rounded to 3 decimal places) and complete-data variance $W_m = s_m^2 / 804$ in `W` (rounded to 5 decimal places) in a 10-row tibble `mi_10`. Print `mi_10`. Render.
+Replace the single draw with 10 Bayesian multiple imputations, with the seed reset to 1 before the loop. For each completed dataset, record its mean, `theta_hat`, and the variance of that mean, `W`, in a tibble, `mi_10`. Print it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1053,7 +1103,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: multiple-imputation-and-rubins-rules-on-new-york-municipalities-7
 #| echo: false
 learnr2::question(
-  "Replace the single stochastic draw with M = 10 proper Bayesian multiple imputations (resetting the seed to 1 before the 10-imputation loop): for each m = 1, ..., 10, draw sigma^2(m), beta(m) | sigma^2(m), and y_mis(m) independently from the monotone normal regression posterior, form the completed 804-municipality vector, and record its complete-data mean theta_hat (rounded to 3 decimal places) and complete-data variance W_m = s_m^2 / 804 in W (rounded to 5 decimal places) in a 10-row tibble mi_10. Print mi_10. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the single draw with 10 Bayesian multiple imputations, with the seed reset to 1 before the loop. For each completed dataset, record its mean, theta_hat, and the variance of that mean, W, in a tibble, mi_10. Print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1102,11 +1152,11 @@ mi_10 |>
 
 ###
 
-Across the 10 completed datasets, `theta_hat` moves between 7.560 and 7.697 even though the same 320 observed municipalities sit inside every one of them. That spread across imputations directly captures both our uncertainty about $(\beta, \sigma^2)$ and the unobserved idiosyncratic variation of the 484 missing towns.
+Across the 10 completed datasets, `theta_hat` moves between 7.560 and 7.697, though all of them share the same 320 observed values. That spread measures our uncertainty about the missing towns.
 
 ### Exercise 8
 
-Combine the 10 unrounded rows of `mi_10` using Section 18.2's Rubin's rules: compute the combined estimate $\bar{\theta}_M = \frac{1}{M}\sum_{m=1}^M \hat{\theta}_m$ (`theta_bar`), the within-imputation variance $\bar{W}_M = \frac{1}{M}\sum_{m=1}^M W_m$ (`W_bar`), the between-imputation variance $B_M = \frac{1}{M - 1}\sum_{m=1}^M (\hat{\theta}_m - \bar{\theta}_M)^2$ (`B_M`), the total variance $T_M = \bar{W}_M + (1 + \frac{1}{M}) B_M$ (`T_M`), the combined standard error $\sqrt{T_M}$ (`se`), the Satterthwaite degrees of freedom $(M - 1)(1 + \bar{W}_M / ((1 + 1/M) B_M))^2$ (`df`), and the 95% $t$ interval (`lower_95` and `upper_95`). Round `theta_bar`, `se`, `lower_95`, and `upper_95` to 2 decimal places, the three variances to 4 decimal places, and `df` to 1 decimal place. Render.
+Combine the 10 rows of `mi_10` with Rubin's rules: the combined estimate, the within- and between-imputation variances, the total variance, its standard error, the degrees of freedom, and the 95% interval. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1114,7 +1164,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: multiple-imputation-and-rubins-rules-on-new-york-municipalities-8
 #| echo: false
 learnr2::question(
-  "Combine the 10 unrounded rows of mi_10 using Section 18.2's Rubin's rules: compute the combined estimate theta_bar, the within-imputation variance W_bar, the between-imputation variance B_M, the total variance T_M = W_bar + (1 + 1 / M) * B_M, the combined standard error se, the Satterthwaite degrees of freedom (M - 1) * (1 + W_bar / ((1 + 1 / M) * B_M))^2 in df, and the 95% t interval (lower_95 and upper_95). Round theta_bar, se, lower_95, and upper_95 to 2 decimal places, the three variances to 4 decimal places, and df to 1 decimal place. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Combine the 10 rows of mi_10 with Rubin's rules: the combined estimate, the within- and between-imputation variances, the total variance, its standard error, the degrees of freedom, and the 95% interval. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1175,11 +1225,11 @@ mi_10 |>
 
 ###
 
-Adding $(1 + 1/10) B_M = 1.1 \times 0.0019$ on top of $\bar{W}_M = 0.0032$ lifts the total variance to $T_M = 0.0053$, raising the standard error from single imputation's 0.05 to 0.07. The resulting 95% interval [7.47, 7.76] comfortably captures the true 804-municipality mean of 7.69, with the $(1 + 1/M)$ factor accounting for simulation noise from using a finite $M = 10$ imputations.
+Rubin's rules add the variance between imputations to the variance within them, raising the standard error from 0.05 to 0.07. The 95% interval now captures the true mean of 7.69.
 
 ### Exercise 9
 
-One dataset could be a fluke, so test all three methods across 200 repeated MAR surveys of New York's 804 municipalities. Delete the single-survey code so the chunk above only reads `newyork`. Start a new chunk and set the seed to 1. In each of 200 simulations (`sim_id` from 1 to 200), draw fresh baseline proxy `x` (true log-population plus normal noise with mean 0 and standard deviation 0.8) and Bernoulli MAR response `obs` with logistic probability $1 / (1 + \exp(-0.8(x - 8.3)))$, compute the 95% interval for `Complete Cases`, `Single Imputation`, and `Multiple Imputation` ($M = 10$ with Rubin's rules), save all 600 intervals in `sim_200`, and print each method's `mean_est` (2 decimal places), `mean_width` (2 decimal places), and `coverage` of the true 804-municipality mean log-population (3 decimal places). Render.
+Delete the single-survey code, so the chunk only reads `newyork`. Start a new chunk that sets the seed to 1 and repeats the survey 200 times, with fresh `x` and responses each time. Save the 95% intervals from complete cases, single imputation, and multiple imputation as `sim_200`, and show each method's mean estimate, mean width, and coverage. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -1187,7 +1237,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: multiple-imputation-and-rubins-rules-on-new-york-municipalities-9
 #| echo: false
 learnr2::question(
-  "One dataset could be a fluke, so test all three methods across 200 repeated MAR surveys of New York's 804 municipalities. Delete the single-survey code so the chunk above only reads newyork. Start a new chunk and set the seed to 1. In each of 200 simulations (sim_id from 1 to 200), draw fresh baseline proxy x (true log-population plus normal noise with mean 0 and standard deviation 0.8) and Bernoulli MAR response obs with logistic probability 1 / (1 + exp(-0.8 * (x - 8.3))), compute the 95% interval for Complete Cases, Single Imputation, and Multiple Imputation (M = 10 with Rubin's rules), save all 600 intervals in sim_200, and print each method's mean_est (2 decimal places), mean_width (2 decimal places), and coverage of the true 804-municipality mean log-population (3 decimal places). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the single-survey code, so the chunk only reads newyork. Start a new chunk that sets the seed to 1 and repeats the survey 200 times, with fresh x and responses each time. Save the 95% intervals from complete cases, single imputation, and multiple imputation as sim_200, and show each method's mean estimate, mean width, and coverage. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -1267,11 +1317,11 @@ sim_200 |>
 
 ###
 
-`Complete Cases` averages 8.47 and covers the true 7.69 census mean 0.000 of the time. `Single Imputation` and `Multiple Imputation` tie on the average point estimate at 7.61 (slightly below 7.69 because New York's giant boroughs give `log(population)` a right-skewed tail), yet deterministic single imputation's narrow 0.21-wide intervals cover only 0.765 of the time—missing 23.5% of surveys, nearly five times the nominal 5% rate—whereas Rubin's rules widen intervals to 0.28 and restore 0.945 coverage!
+Complete cases never cover the true mean, and single imputation's narrow intervals cover it only 76.5% of the time. Rubin's rules widen the intervals from 0.21 to 0.28 and restore coverage to 94.5%.
 
 ### Exercise 10
 
-Replace the summary table at the bottom of the chunk with a plot of the first 50 simulated surveys (`sim_id <= 50`), placing the three methods in side-by-side panels: draw a horizontal 95% interval and point estimate for each simulated survey, color by `covers`, and add a vertical line at `mu_true` (`7.69`). Render.
+Replace the summary with a plot of the first 50 surveys: each one's 95% interval and estimate, colored by whether it covers the truth, in one panel per method, with a line at the true mean, 7.69. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1279,7 +1329,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: multiple-imputation-and-rubins-rules-on-new-york-municipalities-10
 #| echo: false
 learnr2::question(
-  "Replace the summary table at the bottom of the chunk with a plot of the first 50 simulated surveys (sim_id <= 50), placing the three methods in side-by-side panels: draw a horizontal 95% interval and point estimate for each simulated survey, color by covers, and add a vertical line at mu_true (7.69). Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the summary with a plot of the first 50 surveys: each one's 95% interval and estimate, colored by whether it covers the truth, in one panel per method, with a line at the true mean, 7.69. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1365,11 +1415,11 @@ sim_200 |>
 
 ###
 
-The three panels separate bias from variance at a glance. In the first 50 surveys, `Complete Cases` misses all 50 times because of MAR selection bias, `Single Imputation` centers near the line yet misses 9 of 50 times because $B_M$ was ignored, and `Multiple Imputation` misses just 2 of 50 times.
+In these 50 surveys, complete cases miss all 50 times because of selection bias, and single imputation misses 9 times because it ignores the variance between imputations. Multiple imputation misses just 2.
 
 ### Exercise 11
 
-Improve the plot. Give the coverage legend readable labels (`"Covers 7.69"` and `"Misses 7.69"`), add a Title Case title, a subtitle stating the 200-simulation coverage rates (0.0%, 76.5%, and 94.5%), readable x-axis, y-axis, and legend labels, a caption naming the 804-municipality census source, and a minimal theme. Render.
+Improve the plot. Give the legend readable labels, and add a title, a subtitle giving each method's coverage across all 200 surveys, axis labels, and a caption. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -1377,7 +1427,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: multiple-imputation-and-rubins-rules-on-new-york-municipalities-11
 #| echo: false
 learnr2::question(
-  "Improve the plot. Give the coverage legend readable labels (\"Covers 7.69\" and \"Misses 7.69\"), add a Title Case title, a subtitle stating the 200-simulation coverage rates (0.0%, 76.5%, and 94.5%), readable x-axis, y-axis, and legend labels, a caption naming the 804-municipality census source, and a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Give the legend readable labels, and add a title, a subtitle giving each method's coverage across all 200 surveys, axis labels, and a caption. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -1472,13 +1522,38 @@ sim_200 |>
 
 ###
 
-Single deterministic imputation solves only half the missing-data problem, fixing the MAR selection bias in $\hat{\theta}$ while fabricating sample precision that misses the truth nearly one-quarter of the time. Adding $(1 + 1/M) B_M$ across just $M = 10$ Bayesian posterior predictive datasets restores honest 94.5% coverage, matching the full Bayesian joint model without requiring downstream analysts to write a custom missing-data likelihood.
+Single imputation fixes the bias but fakes precision, so it misses the truth nearly a quarter of the time. Ten multiple imputations restore honest 94.5% coverage, without each analyst writing a custom missing-data model.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: multiple-imputation-and-rubins-rules-on-new-york-municipalities-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows 95% intervals for mean log population from 50 simulated surveys, under complete cases, single imputation, and multiple imputation. Across 200 surveys, coverage rises from 0.0% for complete cases and 76.5% for single imputation to 94.5% for multiple imputation.
+
+###
+
+The factor 1 + 1/M in Rubin's rules allows for the simulation noise of using only M imputations. With M = 10, it adds 10% to the variance between imputations.
 
 ## Summary
 
-This tutorial covered Chapter 18: Models for Missing Data from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how to distinguish missingness mechanisms that can be ignored from ones that cannot, how data augmentation alternates between imputing missing counts and drawing cell probabilities on a pre-election poll, and how multiple imputation with Rubin's rules restores the uncertainty that single imputation hides.
+This tutorial covered Chapter 18: Models for Missing Data from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You learned when a missing-data mechanism can be ignored, how data augmentation imputes missing poll answers, and how multiple imputation with Rubin's rules restores the uncertainty that single imputation hides.
 
-For a practical guide to multivariate imputation in R using **mice**, read Stef van Buuren's free online book [*Flexible Imputation of Missing Data*](https://stefvanbuuren.name/fimd/). For the full analysis of the 1990 Slovenian plebiscite survey, including cluster-sample adjustments and nonignorable models, see Rubin, Stern, and Vehovar's "[Handling 'Don't Know' Survey Responses: The Case of the Slovenian Plebiscite](https://doi.org/10.1080/01621459.1995.10476579)," in the *Journal of the American Statistical Association*.
+For a practical guide to multivariate imputation in R using **mice**, read Stef van Buuren's free online book [*Flexible Imputation of Missing Data*](https://stefvanbuuren.name/fimd/). For the full analysis of the Slovenian plebiscite survey, see Rubin, Stern, and Vehovar's "[Handling 'Don't Know' Survey Responses: The Case of the Slovenian Plebiscite](https://doi.org/10.1080/01621459.1995.10476579)," in the *Journal of the American Statistical Association*.
 
 ### Exercise 1
 
@@ -1504,7 +1579,7 @@ https://github.com/your-github-username/missing-data/blob/main/analysis.qmd
 
 ###
 
-Notice how both analyses hinged on observed predictors that were not themselves the target of inference: `secession` in Slovenia and baseline size `x` in New York. Recording rich auxiliary variables at design time is the surest way to make MAR plausible before any imputation code is run.
+Both analyses rested on observed variables that were not the target of inference: `secession` in Slovenia and `x` in New York. Recording such variables at design time is the surest way to make MAR plausible.
 
 ### Exercise 2
 
@@ -1534,7 +1609,7 @@ https://your-github-username.github.io/missing-data/
 
 ###
 
-Section 18.4 scales the same building blocks to 51 national polls from the 1988 U.S. presidential campaign, where entire questions went unasked in some surveys and a hierarchical multivariate model shares strength across polls to impute them.
+Section 18.4 applies the same ideas to 51 national polls from the 1988 U.S. presidential campaign. Some questions went unasked in some polls, and a hierarchical model shares strength across polls to impute them.
 
 ## Your Answers
 

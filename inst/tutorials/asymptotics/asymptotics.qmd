@@ -32,7 +32,7 @@ learnr2::student_info()
 
 ## Introduction
 
-This tutorial covers "Chapter 4: Asymptotics and Connections to Non-Bayesian Approaches" from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will learn how a quadratic expansion around the posterior mode approximates a posterior distribution with a normal curve, where that approximation fails in small samples and near boundaries, and how frequentist repeated-sampling properties evaluate Bayesian and classical intervals.
+This tutorial covers "Chapter 4: Asymptotics and Connections to Non-Bayesian Approaches" from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You will approximate a posterior with a normal curve centered at its mode, see where that approximation fails, and judge intervals by how often they cover the truth. Open this tutorial in Chrome or Edge, so that its voice questions work.
 
 ### Exercise 1
 
@@ -70,7 +70,7 @@ analysis_files
 
 ###
 
-As the sample size $n$ grows, the likelihood outweighs the prior and pulls smooth posteriors toward a normal distribution, which is why Bayesian and classical intervals often agree in large samples. Bayesian inference does not depend on those large-sample limits, however, and comparing an approximation against the exact posterior shows right away when $n$ is too small to rely on asymptotics.
+As the sample size grows, the likelihood outweighs the prior and a smooth posterior approaches a normal distribution. That is why Bayesian and classical intervals often agree in large samples.
 
 ### Exercise 2
 
@@ -131,7 +131,7 @@ bioassay.csv
 
 ## Normal approximation to the posterior
 
-When $\log p(\theta \mid y)$ has a smooth peak at an interior mode $\hat{\theta}$, its first derivative at $\hat{\theta}$ is zero, so a second-order Taylor expansion approximates the log-posterior with a quadratic bowl: $\log p(\theta \mid y) \approx \log p(\hat{\theta} \mid y) - \frac{1}{2}(\theta - \hat{\theta})^\top I(\hat{\theta})(\theta - \hat{\theta})$. Exponentiating turns that quadratic into a multivariate normal distribution, $p(\theta \mid y) \approx \text{N}(\hat{\theta}, I(\hat{\theta})^{-1})$, where $I(\theta) = -\nabla^2 \log p(\theta \mid y)$ is the *observed information* matrix.
+Near a smooth peak, the log-posterior looks like a bowl turned upside down, so the posterior looks like a normal distribution, $\text{N}(\hat{\theta}, I(\hat{\theta})^{-1})$. Its center is the mode $\hat{\theta}$, and its variance is the inverse of the *observed information* $I(\hat{\theta})$, the curvature at the peak.
 
 ### Exercise 1
 
@@ -161,11 +161,11 @@ bioassay
 
 ###
 
-Under the logistic model $y_i \sim \text{Bin}(n_i, \theta_i)$ with $\text{logit}(\theta_i) = \alpha + \beta x_i$ and a flat prior $p(\alpha, \beta) \propto 1$, the posterior mode equals the maximum likelihood estimate. Zero deaths at $-0.86$ log g/ml and five out of five deaths at $0.73$ log g/ml allow very steep curves, skewing the exact posterior toward large positive values of $\beta$.
+No animals died at the lowest dose, and all five died at the highest. That allows very steep dose-response curves, which skew the posterior of the slope $\beta$ toward large values.
 
 ### Exercise 2
 
-Delete the line that prints `bioassay`, so that the chunk only reads the data. Start a new chunk that defines the log-posterior function of $\theta = (\alpha, \beta)$—the sum across the four dose groups of the log binomial probability of `deaths` out of `animals` when death has probability $\text{logit}^{-1}(\alpha + \beta x_i)$—and maximizes it starting from $(0, 0)$, recording the Hessian matrix at the peak in `fit`. Save the mode vector as `mode_hat` and minus the Hessian as `info_hat`, and print a tibble with `parameter` (`"alpha"` and `"beta"`), `mode`, and `se`, the square roots of the diagonal of $I(\hat{\theta})^{-1}$. Render.
+Delete the line that prints `bioassay`. In a new chunk, find the posterior mode of $(\alpha, \beta)$ for the logistic dose-response model with a flat prior, starting from (0, 0). Save the mode as `mode_hat` and the observed information as `info_hat`. Show each parameter's mode and standard error. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -173,7 +173,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: normal-approximation-to-the-posterior-2
 #| echo: false
 learnr2::question(
-  "Delete the line that prints bioassay, so that the chunk only reads the data. Start a new chunk that defines the log-posterior function of theta = (alpha, beta)—the sum across the four dose groups of the log binomial probability of deaths out of animals when death has probability inverse logit of alpha + beta x_i—and maximizes it starting from (0, 0), recording the Hessian matrix at the peak in fit. Save the mode vector as mode_hat and minus the Hessian as info_hat, and print a tibble with parameter (\"alpha\" and \"beta\"), mode, and se, the square roots of the diagonal of I(theta_hat)^(-1). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the line that prints bioassay. In a new chunk, find the posterior mode of (alpha, beta) for the logistic dose-response model with a flat prior, starting from (0, 0). Save the mode as mode_hat and the observed information as info_hat. Show each parameter's mode and standard error. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -201,11 +201,11 @@ tibble(parameter = c("alpha", "beta"),
 
 ###
 
-The posterior mode sits at $(\hat{\alpha}, \hat{\beta}) = (0.847, 7.75)$, with approximate standard errors of $1.02$ and $4.87$ matching standard logistic regression output. Under the normal approximation, $\hat{\theta}$ and $I(\hat{\theta})$ act as large-sample sufficient statistics summarizing the entire likelihood, the device Chapter 5 uses when each of eight schools is reduced to a point estimate and its standard error.
+With a flat prior, the posterior mode, 0.847 for $\alpha$ and 7.75 for $\beta$, is the maximum likelihood estimate. Under the normal approximation, the mode and the observed information summarize the whole likelihood.
 
 ### Exercise 3
 
-In that chunk, replace the printed table with code that sets the seed to 1 and draws 10,000 rows from $\text{N}(\hat{\theta}, I(\hat{\theta})^{-1})$ via the Cholesky factor of $I(\hat{\theta})^{-1}$: multiply a $10{,}000 \times 2$ matrix of independent standard normal draws by the upper-triangular Cholesky factor of $I(\hat{\theta})^{-1}$ and add `mode_hat` to each row. Save the result as a tibble `normal_draws` with columns `alpha` and `beta`, and print `normal_draws`. Render.
+In that chunk, replace the table with 10,000 draws of $(\alpha, \beta)$ from the normal approximation, using a seed of 1. Save them as a tibble named `normal_draws` and print it. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -213,7 +213,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: normal-approximation-to-the-posterior-3
 #| echo: false
 learnr2::question(
-  "In that chunk, replace the printed table with code that sets the seed to 1 and draws 10,000 rows from N(theta_hat, I(theta_hat)^(-1)) via the Cholesky factor of I(theta_hat)^(-1): multiply a 10,000 by 2 matrix of independent standard normal draws by the upper-triangular Cholesky factor of I(theta_hat)^(-1) and add mode_hat to each row. Save the result as a tibble normal_draws with columns alpha and beta, and print normal_draws. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In that chunk, replace the table with 10,000 draws of (alpha, beta) from the normal approximation, using a seed of 1. Save them as a tibble named normal_draws and print it. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -243,13 +243,15 @@ normal_draws <- tibble(alpha = normal_mat[, 1],
 normal_draws
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-Because $R^\top R = I(\hat{\theta})^{-1}$ has correlation $0.714$ between $\alpha$ and $\beta$, multiplying independent standard normal draws by $R$ tilts the cloud so large $\alpha$ and large $\beta$ move together. When a parameter must be positive, such as a normal standard deviation $\sigma$, the book builds this quadratic approximation on $\log \sigma$ instead so the normal draws never cross zero.
+The normal approximation gives $\alpha$ and $\beta$ a correlation of 0.714, so large values of one come with large values of the other. Since a normal curve has no bounds, the book approximates a positive parameter, such as a standard deviation, on the log scale.
 
 ### Exercise 4
 
-Delete the line that prints `normal_draws`, so that the chunk only builds `mode_hat`, `info_hat`, and `normal_draws`. Start a new chunk that evaluates the exact posterior on a $200 \times 200$ grid, `grid`, with 200 equally spaced values of `alpha` from $-4$ to $8$ and 200 equally spaced values of `beta` from $-10$ to $40$, computing `log_post`, `density` (the exponential of `log_post` minus its maximum), and `posterior` (`density` divided by its sum). Print a summary of `grid` with `mass_above_05`, the sum of `posterior` where `density >= 0.05`, and `prob_beta_nonpos`, the sum of `posterior` where `beta <= 0`. Render.
+Delete the line that prints `normal_draws`. In a new chunk, compute the exact posterior on a grid named `grid`, with 200 values of `alpha` from -4 to 8 and 200 of `beta` from -10 to 40. Show the posterior mass inside the contour at 5% of the peak, and the mass where `beta` is zero or less. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -257,7 +259,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: normal-approximation-to-the-posterior-4
 #| echo: false
 learnr2::question(
-  "Delete the line that prints normal_draws, so that the chunk only builds mode_hat, info_hat, and normal_draws. Start a new chunk that evaluates the exact posterior on a 200 by 200 grid, grid, with 200 equally spaced values of alpha from -4 to 8 and 200 equally spaced values of beta from -10 to 40, computing log_post, density (the exponential of log_post minus its maximum), and posterior (density divided by its sum). Print a summary of grid with mass_above_05, the sum of posterior where density >= 0.05, and prob_beta_nonpos, the sum of posterior where beta <= 0. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the line that prints normal_draws. In a new chunk, compute the exact posterior on a grid named grid, with 200 values of alpha from -4 to 8 and 200 of beta from -10 to 40. Show the posterior mass inside the contour at 5% of the peak, and the mass where beta is zero or less. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -284,11 +286,11 @@ grid |>
 
 ###
 
-In a $d$-dimensional normal distribution, $-2(\log p(\theta \mid y) - \log p(\hat{\theta} \mid y))$ follows a $\chi^2_d$ distribution, whose 95th percentile for $d = 2$ is $5.99$, so the contour at $\exp(-5.99 / 2) = 0.05$ of the peak encloses 95% of a bivariate normal and $93.2\%$ of this exact posterior. On the exact grid, however, $\beta \le 0$ holds only $2.68 \times 10^{-6}$ of the posterior mass.
+The contour at 5% of the peak holds 95% of a two-dimensional normal distribution, but only 93.2% of this exact posterior. Almost none of the exact posterior has $\beta$ at or below zero.
 
 ### Exercise 5
 
-Replace that summary with a contour plot comparing the exact posterior density and the normal approximation's relative density $\exp(-\frac{1}{2}(\theta - \hat{\theta})^\top I(\hat{\theta})(\theta - \hat{\theta}))$ across `grid`, with contour lines at $0.05, 0.25, 0.50, 0.75,$ and $0.95$ colored by surface and a dashed horizontal line at $\beta = 0$. Render.
+Replace that summary with a contour plot that compares the exact posterior with the normal approximation across `grid`, with contours at 5%, 25%, 50%, 75%, and 95% of each peak. Mark $\beta = 0$ with a dashed line. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -296,7 +298,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: normal-approximation-to-the-posterior-5
 #| echo: false
 learnr2::question(
-  "Replace that summary with a contour plot comparing the exact posterior density and the normal approximation's relative density exp(-0.5 * (theta - theta_hat)^T I(theta_hat) (theta - theta_hat)) across grid, with contour lines at 0.05, 0.25, 0.50, 0.75, and 0.95 colored by surface and a dashed horizontal line at beta = 0. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace that summary with a contour plot that compares the exact posterior with the normal approximation across grid, with contours at 5%, 25%, 50%, 75%, and 95% of each peak. Mark beta = 0 with a dashed line. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -326,11 +328,11 @@ grid |>
 
 ###
 
-Near the mode $(0.847, 7.75)$, the inner contours almost coincide because a smooth peak looks quadratic close up. Away from the mode, the symmetric normal ellipses dip below $\beta = 0$ and cut off below $\beta = 20$, whereas the exact outer contour stays strictly above zero and reaches past $\beta = 30$.
+Near the mode the inner contours almost coincide, because a smooth peak looks quadratic close up. Farther out, the normal ellipses dip below $\beta = 0$, while the exact contours stay above zero and stretch past $\beta = 30$.
 
 ### Exercise 6
 
-Replace the contour plot so that the chunk sets the seed to 1, samples 10,000 rows from `grid` with replacement weighted by `posterior`, adds uniform random jitter within plus or minus half the grid spacing ($12 / 199$ for `alpha` and $50 / 199$ for `beta`), keeps only `alpha` and `beta` in `grid_draws`, and prints `grid_draws`. Render.
+Replace the plot with 10,000 draws of `alpha` and `beta` from the grid posterior, using a seed of 1. Spread each draw at random across its grid cell. Save the draws as `grid_draws` and print them. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -338,7 +340,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: normal-approximation-to-the-posterior-6
 #| echo: false
 learnr2::question(
-  "Replace the contour plot so that the chunk sets the seed to 1, samples 10,000 rows from grid with replacement weighted by posterior, adds uniform random jitter within plus or minus half the grid spacing (12 / 199 for alpha and 50 / 199 for beta), keeps only alpha and beta in grid_draws, and prints grid_draws. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the plot with 10,000 draws of alpha and beta from the grid posterior, using a seed of 1. Spread each draw at random across its grid cell. Save the draws as grid_draws and print them. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -371,13 +373,15 @@ grid_draws <- grid |>
 grid_draws
 ```
 
+The rest of this section uses this object. If your numbers differ from ours, replace your code with ours.
+
 ###
 
-Each grid cell spans $0.0603$ in $\alpha$ and $0.251$ in $\beta$, and jittering across each cell turns the discrete grid weights into continuous simulation draws. Comparing `grid_draws` and `normal_draws` side by side tests every downstream quantity under both approximations.
+Spreading each draw across its cell turns the grid's discrete weights into continuous draws. With `grid_draws` and `normal_draws` in hand, any quantity can be computed under both posteriors and compared.
 
 ### Exercise 7
 
-Delete the line that prints `grid_draws`, so that the chunk only builds `grid` and `grid_draws`. Start a new chunk that stacks `grid_draws` and `normal_draws` with a column `method` (`"Exact grid"` and `"Normal approximation"`), and summarizes for each `method` the means of `alpha` and `beta` and the proportion of draws with `beta <= 0`. Render.
+Delete the line that prints `grid_draws`. In a new chunk, combine `grid_draws` and `normal_draws`, labeling each method. For each method, show the means of `alpha` and `beta` and the share of draws with `beta` at or below zero. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -385,7 +389,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: normal-approximation-to-the-posterior-7
 #| echo: false
 learnr2::question(
-  "Delete the line that prints grid_draws, so that the chunk only builds grid and grid_draws. Start a new chunk that stacks grid_draws and normal_draws with a column method (\"Exact grid\" and \"Normal approximation\"), and summarizes for each method the means of alpha and beta and the proportion of draws with beta <= 0. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the line that prints grid_draws. In a new chunk, combine grid_draws and normal_draws, labeling each method. For each method, show the means of alpha and beta and the share of draws with beta at or below zero. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -407,11 +411,11 @@ bind_rows(`Exact grid` = grid_draws,
 
 ###
 
-The right-skewed tail lifts the exact posterior mean to $(1.31, 11.6)$, well above the symmetric normal mean of $(0.840, 7.71)$. Meanwhile, $5.75\%$ of the normal draws ($575$ out of $10{,}000$) put $\beta \le 0$, where higher doses reduce or leave unchanged the chance of death, against zero of the $10{,}000$ exact draws.
+The long right tail lifts the exact mean of $\beta$ to 11.6, against 7.71 for the normal approximation. And 5.75% of the normal draws have $\beta$ at or below zero, where a higher dose does not raise the risk of death.
 
 ### Exercise 8
 
-In that chunk, replace the summary so that it reshapes `alpha` and `beta` into one column and computes the median and central 50% and 95% intervals for each `method` and parameter. Render.
+Replace the summary with the median and the central 50% and 95% intervals of each parameter, for each method. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -419,7 +423,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: normal-approximation-to-the-posterior-8
 #| echo: false
 learnr2::question(
-  "In that chunk, replace the summary so that it reshapes alpha and beta into one column and computes the median and central 50% and 95% intervals for each method and parameter. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the summary with the median and the central 50% and 95% intervals of each parameter, for each method. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -443,11 +447,11 @@ bind_rows(`Exact grid` = grid_draws,
 
 ###
 
-Averaging over nuisance components often brings marginal distributions closer to normal than the joint distribution, yet with $n = 20$ the marginal posterior of $\beta$ stays heavily skewed. Its exact 95% interval runs from $3.47$ to $25.3$ around a median of $10.7$, whereas the normal 95% interval, $[-1.76, 17.4]$, misses the upper tail and spills below zero.
+With only 20 animals, the posterior of $\beta$ stays heavily skewed. Its exact 95% interval runs from 3.47 to 25.3, while the normal interval misses that upper tail and spills below zero, to -1.76.
 
 ### Exercise 9
 
-The LD50, $-\alpha / \beta$, is the log dose that kills half the animals, which has a physical meaning only when $\beta > 0$. Replace the interval table with code that filters to `beta > 0`, computes `ld50 = -alpha / beta`, and shows for each `method` the number of kept draws `n`, the minimum, the 2.5%, 50%, and 97.5% quantiles, and the maximum of `ld50`. Render.
+The LD50, $-\alpha / \beta$, is the log dose that kills half the animals. It means something only when `beta` is positive. Replace the table with the LD50's minimum, 95% interval, median, and maximum for each method, using only draws with positive `beta`, and count those draws. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -455,7 +459,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: normal-approximation-to-the-posterior-9
 #| echo: false
 learnr2::question(
-  "The LD50, -alpha / beta, is the log dose that kills half the animals, which has a physical meaning only when beta > 0. Replace the interval table with code that filters to beta > 0, computes ld50 = -alpha / beta, and shows for each method the number of kept draws n, the minimum, the 2.5%, 50%, and 97.5% quantiles, and the maximum of ld50. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "The LD50, -alpha / beta, is the log dose that kills half the animals. It means something only when beta is positive. Replace the table with the LD50's minimum, 95% interval, median, and maximum for each method, using only draws with positive beta, and count those draws. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -482,11 +486,11 @@ bind_rows(`Exact grid` = grid_draws,
 
 ###
 
-Both methods agree on the median LD50 of $-0.112$ log g/ml, near $-\hat{\alpha} / \hat{\beta} = -0.109$, and all $10{,}000$ exact draws stay inside $[-0.655, 0.873]$ with a 95% interval of $[-0.274, 0.0964]$. Even after dropping the $575$ normal draws with $\beta \le 0$ (which otherwise send the LD50 down to $-482$), positive slopes near zero stretch the remaining $9{,}425$ normal draws from $-9.58$ to $126$ and widen the 95% interval more than twofold to $[-0.378, 0.490]$.
+Both methods put the median LD50 at -0.112 log g/ml. But slopes near zero stretch the normal draws as far as 126, and its 95% interval is more than twice as wide as the exact one.
 
 ### Exercise 10
 
-Replace the summary with an overlaid density plot of `ld50` for the two methods among draws with `beta > 0` and `ld50` between $-1$ and $1$, using partly transparent fills so both curves show through. Render.
+Replace the table with overlaid density plots of the LD50 for the two methods, keeping draws with positive `beta` and an LD50 between -1 and 1. Make the fills partly transparent so both curves show. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -494,7 +498,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: normal-approximation-to-the-posterior-10
 #| echo: false
 learnr2::question(
-  "Replace the summary with an overlaid density plot of ld50 for the two methods among draws with beta > 0 and ld50 between -1 and 1, using partly transparent fills so both curves show through. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Replace the table with overlaid density plots of the LD50 for the two methods, keeping draws with positive beta and an LD50 between -1 and 1. Make the fills partly transparent so both curves show. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -520,11 +524,11 @@ bind_rows(`Exact grid` = grid_draws,
 
 ###
 
-Trimming to $[-1, 1]$ excludes none of the $10{,}000$ exact draws, yet $165$ of the $9{,}425$ positive-slope normal draws still lie beyond the frame. Dividing by small values of $\beta$ drains probability from the normal curve's center and spreads long tails across doses never tested in the experiment.
+The window from -1 to 1 keeps every exact draw, yet 165 normal draws fall outside it. Dividing by small values of $\beta$ spreads the normal curve across doses the experiment never tested.
 
 ### Exercise 11
 
-Improve the plot. Add a dashed vertical line at $-\hat{\alpha} / \hat{\beta}$, drop the y-axis label, text, and ticks (since density height has no direct unit), and give the plot a minimal theme. Add a title, an x-axis label with units, matching legend titles, a subtitle that states the main finding, and a caption stating how many draws appear in the window and citing the source. Render.
+Improve the plot. Mark the LD50 at the mode with a dashed line, and drop the y-axis. Add a title, axis and legend labels, a subtitle that states the main finding, and a caption giving the draws shown and the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
@@ -532,7 +536,7 @@ Take a screenshot of the plot in your rendered page and paste it below.
 #| label: normal-approximation-to-the-posterior-11
 #| echo: false
 learnr2::question(
-  "Improve the plot. Add a dashed vertical line at -alpha_hat / beta_hat, drop the y-axis label, text, and ticks (since density height has no direct unit), and give the plot a minimal theme. Add a title, an x-axis label with units, matching legend titles, a subtitle that states the main finding, and a caption stating how many draws appear in the window and citing the source. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Mark the LD50 at the mode with a dashed line, and drop the y-axis. Add a title, axis and legend labels, a subtitle that states the main finding, and a caption giving the draws shown and the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -569,9 +573,34 @@ bind_rows(`Exact grid` = grid_draws,
 
 ###
 
-A joint normal approximation can center at the right mode and still distort a nonlinear ratio like $-\alpha / \beta$ whenever its tail approaches a zero denominator. Chapter 13 revisits modal approximations with importance resampling and distributional refinements designed for skewed small-sample posteriors.
+A normal approximation can be centered at the right mode and still distort a ratio such as $-\alpha / \beta$. The trouble comes whenever its tail reaches a denominator near zero.
 
 ### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: normal-approximation-to-the-posterior-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic compares the posterior of the bioassay LD50 under the exact grid and under the normal approximation. Both center near -0.11 log g/ml, but the normal approximation has heavy tails, more than twice as wide as the exact posterior.
+
+###
+
+The LD50 is a ratio of two parameters, so its posterior can look very different from theirs. With draws in hand, computing the ratio for each draw and summarizing the results gives its posterior directly.
+
+### Exercise 13
 
 Commit `analysis.qmd` with the message below, and push.
 
@@ -582,7 +611,7 @@ Compare normal approximation and exact bioassay posterior
 In the bash Terminal, run `git log --oneline -3`. CP/CR.
 
 ```{r}
-#| label: normal-approximation-to-the-posterior-12
+#| label: normal-approximation-to-the-posterior-13
 #| echo: false
 learnr2::question(
   "Commit analysis.qmd with the message below, and push. Compare normal approximation and exact bioassay posterior In the bash Terminal, run git log --oneline -3. CP/CR.",
@@ -601,15 +630,15 @@ learnr2::question(
 
 ###
 
-Normal approximations remain valuable for debugging samplers and summarizing parameters backed by plenty of data. The next section asks when large-sample theory guarantees that convergence, where the theorem breaks down, and how Bayesian intervals perform across repeated samples.
+Normal approximations remain useful for checking samplers and for summarizing parameters backed by plenty of data. In a small sample like this one, compare them with the exact posterior before trusting them.
 
 ## Large-sample limits and frequentist coverage
 
-For independent observations from a regular model whose true parameter $\theta_0$ sits strictly inside the parameter space, the log-posterior curvature is one prior term plus $n$ likelihood terms, so as $n \to \infty$ the posterior concentrates around $\theta_0$ and approaches $\text{N}(\hat{\theta}, (n J(\hat{\theta}))^{-1})$, where $J(\theta)$ is the Fisher information per observation. That asymptotic link lets frequentist operating characteristics—bias, mean squared error, and confidence coverage across repeated samples—serve as practical checks on Bayesian and classical procedures alike.
+When the true parameter $\theta_0$ sits inside the parameter space, the posterior concentrates around it as $n$ grows and becomes normal. This section judges Bayesian and classical procedures by how they behave across repeated samples: their bias, their error, and how often their intervals cover $\theta_0$.
 
 ### Exercise 1
 
-Suppose 20% of trials succeed ($y = 0.2 n$) across sample sizes $n \in \{5, 20, 100, 500\}$. Start a new chunk that makes a tibble of those four values of `n` and `y`, and computes the exact posterior median and standard deviation under a uniform $\text{Beta}(1, 1)$ prior and under a $\text{Beta}(5, 5)$ prior, alongside `fisher_se`, the large-sample standard error $(n J(\hat{p}))^{-1/2} = \sqrt{0.2 \times 0.8 / n}$. Render.
+Suppose 20% of trials succeed, in samples of 5, 20, 100, and 500 trials. Start a new chunk that shows, for each sample size, the posterior median and standard deviation under a $\text{Beta}(1, 1)$ prior and a $\text{Beta}(5, 5)$ prior, beside the large-sample standard error. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -617,7 +646,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: large-sample-limits-and-frequentist-coverage-1
 #| echo: false
 learnr2::question(
-  "Suppose 20% of trials succeed (y = 0.2 * n) across sample sizes n in {5, 20, 100, 500}. Start a new chunk that makes a tibble of those four values of n and y, and computes the exact posterior median and standard deviation under a uniform Beta(1, 1) prior and under a Beta(5, 5) prior, alongside fisher_se, the large-sample standard error sqrt(0.2 * 0.8 / n). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Suppose 20% of trials succeed, in samples of 5, 20, 100, and 500 trials. Start a new chunk that shows, for each sample size, the posterior median and standard deviation under a Beta(1, 1) prior and a Beta(5, 5) prior, beside the large-sample standard error. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -639,11 +668,11 @@ tibble(n = c(5, 20, 100, 500)) |>
 
 ###
 
-A single Bernoulli trial has Fisher information $J(\theta) = 1 / (\theta(1 - \theta))$, which makes $(n J(\hat{p}))^{-1/2} = \sqrt{\hat{p}(1 - \hat{p}) / n}$. At $n = 5$, a prior worth 10 trials pulls the median to $0.395$ against $0.264$ under the uniform prior, whereas by $n = 500$ both medians sit within $0.005$ of $0.200$ and all three standard deviations equal $0.0179$, illustrating what Edwards, Lindman, and Savage (1963) called *stable estimation*.
+With 5 trials, the $\text{Beta}(5, 5)$ prior pulls the median to 0.395, against 0.264 under the uniform prior. With 500 trials, the priors hardly matter and all three standard deviations are 0.0179, which Edwards, Lindman, and Savage called *stable estimation*.
 
 ### Exercise 2
 
-Classical theory prizes unbiased estimators, satisfying $\text{E}(\hat{\theta} \mid \theta_0) = \theta_0$, whereas a proper Bayesian prior pulls estimates toward the prior center. Replace the code in that chunk: set the seed to 1, simulate 10,000 counts `y` from $\text{Bin}(20, 0.20)$, and compare three point estimators of $\theta_0 = 0.20$—the unbiased maximum likelihood estimate `y / 20`, the uniform posterior mean `(y + 1) / 22`, and the Jeffreys posterior mean `(y + 0.5) / 21`—by their bias, standard deviation, and root mean squared error across the 10,000 samples. Render.
+Using a seed of 1, simulate 10,000 samples of 20 trials with a success rate of 0.20. Compare the bias, standard deviation, and root mean squared error of the maximum likelihood estimate and the posterior means under the uniform and Jeffreys $\text{Beta}(0.5, 0.5)$ priors. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -651,7 +680,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: large-sample-limits-and-frequentist-coverage-2
 #| echo: false
 learnr2::question(
-  "Classical theory prizes unbiased estimators, satisfying E(theta_hat | theta_0) = theta_0, whereas a proper Bayesian prior pulls estimates toward the prior center. Replace the code in that chunk: set the seed to 1, simulate 10,000 counts y from Bin(20, 0.20), and compare three point estimators of theta_0 = 0.20—the unbiased maximum likelihood estimate y / 20, the uniform posterior mean (y + 1) / 22, and the Jeffreys posterior mean (y + 0.5) / 21—by their bias, standard deviation, and root mean squared error across the 10,000 samples. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Using a seed of 1, simulate 10,000 samples of 20 trials with a success rate of 0.20. Compare the bias, standard deviation, and root mean squared error of the maximum likelihood estimate and the posterior means under the uniform and Jeffreys Beta(0.5, 0.5) priors. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -676,19 +705,44 @@ tibble(y = rbinom(10000, size = 20, prob = 0.20)) |>
 
 ###
 
-Shrinking toward $0.5$ gives the uniform posterior mean a bias of $+0.0273$ and the Jeffreys mean $+0.0144$, yet both cut the standard deviation enough to beat the unbiased MLE on root mean squared error ($0.0865$ and $0.0871$ against $0.0902$). Section 4.5 connects this trade-off to Galton's regression to the mean, where insisting on zero bias conditional on the unknown target inflates variance.
+Both posterior means are pulled toward 0.5, so they are biased. They are also less variable, enough to beat the unbiased estimate on root mean squared error, 0.0865 for the uniform prior against 0.0902.
 
 ### Exercise 3
 
-Asymptotic theorems break down in Section 4.3's counterexamples, including nonidentified parameters, label-switching mixtures, improper posteriors, and true values near the edge of the parameter space. Replace the code in that chunk: set the seed to 1, simulate 10,000 counts `y` from $\text{Bin}(20, 0.05)$, and compute `zero_share`, the proportion of samples with `y == 0`, along with the simulated coverage of $\theta_0 = 0.05$ for three nominal 95% intervals: the classical Wald interval $\hat{p} \pm 1.96\sqrt{\hat{p}(1 - \hat{p}) / 20}$, the central 95% interval of the uniform posterior $\text{Beta}(y + 1, 21 - y)$, and the central 95% interval of the Jeffreys posterior $\text{Beta}(y + 0.5, 20.5 - y)$. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+In your own words, how can a biased estimate beat an unbiased one?
 
 ```{r}
 #| label: large-sample-limits-and-frequentist-coverage-3
 #| echo: false
 learnr2::question(
-  "Asymptotic theorems break down in Section 4.3's counterexamples, including nonidentified parameters, label-switching mixtures, improper posteriors, and true values near the edge of the parameter space. Replace the code in that chunk: set the seed to 1, simulate 10,000 counts y from Bin(20, 0.05), and compute zero_share, the proportion of samples with y == 0, along with the simulated coverage of theta_0 = 0.05 for three nominal 95% intervals: the classical Wald interval p_hat +/- 1.96 * sqrt(p_hat * (1 - p_hat) / 20), the central 95% interval of the uniform posterior Beta(y + 1, 21 - y), and the central 95% interval of the Jeffreys posterior Beta(y + 0.5, 20.5 - y). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "In your own words, how can a biased estimate beat an unbiased one?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A posterior mean is pulled toward the prior's center, so it is biased. But it varies less from sample to sample, and that can more than make up for the bias in root mean squared error.
+
+###
+
+The square of the root mean squared error is the squared bias plus the variance. An estimate can trade a little bias for a large cut in variance and come out ahead.
+
+### Exercise 4
+
+Replace the code in that chunk. Using a seed of 1, simulate 10,000 samples of 20 trials with a success rate of 0.05. Show the share of samples with no successes, and how often the Wald, uniform, and Jeffreys 95% intervals cover 0.05. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: large-sample-limits-and-frequentist-coverage-4
+#| echo: false
+learnr2::question(
+  "Replace the code in that chunk. Using a seed of 1, simulate 10,000 samples of 20 trials with a success rate of 0.05. Show the share of samples with no successes, and how often the Wald, uniform, and Jeffreys 95% intervals cover 0.05. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -697,7 +751,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: large-sample-limits-and-frequentist-coverage-3-answer
+#| label: large-sample-limits-and-frequentist-coverage-4-answer
 #| echo: true
 set.seed(1)
 tibble(y = rbinom(10000, size = 20, prob = 0.05)) |>
@@ -715,19 +769,19 @@ tibble(y = rbinom(10000, size = 20, prob = 0.05)) |>
 
 ###
 
-In $36.1\%$ of the samples, $y = 0$ occurs, which collapses the Wald interval to $[0, 0]$ and drags its coverage of $\theta_0 = 0.05$ down to $63.7\%$, against $92.1\%$ for the uniform posterior and $98.4\%$ for Jeffreys. An improper $\text{Beta}(0, 0)$ prior fails in a different way at $y = 0$: its unnormalized posterior $\theta^{-1}(1 - \theta)^{19}$ integrates to infinity at zero, one of Section 4.3's improper-posterior counterexamples.
+In 36.1% of the samples there are no successes, and the Wald interval shrinks to the single point 0. That drags its coverage down to 63.7%, against 98.4% for the Jeffreys interval.
 
-### Exercise 4
+### Exercise 5
 
-Because $y$ takes only the 21 integer values $0, 1, \dots, 20$ when $n = 20$, we can inspect every possible interval without simulation noise. Replace the code in that chunk so that it builds a tibble `intervals` for `y = 0:20` with `p_hat`, `se`, and the lower and upper bounds of the Wald (`wald_low`, `wald_high`), uniform $\text{Beta}(1, 1)$ (`unif_low`, `unif_high`), and Jeffreys $\text{Beta}(0.5, 0.5)$ (`jeff_low`, `jeff_high`) 95% intervals, and prints the rows for $y \in \{0, 1, 10, 19, 20\}$. Render.
+Replace the code in that chunk with a tibble named `intervals` holding the Wald, uniform, and Jeffreys 95% intervals for every possible count out of 20 trials. Show the rows for 0, 1, 10, 19, and 20 successes. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
 ```{r}
-#| label: large-sample-limits-and-frequentist-coverage-4
+#| label: large-sample-limits-and-frequentist-coverage-5
 #| echo: false
 learnr2::question(
-  "Because y takes only the 21 integer values 0, 1, ..., 20 when n = 20, we can inspect every possible interval without simulation noise. Replace the code in that chunk so that it builds a tibble intervals for y = 0:20 with p_hat, se, and the lower and upper bounds of the Wald (wald_low, wald_high), uniform Beta(1, 1) (unif_low, unif_high), and Jeffreys Beta(0.5, 0.5) (jeff_low, jeff_high) 95% intervals, and prints the rows for y in {0, 1, 10, 19, 20}. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the code in that chunk with a tibble named intervals holding the Wald, uniform, and Jeffreys 95% intervals for every possible count out of 20 trials. Show the rows for 0, 1, 10, 19, and 20 successes. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -736,7 +790,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: large-sample-limits-and-frequentist-coverage-4-answer
+#| label: large-sample-limits-and-frequentist-coverage-5-answer
 #| echo: true
 intervals <- tibble(y = 0:20) |>
   mutate(p_hat = y / 20,
@@ -754,44 +808,11 @@ intervals |>
 
 ###
 
-At $y = 10$ ($\hat{p} = 0.5$), all three intervals nearly match around $[0.29, 0.71]$. At the edges, Wald degenerates to $[0, 0]$ at $y = 0$ and $[1, 1]$ at $y = 20$, and overshoots $[0, 1]$ at $y = 1$ ($-0.0455$) and $y = 19$ ($1.05$), whereas both beta posteriors stay strictly inside $(0, 1)$ with positive width at every count.
-
-### Exercise 5
-
-Delete the lines that show those five selected counts, so that the chunk only builds `intervals`. Start a new chunk that stacks the three interval pairs of `intervals` into long form with columns `method` (`"Wald"`, `"Uniform Beta(1, 1)"`, and `"Jeffreys Beta(0.5, 0.5)"`), `y`, `low`, and `high`, and prints the result. Render.
-
-In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
-
-```{r}
-#| label: large-sample-limits-and-frequentist-coverage-5
-#| echo: false
-learnr2::question(
-  "Delete the lines that show those five selected counts, so that the chunk only builds intervals. Start a new chunk that stacks the three interval pairs of intervals into long form with columns method (\"Wald\", \"Uniform Beta(1, 1)\", and \"Jeffreys Beta(0.5, 0.5)\"), y, low, and high, and prints the result. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
-  type = "reflection",
-  show_text = FALSE
-)
-```
-
-###
-
-```{r}
-#| label: large-sample-limits-and-frequentist-coverage-5-answer
-#| echo: true
-bind_rows(
-  Wald = select(intervals, y, low = wald_low, high = wald_high),
-  `Uniform Beta(1, 1)` = select(intervals, y, low = unif_low, high = unif_high),
-  `Jeffreys Beta(0.5, 0.5)` = select(intervals, y, low = jeff_low, high = jeff_high),
-  .id = "method"
-)
-```
-
-###
-
-The 21 outcomes for each of the three methods give 63 intervals in all. For any fixed true proportion $\theta$, the exact probability that a method covers $\theta$ in a sample of $n = 20$ is the sum of $\binom{20}{y}\theta^y(1 - \theta)^{20 - y}$ across the counts $y$ whose `[low, high]` interval contains $\theta$.
+At 10 successes, all three intervals run from about 0.29 to 0.71. At the edges, the Wald interval shrinks to a point or spills outside 0 and 1, while both posterior intervals stay inside with some width at every count.
 
 ### Exercise 6
 
-In that chunk, pair the 63 rows with `theta = (1:99) / 100` (the 99 values $0.01, 0.02, \dots, 0.99$), compute the exact binomial-weighted `coverage` for each `method` and `theta`, and display the rows for `theta` in $\{0.01, 0.05, 0.10, 0.50\}$ with one column per method. Render.
+Delete the lines that show those five counts. In a new chunk, reshape `intervals` so that each row is one method's interval for one count, with the method, the count, and the lower and upper bounds. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -799,7 +820,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: large-sample-limits-and-frequentist-coverage-6
 #| echo: false
 learnr2::question(
-  "In that chunk, pair the 63 rows with theta = (1:99) / 100 (the 99 values 0.01, 0.02, ..., 0.99), compute the exact binomial-weighted coverage for each method and theta, and display the rows for theta in {0.01, 0.05, 0.10, 0.50} with one column per method. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Delete the lines that show those five counts. In a new chunk, reshape intervals so that each row is one method's interval for one count, with the method, the count, and the lower and upper bounds. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -815,21 +836,16 @@ bind_rows(
   `Uniform Beta(1, 1)` = select(intervals, y, low = unif_low, high = unif_high),
   `Jeffreys Beta(0.5, 0.5)` = select(intervals, y, low = jeff_low, high = jeff_high),
   .id = "method"
-) |>
-  cross_join(tibble(theta = (1:99) / 100)) |>
-  summarize(coverage = sum(dbinom(y, 20, theta) * (theta >= low & theta <= high)),
-            .by = c(method, theta)) |>
-  filter(theta %in% c(0.01, 0.05, 0.10, 0.50)) |>
-  pivot_wider(names_from = method, values_from = coverage)
+)
 ```
 
 ###
 
-At $\theta = 0.05$, the exact coverages ($0.639$, $0.925$, and $0.984$) match the 10,000-trial simulation from Exercise 3 to within Monte Carlo error. At $\theta = 0.01$, $y = 0$ happens $(0.99)^{20} = 81.8\%$ of the time, so Wald covers $\theta$ only $18.2\%$ of the time, while Jeffreys covers it $98.3\%$ of the time because its $y = 0$ interval, $[0.000024, 0.117]$, contains $0.01$ and the uniform interval, $[0.0012, 0.161]$, does as well until $\theta$ falls below $0.0012$.
+Three methods and 21 counts give 63 intervals. For a true proportion $\theta$, a method's exact coverage is the total binomial probability of the counts whose intervals contain $\theta$.
 
 ### Exercise 7
 
-Replace the last two steps, which selected four values of `theta` and spread the methods across columns, with a summary across all 99 values of `theta` for each `method`: `min_cov` (the lowest coverage), `mean_cov` (average coverage across $0.01$ to $0.99$), `interior_cov` (average coverage across $0.10 \le \theta \le 0.90$), and `below_90` (the proportion of grid values where coverage falls below $0.90$). Render.
+Extend that chunk to compute each method's exact coverage at every true proportion from 0.01 to 0.99, in steps of 0.01. Show the coverage at 0.01, 0.05, 0.10, and 0.50, with one column per method. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -837,7 +853,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: large-sample-limits-and-frequentist-coverage-7
 #| echo: false
 learnr2::question(
-  "Replace the last two steps, which selected four values of theta and spread the methods across columns, with a summary across all 99 values of theta for each method: min_cov (the lowest coverage), mean_cov (average coverage across 0.01 to 0.99), interior_cov (average coverage across 0.10 <= theta <= 0.90), and below_90 (the proportion of grid values where coverage falls below 0.90). Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Extend that chunk to compute each method's exact coverage at every true proportion from 0.01 to 0.99, in steps of 0.01. Show the coverage at 0.01, 0.05, 0.10, and 0.50, with one column per method. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -857,20 +873,17 @@ bind_rows(
   cross_join(tibble(theta = (1:99) / 100)) |>
   summarize(coverage = sum(dbinom(y, 20, theta) * (theta >= low & theta <= high)),
             .by = c(method, theta)) |>
-  summarize(min_cov = min(coverage),
-            mean_cov = mean(coverage),
-            interior_cov = mean(coverage[between(theta, 0.10, 0.90)]),
-            below_90 = mean(coverage < 0.90),
-            .by = method)
+  filter(theta %in% c(0.01, 0.05, 0.10, 0.50)) |>
+  pivot_wider(names_from = method, values_from = coverage)
 ```
 
 ###
 
-Wald's trouble is not confined to the boundaries: even across the interior $[0.10, 0.90]$ its nominal 95% interval averages only $91.3\%$ coverage, and it drops below $90\%$ on $42.4\%$ of the grid, a result Agresti and Coull (1998) made famous. Both Bayesian intervals average $94.9\%$ across the grid, and Jeffreys $\text{Beta}(0.5, 0.5)$ never dips below $89.6\%$ anywhere from $0.01$ to $0.99$, illustrating Rubin's (1984) argument for checking Bayesian rules by their frequency behavior.
+At 0.05, the exact coverages match the earlier simulation to within simulation error. At 0.01, a sample has no successes 81.8% of the time, so the Wald interval covers the truth only 18.2% of the time.
 
 ### Exercise 8
 
-How large must $n$ get before Wald recovers near a boundary? Temporarily replace the code in that chunk to check $\theta = 0.01$ across $n \in \{20, 50, 100, 500\}$, showing for each `n` the probability of zero successes `prob_y0` and the exact coverage of $\theta = 0.01$ under the Wald and Jeffreys 95% intervals. Render.
+Replace the four selected proportions with a summary over all 99 for each method. Show the lowest coverage, the average coverage, the average between 0.10 and 0.90, and the share of proportions where coverage falls below 90%. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -878,7 +891,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: large-sample-limits-and-frequentist-coverage-8
 #| echo: false
 learnr2::question(
-  "How large must n get before Wald recovers near a boundary? Temporarily replace the code in that chunk to check theta = 0.01 across n in {20, 50, 100, 500}, showing for each n the probability of zero successes prob_y0 and the exact coverage of theta = 0.01 under the Wald and Jeffreys 95% intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Replace the four selected proportions with a summary over all 99 for each method. Show the lowest coverage, the average coverage, the average between 0.10 and 0.90, and the share of proportions where coverage falls below 90%. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
@@ -888,6 +901,47 @@ learnr2::question(
 
 ```{r}
 #| label: large-sample-limits-and-frequentist-coverage-8-answer
+#| echo: true
+bind_rows(
+  Wald = select(intervals, y, low = wald_low, high = wald_high),
+  `Uniform Beta(1, 1)` = select(intervals, y, low = unif_low, high = unif_high),
+  `Jeffreys Beta(0.5, 0.5)` = select(intervals, y, low = jeff_low, high = jeff_high),
+  .id = "method"
+) |>
+  cross_join(tibble(theta = (1:99) / 100)) |>
+  summarize(coverage = sum(dbinom(y, 20, theta) * (theta >= low & theta <= high)),
+            .by = c(method, theta)) |>
+  summarize(min_cov = min(coverage),
+            mean_cov = mean(coverage),
+            interior_cov = mean(coverage[between(theta, 0.10, 0.90)]),
+            below_90 = mean(coverage < 0.90),
+            .by = method)
+```
+
+###
+
+Even between 0.10 and 0.90, the Wald interval averages only 91.3% coverage, a result Agresti and Coull made famous. Both posterior intervals average 94.9%, close to their nominal 95%.
+
+### Exercise 9
+
+Temporarily replace the code in that chunk. For a true proportion of 0.01 and samples of 20, 50, 100, and 500 trials, show the chance of no successes and the exact coverage of the Wald and Jeffreys 95% intervals. Render.
+
+In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
+
+```{r}
+#| label: large-sample-limits-and-frequentist-coverage-9
+#| echo: false
+learnr2::question(
+  "Temporarily replace the code in that chunk. For a true proportion of 0.01 and samples of 20, 50, 100, and 500 trials, show the chance of no successes and the exact coverage of the Wald and Jeffreys 95% intervals. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{r}
+#| label: large-sample-limits-and-frequentist-coverage-9-answer
 #| echo: true
 tibble(n = c(20, 50, 100, 500)) |>
   reframe(y = 0:n, .by = n) |>
@@ -905,19 +959,19 @@ tibble(n = c(20, 50, 100, 500)) |>
 
 ###
 
-Even at $n = 100$, a $1\%$ event produces $y = 0$ in $36.6\%$ of samples, holding Wald coverage down at $63.3\%$, and at $n = 500$ Wald still reaches only $87.1\%$. Asymptotic normality for a proportion governs the expected count $n\theta(1 - \theta)$, not $n$ alone, whereas Jeffreys stays between $92.9\%$ and $98.6\%$ at all four sample sizes.
+Even with 500 trials, the Wald interval covers only 87.1% of the time. For a proportion, the normal approximation depends on the expected number of successes, not on the number of trials alone.
 
-### Exercise 9
+### Exercise 10
 
-Return to the $n = 20$ coverage calculation across `theta = (1:99) / 100` for the three methods (`"Wald"`, `"Uniform Beta(1, 1)"`, and `"Jeffreys Beta(0.5, 0.5)"`), and plot `coverage` against `theta` as colored lines with a dashed horizontal line at $0.95$. Render.
+Go back to the exact coverage of the three methods with 20 trials, and plot it against the true proportion, one line per method. Mark 95% with a dashed line. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: large-sample-limits-and-frequentist-coverage-9
+#| label: large-sample-limits-and-frequentist-coverage-10
 #| echo: false
 learnr2::question(
-  "Return to the n = 20 coverage calculation across theta = (1:99) / 100 for the three methods (\"Wald\", \"Uniform Beta(1, 1)\", and \"Jeffreys Beta(0.5, 0.5)\"), and plot coverage against theta as colored lines with a dashed horizontal line at 0.95. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Go back to the exact coverage of the three methods with 20 trials, and plot it against the true proportion, one line per method. Mark 95% with a dashed line. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -928,7 +982,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: large-sample-limits-and-frequentist-coverage-9-answer
+#| label: large-sample-limits-and-frequentist-coverage-10-answer
 #| echo: true
 #| fig-alt: "Line chart of exact coverage from about 0.18 to 0.99 on the y-axis against true theta from 0.01 to 0.99 on the x-axis for n equal to 20, with jagged sawtooth curves for Jeffreys Beta(0.5, 0.5), Uniform Beta(1, 1), and Wald, and a dashed horizontal line at 0.95. The Wald curve plunges toward 0.18 near both ends and stays mostly below 0.95 in the middle, while both beta posterior curves oscillate closely around 0.95 and Jeffreys stays near 0.95 all the way to the boundaries."
 bind_rows(
@@ -947,19 +1001,19 @@ bind_rows(
 
 ###
 
-Every curve has sharp sawtooth jumps because $y$ is discrete: each spike marks an endpoint of one of the 21 intervals where a count $y$ suddenly enters or leaves the set of covering outcomes. Uniform $\text{Beta}(1, 1)$ dips to $81.8\%$ at $\theta = 0.01$ and $0.99$ because its prior pulls intervals slightly inward toward $0.5$, whereas Jeffreys's U-shaped prior counteracts that pull near the edges.
+Every curve has a sawtooth shape because the count is discrete. Each jump marks the endpoint of one of the 21 intervals, where a count enters or leaves the set of counts that cover the truth.
 
-### Exercise 10
+### Exercise 11
 
-Improve the plot. Show `coverage` on the y-axis as percentages, give the plot a minimal theme, and add a title, human-readable axis labels, a legend title, a subtitle that states the main finding, and a caption explaining the calculation and citing the source. Render.
+Improve the plot. Show coverage as percentages. Add a title, axis and legend labels, a subtitle that states the main finding, and a caption explaining the calculation and giving the source. Give it a minimal theme. Render.
 
 Take a screenshot of the plot in your rendered page and paste it below.
 
 ```{r}
-#| label: large-sample-limits-and-frequentist-coverage-10
+#| label: large-sample-limits-and-frequentist-coverage-11
 #| echo: false
 learnr2::question(
-  "Improve the plot. Show coverage on the y-axis as percentages, give the plot a minimal theme, and add a title, human-readable axis labels, a legend title, a subtitle that states the main finding, and a caption explaining the calculation and citing the source. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  "Improve the plot. Show coverage as percentages. Add a title, axis and legend labels, a subtitle that states the main finding, and a caption explaining the calculation and giving the source. Give it a minimal theme. Render. Take a screenshot of the plot in your rendered page and paste it below.",
   type = "reflection",
   allow_image = TRUE,
   allow_text = FALSE,
@@ -970,7 +1024,7 @@ learnr2::question(
 ###
 
 ```{r}
-#| label: large-sample-limits-and-frequentist-coverage-10-answer
+#| label: large-sample-limits-and-frequentist-coverage-11-answer
 #| echo: true
 #| fig-alt: "Line chart of the frequentist coverage of nominal 95% intervals, from below 20% to nearly 100%, against the true binomial proportion theta from 0.01 to 0.99 for n equal to 20, with a dashed reference line at 95%. Wald coverage collapses below 20% near 0 and 1 and averages 91% in the interior, whereas the Jeffreys Beta(0.5, 0.5) posterior interval stays close to 95% across the entire interval."
 bind_rows(
@@ -997,13 +1051,38 @@ bind_rows(
 
 ###
 
-A procedure built specifically as a frequentist normal approximation ends up having far worse frequentist coverage in finite samples than a Bayesian posterior interval under a weakly informative or Jeffreys prior. Coverage alone is still not the whole story—an interval that returns $(-\infty, \infty)$ 95% of the time and the empty set 5% of the time has exact 95% coverage—so sensible inference needs both a coherent posterior given the data and good behavior across repeated samples.
+The Wald interval is built from a normal approximation, yet in small samples its coverage is far worse than that of the Jeffreys posterior interval. Judging a Bayesian method by its behavior across repeated samples is a useful check.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: large-sample-limits-and-frequentist-coverage-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows how often three 95% intervals cover the true proportion with 20 trials, across true proportions from 0.01 to 0.99. Wald coverage plunges below 20% near 0 and 1 and lags in the middle, while the Jeffreys interval stays close to 95% throughout.
+
+###
+
+Coverage alone does not make an interval good. An interval that is the whole real line 95% of the time and empty the rest of the time has exact 95% coverage, yet it says nothing about the data.
 
 ## Summary
 
-This tutorial covered "Chapter 4: Asymptotics and Connections to Non-Bayesian Approaches" from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You have learned how a quadratic expansion around the posterior mode approximates a posterior distribution with a normal curve, where that approximation fails in small samples and near boundaries, and how frequentist repeated-sampling properties evaluate Bayesian and classical intervals.
+This tutorial covered "Chapter 4: Asymptotics and Connections to Non-Bayesian Approaches" from [*Bayesian Data Analysis*](https://sites.stat.columbia.edu/gelman/book/), third edition, by Andrew Gelman, John B. Carlin, Hal S. Stern, David B. Dunson, Aki Vehtari, and Donald B. Rubin. You approximated a posterior with a normal curve centered at its mode, saw where that approximation failed, and judged intervals by how often they covered the truth.
 
-For a full comparison of Wald, score, and beta-adjusted binomial intervals in small samples, read Alan Agresti and Brent Coull's "[Approximate Is Better than 'Exact' for Interval Estimation of Binomial Proportions](https://doi.org/10.1080/00031305.1998.10480550)," in *The American Statistician*. For the broader case that applied Bayesians should study frequentist operating characteristics while conditioning on observed data for inference, read Donald Rubin's "[Bayesianly Justifiable and Relevant Frequency Calculations for the Applied Statistician](https://doi.org/10.1214/aos/1176346785)," in *The Annals of Statistics*.
+For more on binomial intervals, read Agresti and Coull's "[Approximate Is Better than 'Exact' for Interval Estimation of Binomial Proportions](https://doi.org/10.1080/00031305.1998.10480550)." For why Bayesians should check frequency behavior, read Rubin's "[Bayesianly Justifiable and Relevant Frequency Calculations for the Applied Statistician](https://doi.org/10.1214/aos/1176346785)."
 
 ### Exercise 1
 
@@ -1029,7 +1108,7 @@ https://github.com/your-github-username/asymptotics/blob/main/analysis.qmd
 
 ###
 
-Both plots point to the same lesson: large-sample normal formulas rely on smooth symmetry away from boundaries and zero denominators, whereas exact Bayesian posteriors respect parameter bounds automatically at any sample size.
+Both plots make the same point. Normal formulas need a smooth, symmetric posterior away from boundaries, while an exact posterior respects the bounds of its parameters at any sample size.
 
 ### Exercise 2
 
@@ -1059,7 +1138,7 @@ https://your-github-username.github.io/asymptotics/
 
 ###
 
-Chapter 4 also contrasts point-null hypothesis tests and multiple-comparisons corrections with full posterior distributions: rather than issuing a binary "reject" or "do not reject" verdict on $\theta_j = \theta_k$, hierarchical models in Chapter 5 shrink noisy group estimates toward a common distribution and address multiple comparisons through partial pooling.
+Chapter 4 also contrasts hypothesis tests with full posteriors. Instead of a verdict of "reject" or "do not reject" on whether two groups are equal, a hierarchical model pulls noisy group estimates toward each other, as Chapter 5 shows.
 
 ## Your Answers
 
