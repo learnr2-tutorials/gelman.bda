@@ -932,7 +932,7 @@ At the mode, the unconstrained fit dips to 0.154 at 18 feet and rises again to 0
 
 ### Exercise 7
 
-Remove the comparison table. In a new chunk, write `run_mh()`, a random-walk Metropolis sampler whose steps are shaped by the inverse Hessian at the mode. Using a seed of 1 before each chain, run it for both models with 1,000 warmup and 3,000 kept draws and step scales of 2.0 (unconstrained) and 1.5 (monotone). Show the median and 95% interval of the seven monotone weights. Render.
+Remove the comparison table. In a new chunk, write `run_mh()`, a random-walk Metropolis sampler whose steps are shaped by the inverse Hessian at the mode. Using a seed of 1 before each chain, run it for both models with 1,000 warmup and 3,000 kept draws and step scales of 2.0 (unconstrained) and 1.5 (monotone), each divided by the square root of the number of parameters. Show the median and 95% interval of the seven monotone weights. Render.
 
 In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 
@@ -940,7 +940,7 @@ In the R Terminal, run `show_file("analysis.qmd")`. CP/CR.
 #| label: monotone-basis-functions-for-golf-putting-7
 #| echo: false
 learnr2::question(
-  "Remove the comparison table. In a new chunk, write run_mh(), a random-walk Metropolis sampler whose steps are shaped by the inverse Hessian at the mode. Using a seed of 1 before each chain, run it for both models with 1,000 warmup and 3,000 kept draws and step scales of 2.0 (unconstrained) and 1.5 (monotone). Show the median and 95% interval of the seven monotone weights. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
+  "Remove the comparison table. In a new chunk, write run_mh(), a random-walk Metropolis sampler whose steps are shaped by the inverse Hessian at the mode. Using a seed of 1 before each chain, run it for both models with 1,000 warmup and 3,000 kept draws and step scales of 2.0 (unconstrained) and 1.5 (monotone), each divided by the square root of the number of parameters. Show the median and 95% interval of the seven monotone weights. Render. In the R Terminal, run show_file(\"analysis.qmd\"). CP/CR.",
   type = "reflection",
   show_text = FALSE
 )
